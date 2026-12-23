@@ -84,8 +84,21 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 
 ## Update and remove
 
+To update everything, install the pack again over itself. (`hermes plugins update` passes these plugins by, because a pack keeps each one at an exact version.)
+
 ```sh
-hermes plugins update
+hermes plugins pack install --force https://raw.githubusercontent.com/pkidwell22/arcadia/main/hermes-pack.yaml
+```
+
+If you installed only some of them, do the same for each, by its folder name:
+
+```sh
+hermes plugins install "pkidwell22/arcadia#plugins/arcadia-theme" --force
+```
+
+To remove one:
+
+```sh
 hermes plugins remove arcadia-theme
 ```
 
@@ -93,12 +106,11 @@ Choose another theme before you remove this one.
 
 ### From Meadow Systems
 
-Up to 1.2.0 the project was called Meadow Systems, and so was its theme. Choose another theme, then:
+Up to 1.2.0 the project was called Meadow Systems, and so was its theme. Choose another theme, remove the old one, then update as above:
 
 ```sh
 hermes plugins remove meadow-systems
-hermes plugins install "pkidwell22/arcadia#plugins/arcadia-theme" --enable
-hermes plugins update
+hermes plugins pack install --force https://raw.githubusercontent.com/pkidwell22/arcadia/main/hermes-pack.yaml
 ```
 
 The other plugins keep their names, and nothing you made in Arcadia moves.
