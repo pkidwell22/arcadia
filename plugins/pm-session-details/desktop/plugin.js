@@ -342,14 +342,14 @@ const ISLAND_CSS = `
   backdrop-filter:var(--t3-frost-filter,blur(24px));
 }
 /* Match the chat tab strip and the left sidebar's section labels. */
-:root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) .pm-workspace-tools .pd-tab[aria-selected="true"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .pm-workspace-tools .pd-tab[aria-selected="true"] {
   background:transparent!important;border-radius:0;box-shadow:none;color:#fff;
 }
-:root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) .pm-workspace-tools .pd-tab[aria-selected="false"] {color:var(--pm-head-ink,#8f8f8f)}
-:root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) .pm-controls-heading {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .pm-workspace-tools .pd-tab[aria-selected="false"] {color:var(--pm-head-ink,#8f8f8f)}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .pm-controls-heading {
   font-family:var(--t3-label-font);font-variant-caps:small-caps;letter-spacing:.045em;color:color-mix(in srgb,var(--t3-fg) 78%,transparent);border-bottom:1px solid color-mix(in srgb,var(--t3-fg) 12%,transparent)
 }
-:root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"])[data-pm-controls-active="true"] [data-slot="statusbar"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-controls-active="true"] [data-slot="statusbar"] {
   & button:has(.font-mono.tabular-nums) .font-mono, & button:has(.font-semibold) > .font-semibold {font-family:var(--t3-label-font)!important;font-size:12px!important;font-weight:400!important}
   & button:has(.font-mono.tabular-nums) .font-mono {text-align:left;width:auto!important}
   & button.text-primary:has(> .truncate) {color:var(--t3-fg)!important}
@@ -1928,7 +1928,7 @@ export default {id:ID,name:'Session details',description:'Reference-style right 
   pluginCtx=ctx
   document.addEventListener('hermes:side-glide',onSideGlide);ctx.onDispose(()=>document.removeEventListener('hermes:side-glide',onSideGlide))
   const lifecycle=sessionLifecycle(ctx)
-  ctx.register({id:'one-sidebar',area:'layouts',title:'Meadow Systems unified sidebar',data:unifiedLayout})
+  ctx.register({id:'one-sidebar',area:'layouts',title:'Arcadia unified sidebar',data:unifiedLayout})
   // A browser or device with no stored layout (the web view opened somewhere new) starts in this
   // layout instead of the stock one, as if it had been picked: once, and never over a stored layout
   // or a choice made since launch. The app decides when; older desktops have no door and keep theirs.

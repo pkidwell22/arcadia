@@ -1,17 +1,19 @@
-# Meadow Systems
+# Arcadia
 
-A dark look for [Hermes Desktop](https://github.com/NousResearch/hermes-agent), and ten plugins that go with it: Arcadia, a place for what you and the agent make, two sidebars, a media page, bookmarks, a greeting and a few small things. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
+A Mountain Meadow Systems product built on [Hermes](https://github.com/NousResearch/hermes-agent).
+
+Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and ten plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
 This is an independent project. It isn't made or endorsed by Nous Research.
 
-![Hermes Desktop with the Meadow Systems theme](docs/overview.webp)
+![Hermes Desktop with the Arcadia theme](docs/overview.webp)
 
 ## What's in it
 
 | Plugin | What it does |
 | --- | --- |
-| **Meadow Systems** (`meadow-systems`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
-| **Arcadia** (`workbench`) | A place for artifacts: sites, docs, books, films and files, kept on your own computer. See [below](#arcadia). |
+| **Arcadia theme** (`arcadia-theme`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
+| **Arcadia** (`workbench`) | The page the project is named after, a place for artifacts: sites, docs, books, films and files, kept on your own computer. See [below](#the-arcadia-page). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
@@ -29,31 +31,31 @@ You need Hermes 1.0.8 or later. A Hermes plugin runs with the same access as Her
 All of it:
 
 ```sh
-hermes plugins pack install https://raw.githubusercontent.com/pkidwell22/meadow-systems/main/hermes-pack.yaml
+hermes plugins pack install https://raw.githubusercontent.com/pkidwell22/arcadia/main/hermes-pack.yaml
 ```
 
 Or one plugin, by its folder name:
 
 ```sh
-hermes plugins install "pkidwell22/meadow-systems#plugins/meadow-systems" --enable
+hermes plugins install "pkidwell22/arcadia#plugins/arcadia-theme" --enable
 ```
 
 Then, in Hermes Desktop:
 
 1. Open **Plugins** (under **Capabilities**, or **Hermes Market** in the redesigned interface) and turn on each one you installed. Hermes leaves them off after an install from the command line. Turning on the theme also selects it.
 2. In **Settings > Appearance**, turn **Redesigned interface** off. These plugins are made for the classic interface; see below.
-3. For the right sidebar, press **⌘⇧\\**, pick **Meadow Systems unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
+3. For the right sidebar, press **⌘⇧\\**, pick **Arcadia unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
-Arcadia has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
+The Arcadia page has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
 
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
 
 ### The redesigned interface
 
-Arcadia, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+The Arcadia page, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
 
-## Arcadia
+## The Arcadia page
 
 An open-source version of artifacts. (It was called Meadows in 1.1.0; nothing you made in it moves.) Ask for a page, a dashboard, a tracker or a small game in any chat, and Hermes makes it as a real site that opens beside the chat and stays in Arcadia.
 
@@ -84,10 +86,22 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 
 ```sh
 hermes plugins update
-hermes plugins remove meadow-systems
+hermes plugins remove arcadia-theme
 ```
 
 Choose another theme before you remove this one.
+
+### From Meadow Systems
+
+Up to 1.2.0 the project was called Meadow Systems, and so was its theme. Choose another theme, then:
+
+```sh
+hermes plugins remove meadow-systems
+hermes plugins install "pkidwell22/arcadia#plugins/arcadia-theme" --enable
+hermes plugins update
+```
+
+The other plugins keep their names, and nothing you made in Arcadia moves.
 
 ## Good to know
 

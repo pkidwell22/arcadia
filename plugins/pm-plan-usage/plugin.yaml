@@ -3,4 +3,4 @@ label: "Plan usage"
 kind: standalone
 version: 0.2.0
 description: "How much is left on each signed-in provider's plan, and what an API key has spent this month, shown in the chat's model picker and the right sidebar. Uses the logins and records Hermes already has."
-author: Meadow Systems contributors
+author: Mountain Meadow Systems
