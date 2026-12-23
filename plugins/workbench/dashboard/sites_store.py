@@ -1,0 +1,157 @@
+"""Folder sites: the files that belong to one HTML page in Meadows (CONTRACT.md section 10).
+
+A site's page is an ordinary Meadows file. The rest of it is a folder, `<home>/sites/<name>/`, whose `site.json` names
+that Meadows file; only that page can read the folder. `links` lend it folders of the Documents data folder, read-only,
+so a large library is used where it is instead of copied. What the page saves is one JSON document per site, kept in
+`<home>/sites-state/`, outside the folder, so publishing the site again never touches it.
+
+Every read goes through docfiles.py: no symbolic link, no parent path, no hard-linked file, no key file.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Optional
+
+MANIFEST = 'site.json'
+STATE_MAX_BYTES = 512 * 1024
+NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*', re.ASCII)
+FILE_ID = re.compile(r'fl_[A-Za-z0-9_-]{4,64}', re.ASCII)
+TEXT_MIME = {'.html': 'text/html', '.htm': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
+             '.json': 'application/json', '.txt': 'text/plain', '.md': 'text/markdown', '.csv': 'text/csv', '.svg': 'image/svg+xml'}
+DATA_MIME = {'.avif': 'image/avif', '.gif': 'image/gif', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png',
+             '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.mp4': 'video/mp4', '.woff2': 'font/woff2'}
+
+
+class Sites:
+    """`files` is the docfiles module, `problem` the Problem class the API maps to a status."""
+
+    def __init__(self, home: Path, files, problem):
+        self.root, self.states = Path(home) / 'sites', Path(home) / 'sites-state'
+        self.files, self.problem = files, problem
+        self._lock = threading.Lock()
+
+    def _manifests(self):
+        try:
+            names = sorted(entry.name for entry in os.scandir(self.root) if entry.is_dir(follow_symlinks=False))
+        except OSError:
+            return
+        for name in names:
+            if len(name) > 64 or not NAME.fullmatch(name):
+                continue
+            path = self.root / name / MANIFEST
+            try:
+                if path.is_symlink() or path.stat().st_size > 64 * 1024:
+                    continue
+                data = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if isinstance(data, dict) and data.get('version') == 1 and isinstance(data.get('file'), str) and FILE_ID.fullmatch(data['file']):
+                yield name, data
+
+    def find(self, file_id: str) -> Optional[tuple]:
+        """(name, manifest) of the folder that belongs to this Meadows file, or None. Two folders claiming one page is
+        a mistake in publishing: neither is used."""
+        hits = [hit for hit in self._manifests() if hit[1]['file'] == file_id]
+        return hits[0] if len(hits) == 1 else None
+
+    def _require(self, file_id: str) -> tuple:
+        hit = self.find(file_id)
+        if hit is None:
+            raise self.problem('unavailable', 'This page has no site folder.')
+        return hit
+
+    def describe(self, file_id: str) -> dict:
+        hit = self.find(file_id)
+        return {'site': None if hit is None else {'name': hit[0], 'title': str(hit[1].get('title') or hit[0])[:180]}}
+
+    def _place(self, name: str, manifest: dict, raw: Any) -> tuple:
+        """The folder and the path inside it that `raw` names, through a link when its first segment is one."""
+        parts = self.files.segments(raw)
+        if not parts or any(part.startswith('.') for part in parts):
+            raise self.problem('unavailable', 'That file is not part of this site.')
+        links = manifest.get('links')
+        target = links.get(parts[0]) if isinstance(links, dict) else None
+        if target is None:
+            if len(parts) == 1 and parts[0].lower() == MANIFEST:
+                raise self.problem('unavailable', 'That file is not part of this site.')
+            return os.path.realpath(self.root / name), '/'.join(parts)
+        base = self.files.available_root()
+        inside = self.files.segments(target) if isinstance(target, str) else []
+        if base is None or not inside or len(parts) < 2:
+            raise self.problem('unavailable', 'That file is not available.')
+        folder = self.files.resolve(base, '/'.join(inside))
+        if folder.stat is None or not os.path.isdir(folder.target):
+            raise self.problem('unavailable', 'That file is not available.')
+        return folder.target, '/'.join(parts[1:])
+
+    def read(self, file_id: str, raw: Any) -> dict:
+        name, manifest = self._require(file_id)
+        try:
+            root, path = self._place(name, manifest, raw)
+            ext = os.path.splitext(path)[1].lower()
+            if ext in TEXT_MIME:
+                out = self.files.op_read_text(root, path)
+                if out.get('ok'):
+                    return {'mime': TEXT_MIME[ext], 'text': out['text']}
+            elif ext in DATA_MIME:
+                out = self.files.op_read_data_url(root, path)
+                if out.get('ok'):
+                    return {'mime': DATA_MIME[ext], 'data': out['url'].split(',', 1)[1]}
+        except (self.files.Refusal, OSError):
+            pass
+        raise self.problem('unavailable', 'That file is not available.')
+
+    def _state_path(self, name: str) -> Path:
+        return self.states / f'{name}.json'
+
+    def _state(self, name: str) -> dict:
+        path = self._state_path(name)
+        try:
+            saved = json.loads(path.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return {'rev': 0, 'data': None}
+        except (OSError, ValueError):
+            saved = None
+        # Never answered as empty: the page would save over what is there.
+        if not isinstance(saved, dict) or type(saved.get('rev')) is not int or 'data' not in saved:
+            raise self.problem('read_only', "What this site saved couldn't be read, so it was left as it is.")
+        return {'rev': saved['rev'], 'data': saved['data']}
+
+    def state(self, file_id: str) -> dict:
+        return self._state(self._require(file_id)[0])
+
+    def save(self, file_id: str, base: Any, data: Any) -> dict:
+        name, _ = self._require(file_id)
+        if type(base) is not int or base < 0:
+            raise self.problem('invalid_input', 'The revision this is based on is required.')
+        with self._lock:
+            now = self._state(name)
+            if now['rev'] != base:
+                raise self.problem('stale_base', 'This site was changed in another window.', rev=now['rev'])
+            body = json.dumps({'rev': base + 1, 'data': data}, ensure_ascii=False, separators=(',', ':')).encode('utf-8', 'replace')
+            if len(body) > STATE_MAX_BYTES:
+                raise self.problem('size_limit', 'A site can save at most 512 KiB.', limit=STATE_MAX_BYTES)
+            self.states.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path = self._state_path(name)
+            if base:
+                self._replace(self.states / f'{name}.prev.json', path.read_bytes())
+            self._replace(path, body)
+        return {'rev': base + 1}
+
+    def _replace(self, path: Path, body: bytes) -> None:
+        fd, temp = tempfile.mkstemp(dir=self.states, prefix='.site-')
+        try:
+            with os.fdopen(fd, 'wb') as out:
+                out.write(body)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp, path)
+        except BaseException:
+            if os.path.exists(temp):
+                os.unlink(temp)
+            raise

@@ -1,6 +1,6 @@
 # Meadow Systems
 
-A dark look for [Hermes Desktop](https://github.com/NousResearch/hermes-agent), and nine plugins that go with it: two sidebars, a media page, bookmarks, a greeting and a few small things. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
+A dark look for [Hermes Desktop](https://github.com/NousResearch/hermes-agent), and ten plugins that go with it: Meadows, a place for what you and the agent make, two sidebars, a media page, bookmarks, a greeting and a few small things. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
 This is an independent project. It isn't made or endorsed by Nous Research.
 
@@ -11,6 +11,7 @@ This is an independent project. It isn't made or endorsed by Nous Research.
 | Plugin | What it does |
 | --- | --- |
 | **Meadow Systems** (`meadow-systems`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
+| **Meadows** (`workbench`) | A place for artifacts: sites, docs, books, films and files, kept on your own computer. See [below](#meadows). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
@@ -44,11 +45,28 @@ Then, in Hermes Desktop:
 3. For the right sidebar, press **⌘⇧\\**, pick **Meadow Systems unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
+Meadows has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
+
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
 
 ### The redesigned interface
 
-The theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+Meadows, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+
+## Meadows
+
+An open-source version of artifacts. Ask for a page, a dashboard, a tracker or a small game in any chat, and Hermes makes it as a real site that opens beside the chat and stays in Meadows.
+
+- **Open** it from the card under the reply, or from **Meadows** in the sidebar. **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
+- **Point**: click a part of the page, say what should change, and that goes into the message box. Nothing is sent until you send it.
+- **Edit with Hermes** starts a message about the site. A new version takes the old one's place on screen.
+- **History** keeps every version, and restores one as a new version.
+- A site can remember what you enter, fetch public data on a schedule, and show your own Google Calendar, Gmail, Tasks or a Sheet once you allow exactly that.
+- Docs, folders, EPUB books with a reader, films with their versions, and any other file live there too.
+
+A site runs in a frame that can't reach Hermes or your files, and that lets it load nothing from the network. One limit: a page's own script could still send its frame to another address, and carry along what is in that site. For a site that shows your Google data that way is closed too. Everything is in `workbench` and the `sites` folders inside `~/.hermes`, and stays there when you remove the plugin. There is no link to share.
+
+It works in the default profile. Fetching data on a schedule needs a Mac with Apple's Command Line Tools, films need `ffmpeg`, and Google data needs Hermes's Google Workspace skill to be signed in.
 
 ## The lettering
 
@@ -59,6 +77,7 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 - **Plan usage** asks each provider you are already signed in to how much of your plan is left, with the login Hermes already holds, and sends that login only to the provider it belongs to. For Grok and Ollama Cloud it uses addresses those services don't document, so they may stop working.
 - **Radio + Podcasts** fetches the stations and feeds you choose. It looks up stations at Radio Browser and song details at MusicBrainz and Apple's search. Feeds are fetched through Hermes's own gateway. If you connect the Music app on a Mac, it controls that app with AppleScript, and Hermes and macOS each ask you first.
 - **Work browser library** reads only the export file you pick.
+- **Meadows** keeps everything on this computer. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
 - The rest make no requests of their own. There is no tracking in any of them.
 
 ## Update and remove

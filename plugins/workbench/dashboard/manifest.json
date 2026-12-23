@@ -1,0 +1,8 @@
+{
+  "name": "workbench",
+  "label": "Meadows",
+  "description": "Files, docs, books, sites and films in one place, for you and the agent",
+  "icon": "Package",
+  "version": "0.1.0",
+  "api": "plugin_api.py"
+}
