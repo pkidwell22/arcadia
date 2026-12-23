@@ -45,12 +45,12 @@ ${CONTENT}{padding:calc(var(--titlebar-height,34px) + 6px) 8px 0}
 /* One line across the window top, set by the chat tab strip (34px, centred 17px down): the search
    row moves up into the rail's empty titlebar band, beside the window controls. Their room is the
    app's own measurement (--panel-titlebar-left, traffic lights included); the row drags the window
-   as the band did. It ends before New session: that button comes earlier in the document, and a later
-   drag area takes the clicks of anything under it, no-drag or not. Without a search row the band's height stays clear of the list. */
+   as the band did. It starts after the sidebar button and ends before New session (margins, not padding):
+   both come earlier in the document, and a later drag area takes the clicks of anything under it, no-drag or not. Without a search row the band's height stays clear of the list. */
 ${TOP}>[data-panel-header]{height:0!important;overflow:hidden}
 ${TOP} [data-tour="sessions-sidebar"]>[data-slot="sidebar-content"]{padding-top:1px}
 ${TOP} [data-tour="sessions-sidebar"]>[data-slot="sidebar-content"]:not(:has([data-sessions-mode])){padding-top:40px}
-${TOP} [data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode]){padding-left:max(10px,calc(var(--panel-titlebar-left,112px) - 8px));padding-right:0;margin-right:34px;-webkit-app-region:drag}
+${TOP} [data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode]){padding-left:0;margin-left:max(10px,calc(var(--panel-titlebar-left,112px) - 8px));padding-right:0;margin-right:34px;-webkit-app-region:drag}
 ${TOP} [data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode])>*,${N}{-webkit-app-region:no-drag}
 /* A side column's tabs (the browser's) share that line instead of taking a row under it. At the
    window's end they leave room for whatever sits there: the app controls on pages without the
