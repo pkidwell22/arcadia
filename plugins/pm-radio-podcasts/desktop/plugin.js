@@ -257,7 +257,7 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .aud-tabs button{position:relative;padding:0 0 5px;border:0;background:none;font-size:var(--pm-type-row,13.5px);line-height:1.3;color:var(--aud-soft);cursor:pointer}
 .aud-tabs button:is(:hover,[aria-selected=true]){color:var(--aud-ink)}
 .aud-list{list-style:none;margin:0 -8px;padding:0}
-.aud-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--aud-ink);text-align:left;cursor:pointer}
+.aud .aud-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--aud-ink);text-align:left;cursor:pointer}
 .aud-row:hover{background:color-mix(in srgb,var(--aud-ink) 7%,transparent)}
 .aud .aud-row:focus-visible{outline-offset:-2px}
 .aud-row-copy{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:1px}

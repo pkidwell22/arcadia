@@ -119,11 +119,11 @@ const SECTION_CSS=`
 /* Folds. The transition exists only while a section is folding (data-pm-fold, set on the
    click), so mounting or moving a section never replays it. .hc-list covers Meadows too. */
 @media(prefers-reduced-motion:no-preference){
-[data-hermes-catalogue] .hc-caret{transition:transform var(--motion-base,180ms) var(--motion-ease,ease-out)}
-[data-pm-fold] .hc-list{interpolate-size:allow-keywords;overflow:clip;transition:height var(--motion-slow,240ms) var(--motion-ease,ease-out),padding var(--motion-slow,240ms) var(--motion-ease,ease-out),opacity var(--motion-base,180ms) var(--motion-ease,ease-out),display var(--motion-slow,240ms) allow-discrete}
+[data-hermes-catalogue] .hc-caret{transition:transform 280ms cubic-bezier(.32,.72,0,1)}
+[data-pm-fold] .hc-list{interpolate-size:allow-keywords;overflow:clip;transition:height 280ms cubic-bezier(.32,.72,0,1),padding 280ms cubic-bezier(.32,.72,0,1),opacity 280ms cubic-bezier(.32,.72,0,1),display 280ms allow-discrete}
 [data-pm-fold] .hc-list[hidden]{height:0;padding-block:0;opacity:0}
 @starting-style{[data-pm-fold] .hc-list:not([hidden]){height:0;padding-block:0;opacity:0}}
-[data-pm-fold]>[data-slot="sidebar-group-content"]{animation:pm-section-in var(--motion-base,180ms) var(--motion-ease,ease-out)}
+[data-pm-fold]>[data-slot="sidebar-group-content"]{animation:pm-section-in 280ms cubic-bezier(.32,.72,0,1)}
 }
 @keyframes pm-section-in{from{opacity:0}}
 [data-pm-nav-section] li{min-width:0;margin:0;padding:0}
@@ -160,6 +160,8 @@ function installGlide(){
   const themed=()=>document.documentElement.matches(THEME)
   const token=(name,fallback)=>{const v=parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));return v>0?v:fallback}
   const EASE='cubic-bezier(.22,1,.36,1)'
+  // Sections open and close as the right sidebar's do.
+  const FOLD_MS=280,FOLD_EASE='cubic-bezier(.32,.72,0,1)'
   const live=new Set()
   const stopAll=()=>{for(const stop of [...live])stop()}
   const seen=box=>box.width>0&&box.height>0&&box.bottom>0&&box.top<innerHeight
@@ -212,7 +214,7 @@ function installGlide(){
     if(!section)return
     section.setAttribute('data-pm-fold','')
     clearTimeout(timers.get(section))
-    timers.set(section,setTimeout(()=>{timers.delete(section);section.removeAttribute('data-pm-fold')},token('--motion-slow',240)+80))
+    timers.set(section,setTimeout(()=>{timers.delete(section);section.removeAttribute('data-pm-fold')},FOLD_MS+60))
     // The app mounts and unmounts its own sections' rows, so their neighbours glide instead.
     if(!header.matches('button[class~="group/section-label"]'))return
     const others=[...(section.parentElement?.children||[])].filter(el=>el!==section).map(el=>[el,el.getBoundingClientRect().top])
@@ -220,7 +222,7 @@ function installGlide(){
       for(const [el,top] of others){
         if(!el.isConnected)continue
         const dy=top-el.getBoundingClientRect().top
-        if(Math.abs(dy)>=1)el.animate([{translate:`0 ${dy}px`},{translate:'0 0'}],{duration:token('--motion-slow',240),easing:EASE})
+        if(Math.abs(dy)>=1)el.animate([{translate:`0 ${dy}px`},{translate:'0 0'}],{duration:FOLD_MS,easing:FOLD_EASE})
       }
     })
   }

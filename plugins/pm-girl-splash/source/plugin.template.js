@@ -308,6 +308,10 @@ export default {
       };
     }
     function relayout(art) {
+      // The app can lay the chat out for its new width in the frame a slide starts, before the slide's own
+      // event comes: that is the slide's beginning, not a change of size.
+      const track = art.box && !motion.matches && performance.now() > art.sliding && [...art.wing.closest('[data-tree-split]')?.children || []].find(child=>child.getAnimations().some(leads));
+      if (track) { slide(track); return; }
       const before = art.box && shown(art), box = settled(art);
       if (!box) return;
       const changed = !art.box || Math.abs(art.box.w-box.w) > .5 || Math.abs(art.box.y-box.y) > .5;
@@ -317,10 +321,14 @@ export default {
       if (motion.matches || performance.now() > art.sliding || near(from,still)) stopGlide(art);
       else glide(art,from,still,{duration:240,easing:'cubic-bezier(.22,1,.36,1)'});
     }
+    const leads = move=>move.transitionProperty === 'flex-basis' && move.playState === 'running';
     // A sidebar's track starts to move.
     function onSlide(event) {
-      const track = event.target, row = track?.parentElement;
-      if (event.propertyName !== 'flex-basis' || motion.matches || document.hidden || !row?.matches?.('[data-tree-split]')) return;
+      if (event.propertyName === 'flex-basis') slide(event.target);
+    }
+    function slide(track) {
+      const row = track?.parentElement;
+      if (motion.matches || document.hidden || !row?.matches?.('[data-tree-split]')) return;
       const moves = [...row.children].flatMap(child=>child.getAnimations()).filter(move=>move.transitionProperty && move.playState === 'running');
       const lead = moves.find(move=>move.transitionProperty === 'flex-basis' && move.effect.target === track);
       if (!lead) return;

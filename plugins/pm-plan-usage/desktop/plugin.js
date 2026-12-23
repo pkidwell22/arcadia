@@ -109,15 +109,24 @@ export function makeSection(store, onReply) {
     const ref = useRef(null);
     useEffect(() => {
       const list = ref.current; let shown = false, tried = false; const visible = () => shown && document.visibilityState !== 'hidden';
+      // Rows that arrive while the section is open ease in: its height runs from what it was to what they need.
       const paint = () => {
-        const kept = store.last(), rows = rowsOf(kept?.answer);
+        const kept = store.last(), rows = rowsOf(kept?.answer), was = list.childElementCount, before = list.getBoundingClientRect().height;
         list.replaceChildren(...(rows.length ? rows : [make('p','',kept ? 'No signed-in provider reports its usage.' : tried && !store.trying() ? 'Usage could not be read.' : 'Checking…')]));
+        const after = list.getBoundingClientRect().height;
+        if (before > 0 && was !== list.childElementCount && Math.abs(after - before) > 2 && !list.closest('[data-pm-fold]') && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+          list.animate([before,after].map(h => ({height:`${h}px`, overflowY:'clip'})),{duration:280, easing:'cubic-bezier(.32,.72,0,1)'});
       };
       const refresh = () => { if (visible()) { void store.refresh(FRESH_MS); paint() } };
       const unlisten = store.listen(() => { tried = true; paint() }), unreply = onReply(refresh), unview = store.view(visible);
       const view = new IntersectionObserver(entries => { const now = entries.at(-1).isIntersecting; if (now !== shown) { shown = now; refresh() } });
+      // Folded away it still asks once as it first appears, and when the pointer or the focus comes to its heading:
+      // the numbers are there when it opens.
+      const head = list.closest('.pd-section')?.querySelector('.pd-sec-head'), ahead = () => { void store.refresh(FRESH_MS) };
+      head?.addEventListener('pointerenter',ahead); head?.addEventListener('focus',ahead);
+      if (head?.getAttribute('aria-expanded') === 'false' && !store.last()) ahead();
       paint(); view.observe(list); window.addEventListener('focus',refresh);
-      return () => { view.disconnect(); unlisten(); unreply(); unview(); window.removeEventListener('focus',refresh) };
+      return () => { head?.removeEventListener('pointerenter',ahead); head?.removeEventListener('focus',ahead); view.disconnect(); unlisten(); unreply(); unview(); window.removeEventListener('focus',refresh) };
     },[]);
     return h('div',{ref, className:'pm-usage-list', role:'group', 'aria-label':'Usage left'});
   };

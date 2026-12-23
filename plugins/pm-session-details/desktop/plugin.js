@@ -246,7 +246,7 @@ const CSS = `
 .pm-details .pm-controls-heading>svg{flex:none;transition:transform .15s ease}
 .pm-details .pm-controls-heading:hover{color:#ededed!important}
 :root[data-pm-settings-folded] .pm-details .pm-controls-target{height:0!important}
-:root:root:root:root:root[data-pm-settings-folded] [data-slot="statusbar"]>div>:not([data-pm-native-control]):not(:has([data-pm-native-control])){display:none!important}
+:root:root:root:root:root[data-pm-settings-folded]:not([data-pm-settings-moving]) [data-slot="statusbar"]>div>:not([data-pm-native-control]):not(:has([data-pm-native-control])){display:none!important}
 .pm-details .pd-library-menu{display:flex;flex-direction:column;margin:2px 0 0}
 .pm-details .pd-library-menu button{height:30px;margin:0 -8px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--ui-text-secondary,#bbb);font:var(--pm-type-row,13.5px)/1.3 var(--t3-label-font,Michelangelus,Georgia,serif);text-align:left;cursor:pointer}
 .pm-details .pd-library-menu button:hover{background:#151516;color:var(--ui-text-primary,#eee)}
@@ -297,16 +297,17 @@ const CSS = `
 /* The face sits high in its line box: bring icons and dots up to its optical middle. */
 .pm-details :is(.pd-group-toggle,.pm-controls-heading)>svg{translate:0 -2px}
 .pm-details :is(.pd-source-item,.pd-btn-quiet,.pd-library)>svg,.pm-details :is(.pd-swatch,.pd-dot,.pd-source-item>:first-child:not(svg)){translate:0 -1.5px}
-/* Folds: height and opacity, only while a section is folding (data-pm-fold, set on the click). */
+/* Folds: height and opacity, only on the section that folds and only while it does (data-pm-fold on
+   its box, set on the click). The rest of the column is neither clipped nor animated. */
 @media(prefers-reduced-motion:no-preference){
-.pm-details.pm-details :is(.pd-group-toggle,.pm-controls-heading)>svg{transition:transform var(--motion-base,180ms) var(--motion-ease,ease-out)}
-.pm-details[data-pm-fold] :is(.pd-section>:not(.pd-sec-head):not(.pd-group):not(.pm-controls-wrap),.pd-group>.pd-group-body,.pm-controls-target){interpolate-size:allow-keywords;overflow:clip;transition:height var(--motion-slow,240ms) var(--motion-ease,ease-out),margin var(--motion-slow,240ms) var(--motion-ease,ease-out),padding var(--motion-slow,240ms) var(--motion-ease,ease-out),opacity var(--motion-base,180ms) var(--motion-ease,ease-out),display var(--motion-slow,240ms) allow-discrete}
-.pm-details[data-pm-fold] :is(.pd-section[data-open="false"]>:not(.pd-sec-head),.pd-group[data-open="false"]>.pd-group-body){height:0!important;min-height:0!important;margin-block:0!important;padding-block:0!important;opacity:0}
-/* App settings' rows are the app's own footer, laid over the column rather than inside it, so
-   the fold cannot clip them: they fade in once the space has opened. */
-:root[data-pm-folding]:not([data-pm-settings-folded]) [data-slot="statusbar"]>div>:not([data-pm-native-control]):not(:has([data-pm-native-control])){animation:pm-settings-in 120ms 110ms var(--motion-ease,ease-out) both}
-@keyframes pm-settings-in{from{opacity:0}}
-@starting-style{.pm-details[data-pm-fold] :is(.pd-section[data-open="true"]>:not(.pd-sec-head):not(.pd-group):not(.pm-controls-wrap),.pd-group[data-open="true"]>.pd-group-body){height:0!important;min-height:0!important;margin-block:0!important;padding-block:0!important;opacity:0}}
+.pm-details.pm-details :is(.pd-group-toggle,.pm-controls-heading)>svg{transition:transform var(--pm-fold-time) var(--pm-fold-ease)}
+.pm-details{--pm-fold-time:280ms;--pm-fold-ease:cubic-bezier(.32,.72,0,1)}
+.pm-details :is(.pd-section[data-pm-fold]>:not(.pd-sec-head):not(.pd-group):not(.pm-controls-wrap),.pd-group[data-pm-fold]>.pd-group-body,.pm-controls-wrap[data-pm-fold]>.pm-controls-target){interpolate-size:allow-keywords;overflow-x:visible;overflow-y:clip;transition:height var(--pm-fold-time) var(--pm-fold-ease),margin var(--pm-fold-time) var(--pm-fold-ease),padding var(--pm-fold-time) var(--pm-fold-ease),opacity var(--pm-fold-time) var(--pm-fold-ease),display var(--pm-fold-time) allow-discrete}
+.pm-details :is(.pd-section[data-pm-fold][data-open="false"]>:not(.pd-sec-head),.pd-group[data-pm-fold][data-open="false"]>.pd-group-body){height:0!important;min-height:0!important;margin-block:0!important;padding-block:0!important;opacity:0}
+@starting-style{.pm-details :is(.pd-section[data-pm-fold][data-open="true"]>:not(.pd-sec-head):not(.pd-group):not(.pm-controls-wrap),.pd-group[data-pm-fold][data-open="true"]>.pd-group-body){height:0!important;min-height:0!important;margin-block:0!important;padding-block:0!important;opacity:0}}
+/* The app's own controls shown in a section are laid over it, so its fold cannot cut them:
+   cutAtFold does, in every frame. */
+:root:root:root[data-pm-folding] [data-pm-native-control][data-pm-fold-cut]{visibility:visible!important;pointer-events:auto!important;clip-path:inset(0 0 var(--pm-fold-cut,0px) 0)!important;opacity:var(--pm-fold-ink,1)}
 }
 `
 // The column has one width, its smallest: no drag, saved size or app layout makes it wider.
@@ -323,14 +324,14 @@ const ISLAND_CSS = `
 .pm-right-corner:focus-visible{outline:2px solid var(--ui-accent);outline-offset:-2px}
 /* The app's own controls shown in the column are drawn over it, so its edge cannot clip them: while
    it moves they are cut there by cutAtEdge. */
-:root[data-pm-right-motion] :is([data-pm-native-control],[data-pm-slide-pinned]){clip-path:inset(0 var(--pm-slide-cut,0px) 0 0)!important}
+:root[data-pm-right-motion]:not([data-side-glide]) :is([data-pm-native-control],[data-pm-slide-pinned]){clip-path:inset(0 var(--pm-slide-cut,0px) 0 0)!important}
 :root ${RIGHT_TRACK}{anchor-name:--pm-right-track}
-/* The right column's fold and unfold (moveRightColumn), on the theme's motion tokens. */
+/* The right column's fold and unfold (moveRightColumn), at the pace of the app's own side columns. An app
+   that glides (data-side-glide) takes this transition as its clock and moves the column itself. */
 :root[data-pm-right-motion] [data-tree-split] > div:has(> [data-tree-split="pm-right-column"]) {
   overflow:clip;
-  transition:flex-basis var(--motion-slow,240ms) var(--motion-ease,cubic-bezier(.22,1,.36,1)),min-width var(--motion-slow,240ms) var(--motion-ease,cubic-bezier(.22,1,.36,1));
+  transition:flex-basis var(--motion-side,320ms) var(--motion-side-ease,cubic-bezier(.32,.72,0,1)),min-width var(--motion-side,320ms) var(--motion-side-ease,cubic-bezier(.32,.72,0,1));
 }
-:root[data-pm-right-motion][data-pm-right-hidden="true"] [data-tree-split] > div:has(> [data-tree-split="pm-right-column"]) {transition-duration:var(--motion-base,180ms)}
 @media(prefers-reduced-motion:reduce){:root[data-pm-right-motion] [data-tree-split] > div:has(> [data-tree-split="pm-right-column"]){transition:none}}
 [data-tree-split="pm-right-column"] {
   box-sizing:border-box;margin:8px 10px 8px 6px;min-width:0;min-height:0;
@@ -434,15 +435,50 @@ function useFold(id,defaultOpen=true){
   const toggle=()=>setOpen(value=>{const next=!value;try{const all=readFolds();all[id]=next;localStorage.setItem(FOLD_KEY,JSON.stringify(all))}catch{}return next})
   return [open,toggle]
 }
-// Marks the column as folding for the length of the fold, before React commits the change.
-let foldTimer=0
+// Marks a section as folding for the length of the fold, before React commits the change.
+const FOLD_MS=280,folding=new Map()
+let foldFrame=0
 // The theme names models for the chat input; use the same words here, or the id without it.
 const modelLabel=id=>{try{return globalThis.pmModelLabel?.(id)||id}catch{return id}}
+// The controls of Environment (and the terminal's) are the app's own, laid over their rows: each is cut
+// where the folding section ends, in the frame that draws that height.
+function cutAtFold(){
+  for(const box of folding.keys())for(const slot of box.querySelectorAll('.pd-native-slot')){
+    const control=document.querySelector(`[data-pm-native-control="${slot.dataset.kind}"]`),body=slot.closest('.pd-group-body,.pd-section>:not(.pd-sec-head)'),view=slot.closest('.pd-scroll-body,.pm-details')
+    if(!control||!body||!view)continue
+    const r=slot.getBoundingClientRect(),v=view.getBoundingClientRect(),left=Math.min(body.getBoundingClientRect().bottom,v.bottom)-r.top
+    if(!r.height||left<=0||r.top<v.top-1){control.style.setProperty('--pm-fold-cut','100%');control.setAttribute('data-pm-fold-cut','');continue}
+    control.style.setProperty('--pm-fold-cut',`${Math.max(0,r.height-left)}px`);control.style.setProperty('--pm-fold-ink',getComputedStyle(body).opacity);control.setAttribute('data-pm-fold-cut','')
+  }
+}
+const followFold=()=>{cutAtFold();foldFrame=folding.size?requestAnimationFrame(followFold):0}
+function endFold(box){
+  clearTimeout(folding.get(box));folding.delete(box);box.removeAttribute('data-pm-fold')
+  if(box.matches('.pm-controls-wrap'))document.documentElement.removeAttribute('data-pm-settings-moving')
+  if(folding.size)return
+  cancelAnimationFrame(foldFrame);foldFrame=0;document.documentElement.removeAttribute('data-pm-folding')
+  for(const control of document.querySelectorAll('[data-pm-fold-cut]')){control.removeAttribute('data-pm-fold-cut');control.style.removeProperty('--pm-fold-cut');control.style.removeProperty('--pm-fold-ink')}
+}
 const markFold=event=>{
-  const root=event.currentTarget?.closest?.('.pm-details')
-  if(!root)return
-  clearTimeout(foldTimer);root.setAttribute('data-pm-fold','');document.documentElement.setAttribute('data-pm-folding','')
-  foldTimer=setTimeout(()=>{document.documentElement.removeAttribute('data-pm-folding');for(const node of document.querySelectorAll('.pm-details[data-pm-fold]'))node.removeAttribute('data-pm-fold')},320)
+  const box=event.currentTarget?.closest?.('.pm-controls-wrap,.pd-group,.pd-section')
+  if(!box?.closest('.pm-details')||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
+  clearTimeout(folding.get(box));box.setAttribute('data-pm-fold','');document.documentElement.setAttribute('data-pm-folding','')
+  if(box.matches('.pm-controls-wrap'))document.documentElement.setAttribute('data-pm-settings-moving','')
+  folding.set(box,setTimeout(()=>endFold(box),FOLD_MS+60))
+  if(!foldFrame)foldFrame=requestAnimationFrame(followFold)
+}
+// Rows that arrive in an open section ease in: its height runs from what it was to what they need.
+function useEasedRows(ref,rows){
+  const drawn=useRef(rows)
+  // Read while rendering, when the page still shows the old rows.
+  const before=drawn.current===rows?0:ref.current?.getBoundingClientRect().height||0
+  useLayoutEffect(()=>{
+    const el=ref.current,changed=drawn.current!==rows
+    drawn.current=rows
+    if(!el||!changed||before<1||el.closest('[data-pm-fold]')||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
+    const height=el.getBoundingClientRect().height
+    if(Math.abs(height-before)>=2)el.animate([before,height].map(h=>({height:`${h}px`,overflowX:'visible',overflowY:'clip'})),{duration:FOLD_MS,easing:'cubic-bezier(.32,.72,0,1)'})
+  })
 }
 function FoldSection({id,defaultOpen=true,...props}){
   return jsx(SectionBody,{...props,fold:useFold(id,defaultOpen)})
@@ -508,6 +544,8 @@ function InlineSettings(){
       if(!bar){holdRootFlag('data-pm-controls-active',slot,false);return}
       const view=body.getBoundingClientRect()
       const active=view.width>0&&view.height>0&&!slot.closest('[hidden],[inert],[data-pane-hidden]')
+      // While the section folds, its rows end where it does.
+      const end=slot.closest('[data-pm-fold]')?Math.min(view.bottom,slot.getBoundingClientRect().bottom):view.bottom
       slot.dataset.active=String(active)
       holdRootFlag('data-pm-controls-active',slot,active)
       if(!active)return
@@ -519,12 +557,12 @@ function InlineSettings(){
         if(isProjected(item)){if(clipped.has(item))clearItem(item);continue}
         seen.add(item);clipped.add(item)
         const r=item.getBoundingClientRect(),top=r.top+dy,bottom=top+r.height
-        if(r.height<=0||bottom<=view.top||top>=view.bottom){
+        if(r.height<=0||bottom<=view.top||top>=end){
           item.style.setProperty('--pd-item-clip-top','100%')
           item.style.setProperty('--pd-item-clip-bottom','0px')
         }else{
           item.style.setProperty('--pd-item-clip-top',`${Math.max(0,view.top-top)}px`)
-          item.style.setProperty('--pd-item-clip-bottom',`${Math.max(0,bottom-view.bottom)}px`)
+          item.style.setProperty('--pd-item-clip-bottom',`${Math.max(0,bottom-end)}px`)
         }
       }
       for(const item of [...clipped])if(!seen.has(item))clearItem(item)
@@ -561,7 +599,7 @@ function InlineSettings(){
       layout()
     }
     const meter=new MutationObserver(sync)
-    const resize=new ResizeObserver(layout);resize.observe(body)
+    const resize=new ResizeObserver(layout);resize.observe(body);resize.observe(slot)
     for(const section of body.children)resize.observe(section)
     const focus=event=>{
       if(slot.dataset.active!=='true')return
@@ -690,7 +728,7 @@ function sidebarGroups(){
 }
 const PANEL_RIGHT_SVG='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="3" width="12" height="10" rx="2.2"/><path d="M10 3v10"/></svg>'
 let pluginCtx=null
-// Fold or unfold the right column on the theme's motion tokens, as the app's own side columns do:
+// Fold or unfold the right column as the app's own side columns do:
 // a short-lived root flag turns on the transition of the track's basis for this one toggle (sash
 // drags and window resizes stay direct). The open width is remembered so the folded column keeps it.
 let rightMotionTimer=0,cutFrame=0
@@ -700,6 +738,8 @@ const rightMoving=atom(false)
 // column; so are the Files, Review and Terminal views, which the app keeps outside its layout. Each is
 // cut where the column's track ends, in the frame that draws that width.
 function cutAtEdge(){
+  // A glide (below) moves and cuts them itself.
+  if(document.documentElement.hasAttribute('data-side-glide'))return false
   const track=document.querySelector(RIGHT_TRACK),on=document.documentElement.hasAttribute('data-pm-right-motion')&&track
   const groups=on?new Set([...track.querySelectorAll('[data-tree-group]')].map(group=>group.dataset.treeGroup)):new Set()
   for(const pane of document.querySelectorAll('[data-pane-host],[data-persistent-terminal]'))
@@ -714,6 +754,23 @@ function endRightMotion(){
   clearTimeout(rightMotionTimer);cancelAnimationFrame(cutFrame);cutFrame=0
   document.documentElement.removeAttribute('data-pm-right-motion');rightMoving.set(false);cutAtEdge()
 }
+// The app can lay the row out once and carry the column with transforms (hermes:side-glide). What is pinned
+// over the column rides along: it is named here, and the app moves it, cut at the same edge, on the same clock.
+function onSideGlide({target,detail}){
+  if(!target.matches?.(RIGHT_TRACK))return
+  cancelAnimationFrame(cutFrame);cutFrame=0
+  if(detail.phase==='start'){
+    for(const item of document.querySelectorAll('[data-slot="statusbar"]>div>*,[data-pm-native-control],[data-pm-slide-pinned]')){
+      item.style.removeProperty('--pm-slide-cut')
+      if(item.matches('[data-pm-native-control]')||(item.closest('[data-slot="statusbar"]')&&!item.querySelector('[data-pm-native-control]')))if(item.getClientRects().length)detail.riders.push(item)
+    }
+    const icons=document.querySelector('[data-titlebar-cluster="right"]')
+    if(icons?.getClientRects().length)detail.riders.push(icons)
+  }
+  // The column rests, or the app left it to the plain transition.
+  else if(target.getAnimations?.().some(move=>move.transitionProperty==='flex-basis'&&move.playState==='running'))cutFrame=requestAnimationFrame(followEdge)
+  else if(rightMoving.get())endRightMotion()
+}
 function moveRightColumn(hide){
   const root=document.documentElement
   // Only a real fold or unfold moves; a reveal of a column already shown changes nothing.
@@ -724,7 +781,7 @@ function moveRightColumn(hide){
   root.setAttribute('data-pm-right-motion','');rightMoving.set(true)
   clearTimeout(rightMotionTimer);cancelAnimationFrame(cutFrame)
   cutFrame=requestAnimationFrame(followEdge)
-  rightMotionTimer=setTimeout(endRightMotion,450)
+  rightMotionTimer=setTimeout(endRightMotion,520)
 }
 // The sidebar's button stays in the window's top right corner, open or closed and whatever column is
 // under it (the Browser opens to the right of the sidebar, and the button stays in the corner).
@@ -846,7 +903,8 @@ function WorkspaceTools({active,scope,onWorkspace}) {
     let alive=true,frame=0
     const measure=()=>{
       frame=0
-      if(!alive||!ref.current)return
+      // A gliding column is not where it is laid out; the glide's end measures.
+      if(!alive||!ref.current||document.documentElement.hasAttribute('data-side-glide'))return
       const r=ref.current.getBoundingClientRect(),tabs=ref.current.querySelector('.pd-tabs'),fold=ref.current.querySelector('.pd-corner'),globe=ref.current.querySelector('.pd-browser')
       // Measure the original cluster with its real current (possibly hidden)
       // actions. Do not force child visibility; parent icon removals survive.
@@ -889,10 +947,11 @@ function WorkspaceTools({active,scope,onWorkspace}) {
       mutation.observe(document.body,{childList:true,subtree:true})
     }
     if(cluster)mutation.observe(cluster,{childList:true,attributes:true,subtree:true,attributeFilter:['class','style','hidden']})
-    window.addEventListener('resize',scheduleMeasure);window.addEventListener('pointerup',onPointerUp,true)
+    const onGlide=event=>{if(event.detail.phase==='end')scheduleMeasure()}
+    document.addEventListener('hermes:side-glide',onGlide);window.addEventListener('resize',scheduleMeasure);window.addEventListener('pointerup',onPointerUp,true)
     document.fonts?.ready.then(scheduleMeasure)
     measure()
-    return()=>{alive=false;cancelAnimationFrame(frame);resize.disconnect();mutation.disconnect();window.removeEventListener('resize',scheduleMeasure);window.removeEventListener('pointerup',onPointerUp,true)}
+    return()=>{alive=false;cancelAnimationFrame(frame);resize.disconnect();mutation.disconnect();document.removeEventListener('hermes:side-glide',onGlide);window.removeEventListener('resize',scheduleMeasure);window.removeEventListener('pointerup',onPointerUp,true)}
   },[active])
   useLayoutEffect(()=>{
     const root=document.documentElement,ready=active&&base?.ready
@@ -919,7 +978,7 @@ function WorkspaceTools({active,scope,onWorkspace}) {
 ${selector}{position:fixed;inset:auto;position-anchor:--pm-sidebar-tools;right:calc(anchor(right) + ${end}px);top:calc(anchor(top) + ${base.rows===2?28:3}px);width:max-content;height:28px;box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;padding:0;gap:0;translate:none;z-index:70;transform:none;visibility:${visible?'visible':'hidden'}!important;pointer-events:none!important;}
 ${selector}>*{pointer-events:${visible?'auto':'none'}!important;color:#a8a8a8!important;transition:color .12s ease;width:20px!important;min-width:0!important;padding-inline:0!important}
 ${selector}>*:is(:hover,:focus-visible,[aria-expanded="true"]){color:#ededed!important}
-:root[data-pm-right-motion]${selector.slice(5)}{left:min(calc(anchor(right) - ${end+base.tools}px),${track('right')});right:max(calc(anchor(right) + ${end}px),${track('right')});width:auto;justify-content:flex-start;overflow:clip}
+:root[data-pm-right-motion]:not([data-side-glide])${selector.slice(5)}{left:min(calc(anchor(right) - ${end+base.tools}px),${track('right')});right:max(calc(anchor(right) + ${end}px),${track('right')});width:auto;justify-content:flex-start;overflow:clip}
 :root[data-pm-right-hidden="true"]:not([data-pm-right-motion])${selector.slice(5)}{left:${track('right')};right:${track('right')};width:auto;overflow:clip}
 :root:is([data-pm-right-motion],[data-pm-right-hidden="true"])${selector.slice(5)}>*{flex:none}`:''
   const keydown=event=>{
@@ -978,7 +1037,7 @@ function NativeSlot({kind,fallback,height=30,onAvailability}){
   const css=!node?'':`${selector}{position:fixed!important;position-anchor:${anchor}!important;position-visibility:anchors-visible;inset:auto!important;left:anchor(left)!important;top:anchor(top)!important;width:anchor-size(width)!important;height:anchor-size(height)!important;min-height:0!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;padding:0 7px!important;display:flex!important;align-items:center;justify-content:flex-start;background:transparent!important;border:0!important;z-index:71!important;visibility:${visible?'visible':'hidden'}!important;pointer-events:${visible?'auto':'none'}!important;}`
   const runningCSS=kind==='running'?`${selector}{justify-content:flex-end!important;padding:0!important;font:var(--pm-type-row,13.5px)/1.5 var(--t3-label-font,Michelangelus,Georgia,serif)!important;gap:4px!important}${selector} span{font:inherit!important}${selector}>span.truncate:first-of-type{display:none!important}`:''
   const environmentCSS=['connection','backend','workspace','commands'].includes(kind)?`${selector}{justify-content:flex-end!important;padding:0!important;font:var(--pm-type-row,13.5px)/1.5 var(--t3-label-font,Michelangelus,Georgia,serif)!important;gap:6px!important;text-align:right;color:var(--ui-text-primary,#eee)}${selector}>button{width:100%;justify-content:flex-end!important;padding:0!important;font:inherit!important;gap:6px!important;background:transparent!important}${selector} span{font:inherit!important}${selector}>button .flex{flex:0 1 auto!important;justify-content:flex-end}`:''
-  return jsxs('div',{ref,className:`pd-native-slot pd-native-${kind}`,style:{height,anchorName:anchor},children:[!node&&jsx('span',{className:'pd-muted',children:fallback}),jsx('style',{children:css+runningCSS+environmentCSS})]})
+  return jsxs('div',{ref,className:`pd-native-slot pd-native-${kind}`,'data-kind':kind,style:{height,anchorName:anchor},children:[!node&&jsx('span',{className:'pd-muted',children:fallback}),jsx('style',{children:css+runningCSS+environmentCSS})]})
 }
 // Transport ticks often change only counters that the workspace never
 // displays. Subscribe to the scalars that actually reach each readout.
@@ -1058,6 +1117,7 @@ function driveKind(item){
   if(kind==='canvas')return item.publication?'Publication':{slides:'Deck',deck:'Deck',sheet:'Sheet',spreadsheet:'Sheet',markdown:'Markdown',md:'Markdown'}[sub]||'Doc'
   return {page:'Doc',book:'Book',space:'Space',folder:'Folder'}[kind]||'Item'
 }
+const MEADOWS_RETRY_MS=[400,1000,3000,10000]
 function ThisChatDrive({sid,visible}){
   const [open,toggle]=useFold('this-chat',false)
   // Mounted on first open, then kept, so closing can fold it away.
@@ -1071,28 +1131,35 @@ function ThisChatDrive({sid,visible}){
   },[])
   const toList=res=>Array.isArray(res)?res:Array.isArray(res?.items)?res.items:[]
   const peek=()=>{try{return toList(drive?.peekItems?.({limit:8}))}catch{return []}}
-  const [items,setItems]=useState(()=>open&&visible?peek():[]),[loading,setLoading]=useState(false),[attachedId,setAttachedId]=useState(null)
+  const [items,setItems]=useState(()=>visible?peek():[]),[loading,setLoading]=useState(false),[failed,setFailed]=useState(false),[attachedId,setAttachedId]=useState(null)
+  // Read as soon as the sidebar shows, not on the first open, so the rows are there when it is opened;
+  // opening it reads again behind them.
   useEffect(()=>{
-    if(!visible||!open||!drive?.items)return
-    let dead=false
+    if(!visible||!drive?.items)return
+    let dead=false,tries=0,timer=0
     const seeded=peek()
     if(seeded.length)setItems(seeded)
     const load=async()=>{
-      setLoading(true)
+      clearTimeout(timer);setLoading(true)
       try{
-        const res=await drive.items({limit:8})
-        const list=toList(res)
-        if(!dead)setItems(list)
-      }catch{if(!dead)setItems(prev=>prev.length?prev:[])}
-      finally{if(!dead)setLoading(false)}
+        const list=toList(await drive.items({limit:8}))
+        if(dead)return
+        tries=0;setItems(list);setFailed(false);setLoading(false)
+      }catch{
+        if(dead)return
+        // Hermes may still be connecting. A few more tries, then the next change, opening or connection.
+        if(tries<MEADOWS_RETRY_MS.length)timer=setTimeout(load,MEADOWS_RETRY_MS[tries++])
+        else{setFailed(true);setLoading(false)}
+      }
     }
     void load()
-    const onChanged=()=>void load()
+    const onChanged=()=>{tries=0;void load()}
     window.addEventListener('hermes:drive-changed',onChanged)
-    return()=>{dead=true;window.removeEventListener('hermes:drive-changed',onChanged)}
+    const offline=host.state.gateway?.listen?.(state=>{if(state==='open')onChanged()})
+    return()=>{dead=true;clearTimeout(timer);window.removeEventListener('hermes:drive-changed',onChanged);offline?.()}
   },[open,drive,visible])
   // The left sidebar's hover previews, from the documents plugin; without it the rows keep their tooltips.
-  const list=useRef(null),shown=open&&visible,rows=JSON.stringify(items.map(item=>({key:driveKey(item),id:item.id,kind:item.kind||item.type,title:item.title||item.name||'Untitled'})))
+  const list=useRef(null),folded=useRef(null),shown=open&&visible,rows=JSON.stringify(items.map(item=>({key:driveKey(item),id:item.id,kind:item.kind||item.type,title:item.title||item.name||'Untitled'})))
   useEffect(()=>{
     if(!shown||rows==='[]')return
     let stop=null
@@ -1105,6 +1172,7 @@ function ThisChatDrive({sid,visible}){
     window.addEventListener('hermes:catalogue-ready',attach)
     return()=>{window.removeEventListener('hermes:catalogue-ready',attach);stop?.()}
   },[shown,rows])
+  useEasedRows(folded,rows)
   const refKindOf=item=>{
     const k=String(item?.kind||item?.type||'').toLowerCase()
     if(k==='space'||k==='folder')return 'space'
@@ -1132,7 +1200,7 @@ function ThisChatDrive({sid,visible}){
         jsx('span',{className:'pd-group-label',children:'This chat'}),
         jsx('svg',{width:10,height:10,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:'m6 9 6 6 6-6'})})
       ]}),
-      (open||opened.current)&&jsxs('div',{className:'pd-group-body',children:[
+      (open||opened.current)&&jsxs('div',{ref:folded,className:'pd-group-body',children:[
         jsx('p',{className:'pd-drive-hint',children:drive?'Click an item to attach to chat':'Meadows not available'}),
         loading&&!items.length?jsx('p',{className:'pd-note-compact',children:'Loading Meadows items…'})
         :items.length?jsx('div',{ref:list,className:'pd-drive-list',children:items.map(item=>
@@ -1140,7 +1208,7 @@ function ThisChatDrive({sid,visible}){
             jsx('span',{className:'pd-drive-title',children:item.title||item.name||'Untitled'}),
             jsx('span',{className:'pd-drive-meta',children:attachedId===item.id?'Attached':driveKind(item)})
           ]},driveKey(item)))})
-        :jsx('p',{className:'pd-note-compact',children:'No Meadows items yet.'}),
+        :jsx('p',{className:'pd-note-compact',children:failed?'Meadows could not be read.':'No Meadows items yet.'}),
         jsx('button',{type:'button',className:'pd-drive-open',onClick:openDrive,children:jsx('span',{children:'Open Meadows'})})
       ]})
     ]})
@@ -1792,11 +1860,13 @@ function sessionLifecycle(ctx) {
   const style=document.createElement('style')
   style.dataset.pmSessionLifecycle=''
   style.textContent=`
-:root[data-pm-session-chat="false"] [data-tree-split] > div:has(> [data-tree-split="pm-right-column"]),
-:root[data-pm-session-chat="false"] [data-pane-host]:is([data-tree-group="pm-details-group"],[data-tree-group="pm-files-group"],[data-tree-group="pm-review-group"],[data-tree-group="pm-controls-group"]){display:none!important}
+/* An app that takes a chat's columns off a page itself says so (data-page-columns). Hidden only here, the
+   column kept its share of the window: a page stood squeezed beside nothing. */
+:root[data-pm-session-chat="false"]:not([data-page-columns]) [data-tree-split] > div:has(> [data-tree-split="pm-right-column"]),
+:root[data-pm-session-chat="false"]:not([data-page-columns]) [data-pane-host]:is([data-tree-group="pm-details-group"],[data-tree-group="pm-files-group"],[data-tree-group="pm-review-group"],[data-tree-group="pm-controls-group"]){display:none!important}
 /* An open terminal docked in that column has no slot left to follow: without
    this its tab strip drops to the window's top-left corner, over "Pinned". */
-:root[data-pm-session-chat="false"][data-pm-terminal-orphan="true"] [data-pane-host="terminal"]{display:none!important}
+:root[data-pm-session-chat="false"][data-pm-terminal-orphan="true"]:not([data-page-columns]) [data-pane-host="terminal"]{display:none!important}
 `
   // Keep the native Files/Review contributions, user layout, widths and Close
   // preferences intact. Only the wrapper of our named island leaves the grid.
@@ -1856,6 +1926,7 @@ function sessionLifecycle(ctx) {
 }
 export default {id:ID,name:'Session details',description:'Reference-style right sidebar using live Hermes context and native controls.',register(ctx){
   pluginCtx=ctx
+  document.addEventListener('hermes:side-glide',onSideGlide);ctx.onDispose(()=>document.removeEventListener('hermes:side-glide',onSideGlide))
   const lifecycle=sessionLifecycle(ctx)
   ctx.register({id:'one-sidebar',area:'layouts',title:'Meadow Systems unified sidebar',data:unifiedLayout})
   // A browser or device with no stored layout (the web view opened somewhere new) starts in this
