@@ -1,0 +1,5 @@
+name: pm-clarify-quick-pick
+label: "One-click answers"
+version: 1.0.0
+description: "Answers a single-choice question from the agent with one click."
+author: Michelangelus contributors

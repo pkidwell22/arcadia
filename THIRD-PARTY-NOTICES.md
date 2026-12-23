@@ -1,0 +1,27 @@
+# Third-party notices
+
+The plugins in this repo are under the [MIT licence](LICENSE). These parts come from elsewhere and keep their own terms.
+A mark or name identifies the service it belongs to; none of them endorses this project, and no trademark licence is implied.
+
+## Code
+
+| Part | From | Licence |
+| --- | --- | --- |
+| The theme's foundation | [T3 Code](https://github.com/pingdotgg/t3code)'s standard dark theme, commit `da6a85b1365993d0ff2a79698cd82498de247d8a`. This is an unofficial port. | MIT, Copyright (c) 2026 T3 Tools Inc. See [LICENSE-T3-Code.txt](LICENSE-T3-Code.txt). |
+| Radio and podcasts | The Radio plugin in [Hermes Desktop](https://github.com/NousResearch/hermes-agent), much changed. | MIT, Nous Research. See [LICENSE-Hermes.txt](LICENSE-Hermes.txt). |
+| Plan usage, the Grok and Ollama Cloud requests | How to ask, learned from [CodexBar](https://github.com/steipete/CodexBar). | MIT, Copyright (c) 2026 Peter Steinberger |
+
+## Pictures
+
+| Picture | Where | From |
+| --- | --- | --- |
+| Caspar David Friedrich, *Winter Landscape with Church*, 1811 | The theme's backdrop | Public domain. The painting is in the Museum für Kunst und Kulturgeschichte, Dortmund ([Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Winter_Landscape_with_church_(Dortmund))). |
+| Dante Gabriel Rossetti, *A Christmas Carol*, 1867, cut out | The Media page | Public domain, from Wikimedia Commons. |
+| The Hermes girl, in three layers of ink | The new chat greeting | Made from `assets/nous-girl-white.svg` in [Hermes](https://github.com/NousResearch/hermes-agent), MIT, Nous Research. See [LICENSE-Hermes.txt](LICENSE-Hermes.txt). |
+| Provider marks | The theme's model picker | [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), [Simple Icons](https://simpleicons.org) (CC0) and T3 Code (MIT, as above). |
+
+Faithful photographs of old paintings are treated as public domain in the United States; this can differ elsewhere.
+
+## The Michelangelus typeface
+
+Michelangelus is by Studiogusto. The theme asks for it by name; no font file is included or may be passed on with this repo.

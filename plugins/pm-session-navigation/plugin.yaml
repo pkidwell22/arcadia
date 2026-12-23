@@ -1,0 +1,5 @@
+name: pm-session-navigation
+label: "Left sidebar"
+version: 1.0.0
+description: "Sessions, projects and scheduled jobs in one left sidebar, with previews and a page for each job."
+author: Michelangelus contributors

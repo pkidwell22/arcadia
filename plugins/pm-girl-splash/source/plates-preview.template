@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes girl — motion comparison</title>
+<style>
+:root{color-scheme:light dark;--paper:#f5f5f7;--ink:#17171c;--quiet:#50515e;--rule:#cbccd4;--active:#252538;--on:#fff;--focus:#5c4ccd;font-family:system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root{--paper:#101013;--ink:#efeff5;--quiet:#aaaab6;--rule:#33333d;--active:#dfdff0;--on:#15151c;--focus:#aea1ff}}
+*{box-sizing:border-box}body{margin:0}main{max-width:1200px;margin:auto;padding:clamp(12px,3.6vw,44px)}
+header{margin:0 0 clamp(12px,2.8vw,28px)}h1,h2{font-family:Georgia,'Times New Roman',serif;font-weight:400;margin:0}h1{font-size:clamp(29px,5.4vw,54px);line-height:1;letter-spacing:-.038em}header p,figure p{font-size:clamp(12px,1.55vw,15px);line-height:1.45;color:var(--quiet);margin:8px 0 0}header p{max-width:48em}
+.controls{display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin-bottom:13px} .actions{display:flex;gap:6px;flex-wrap:wrap}button{font:inherit;font-size:12px;font-weight:600;min-height:38px;padding:0 12px;border:1px solid var(--rule);border-radius:5px;color:var(--ink);background:none;cursor:pointer}button:hover:not(:disabled):not([aria-pressed=true]){background:color-mix(in srgb,var(--rule) 35%,transparent)}button[aria-pressed=true]{background:var(--active);border-color:var(--active);color:var(--on)}button:disabled{cursor:default;opacity:.5}button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.scrub{display:flex;align-items:center;gap:9px;color:var(--quiet);font-size:12px}.scrub input{width:clamp(102px,18vw,205px);accent-color:var(--focus);margin:0;height:26px;cursor:ew-resize}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#31313a;border:1px solid #31313a;border-radius:7px;overflow:hidden}
+.study{margin:0;min-width:0;background:#000;display:grid;place-items:center}canvas{display:block;width:min(100%,48vh);width:min(100%,48svh);height:auto;aspect-ratio:1;pointer-events:none}#field{touch-action:pan-y}
+.labels{background:none;border:0;gap:clamp(14px,3vw,30px);border-radius:0;overflow:visible;margin-top:12px}figure{margin:0}h2{font-size:clamp(17px,2.45vw,27px);line-height:1.12;letter-spacing:-.025em;display:flex;align-items:baseline;gap:.42em}.letter{color:var(--quiet);font:600 .54em system-ui,sans-serif;align-self:baseline}.labels p{margin-top:5px}.status{font-size:12px;color:var(--quiet);margin:18px 0 0;border-top:1px solid var(--rule);padding-top:11px}
+@media(max-width:540px){canvas{width:100%}.controls{gap:8px}.scrub{flex-grow:1}.scrub input{flex-grow:1}header{margin-bottom:15px}} 
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Hermes girl</h1><p>Two versions of the same print. Move across either portrait to compare, or play a sweep and watch the hair and shoulder.</p></header>
+  <div class="controls" aria-label="Shared motion controls">
+    <div class="actions">
+      <button id="follow" type="button" aria-pressed="true">Follow cursor</button>
+      <button id="sweep" type="button" aria-pressed="false">Play sweep</button>
+      <button id="still" type="button" aria-pressed="false">Still</button>
+    </div>
+    <label class="scrub">Scrub <input id="scrub" type="range" min="-100" max="100" value="0" aria-label="Scrub both portraits left or right"></label>
+  </div>
+  <div id="field" class="pair" aria-label="Synchronized portraits">
+    <figure class="study"><canvas id="a" width="1" height="1" role="img" aria-labelledby="label-a"></canvas></figure>
+    <figure class="study"><canvas id="b" width="1" height="1" role="img" aria-labelledby="label-b"></canvas></figure>
+  </div>
+  <div class="pair labels">
+    <figure><figcaption><h2 id="label-a"><span class="letter">A</span> Wing-style</h2><p>Red and green shift in opposite directions. The blue portrait holds still.</p></figcaption></figure>
+    <figure><figcaption><h2 id="label-b"><span class="letter">B</span> Layered depth</h2><p>The hair and shoulder move a little more than the face. The eye stays anchored.</p></figcaption></figure>
+  </div>
+  <p id="status" class="status" aria-live="polite">Same artwork, scale and cursor input in both versions.</p>
+</main>
+<script>
+'use strict';
+const ASSET = /* INK_DATA */;
+const modes = Object.fromEntries(['follow','sweep','still'].map(id => [id,document.getElementById(id)]));
+const scrub = document.getElementById('scrub'), status = document.getElementById('status');
+const field = document.getElementById('field');
+const media = matchMedia('(prefers-reduced-motion: reduce)');
+const canvases = ['a','b'].map(id => document.getElementById(id));
+const contexts = canvases.map(c => c.getContext('2d', {alpha:false}));
+const offscreen = () => document.createElement('canvas');
+const work = offscreen();
+const buffer = work.getContext('2d');
+const inks = {}, masks = {};
+const colors = {blue:ASSET.blue,green:[108,154,23],red:[204,32,15]};
+let mode = media.matches ? 'still' : 'follow', inputX=0,inputY=0, depthX=0,depthY=0;
+let release=null;
+let raf=0,last=0,epoch=0,lastSeen=true,ready=false;
+const clamp = (v, min, max) => Math.min(max,Math.max(min,v));
+const pct = v => Math.round(v*100);
+const plan = ['full','faceInk','movingInk','fringe','faceFringe','outerFringe'];
+const sprites = [['full','blue'],['faceInk','blue'],['movingInk','blue'], ...['fringe','faceFringe','outerFringe'].flatMap(k=>[[k,'green'],[k,'red']])];
+function rescale(){
+  if(!ready)return;
+  const dpr = Math.min(2.5,devicePixelRatio || 1);
+  const size = Math.max(1, Math.round(Math.min(...canvases.map(c=>c.clientWidth))*dpr));
+  if(canvases.every(c=>c.width===size))return;
+  canvases.forEach(c=>{c.width=size;c.height=size});
+  work.width=size;work.height=size;
+  const scale = size*0.74/ASSET.h;
+  for(const [mask,color] of sprites){
+    const key = `${mask}:${color}`;
+    const sprite = inks[key] ??= offscreen();
+    sprite.width = Math.round((ASSET.w + 2*ASSET.edge)*scale);
+    sprite.height = Math.round((ASSET.h + 2*ASSET.edge)*scale);
+    const ctx=sprite.getContext('2d');ctx.imageSmoothingQuality='high';
+    ctx.drawImage(masks[mask],0,0,sprite.width,sprite.height);
+    ctx.globalCompositeOperation='source-in';
+    ctx.fillStyle=`rgb(${colors[color].join(',')})`;ctx.fillRect(0,0,sprite.width,sprite.height);
+  }
+  draw();
+}
+function paint(ctx, mask, color, x=0, y=0, opacity=1){
+  const sprite=inks[`${mask}:${color}`];if(!sprite)return;
+  const d=ctx.canvas.width;ctx.globalAlpha=opacity;
+  ctx.drawImage(sprite,(d-sprite.width)/2 + x*d,(d-sprite.height)/2 + y*d);
+  ctx.globalAlpha=1;
+}
+function plate(mask,color,dx,dy){
+  const green=color==='green';
+  paint(buffer,mask,color,(green?.0056:-.0080)+dx,(green?.0057:-.0037)+dy,green?.44:.42);
+}
+function printable(ctx, layered){
+  const d = ctx.canvas.width;
+  ctx.globalCompositeOperation='source-over';ctx.fillStyle='#000';ctx.fillRect(0,0,d,d);
+  // Both variants use the exact same composite at neutral.
+  const neutral = Math.abs(inputX)+Math.abs(inputY)+Math.abs(depthX)+Math.abs(depthY)<.0005;
+  if(layered&&!neutral){
+    ctx.globalCompositeOperation='lighter';
+    paint(ctx,'faceInk','blue');
+    paint(ctx,'movingInk','blue',depthX*.009,depthY*.008);
+  } else paint(ctx,'full','blue');
+  // Recombine the two sections of each moving plate in isolation before blending with blue.
+  for(const [color,sign] of [['green',1],['red',-1]]){
+    buffer.globalCompositeOperation='source-over';buffer.clearRect(0,0,d,d);
+    if(layered&&!neutral){
+      buffer.globalCompositeOperation='lighter';
+      plate('faceFringe',color,sign*inputX*.0018,sign*inputY*.0018);
+      plate('outerFringe',color,sign*depthX*.016,sign*depthY*.014);
+    } else plate('fringe',color,sign*inputX*.006,sign*inputY*.006);
+    ctx.globalCompositeOperation='screen';ctx.drawImage(work,0,0);
+  }
+  ctx.globalCompositeOperation='source-over';
+}
+function draw(){
+  if(!ready||!inks['full:blue'])return;
+  contexts.forEach((ctx,i)=>printable(ctx,i===1));
+}
+function kick(){if(ready&&lastSeen&&!document.hidden&&!raf)raf=requestAnimationFrame(tick);}
+function tick(now){
+  raf=0;
+  if(!lastSeen||document.hidden)return;
+  const dt=last ? Math.max(1,Math.min(42,now-last)) : 16.7;last=now;
+  if(mode==='sweep'){
+    if(!epoch)epoch=now;
+    const phase=(now-epoch)*Math.PI*2/4300;
+    inputX=Math.sin(phase)*.91;inputY=Math.sin(phase*2)*.33;
+    scrub.value=pct(inputX);
+  }
+  if(release){
+    release.at ??= now;
+    const t=clamp((now-release.at)/600,0,1), rest=(1-t)**3;
+    inputX=release.x*rest;inputY=release.y*rest;
+    if(t===1)release=null;
+  }
+  const ease=1-Math.exp(-dt/92);
+  depthX+=(inputX-depthX)*ease;depthY+=(inputY-depthY)*ease;
+  const settling=Math.abs(inputX-depthX)+Math.abs(inputY-depthY)>.0015;
+  if(!settling){depthX=inputX;depthY=inputY;}
+  draw();
+  if(mode==='sweep'||settling||release)kick();else last=0;
+}
+function setMode(next){
+  if(media.matches&&(next==='follow'||next==='sweep'))return;
+  mode=next;epoch=0;last=0;release=null;
+  if(raf)cancelAnimationFrame(raf);raf=0;
+  for(const [name,btn] of Object.entries(modes))btn.setAttribute('aria-pressed',String(mode===name));
+  inputX=inputY=depthX=depthY=0;scrub.value=0;draw();
+  status.textContent={follow:'Move across either portrait. Both follow the same input.',sweep:'Both portraits are playing the same slow sweep.',still:'Centered and paused. Use the slider to inspect fixed poses.',scrub:'Same pose in both portraits. Use the arrow keys for smaller steps.'}[mode];
+  if(mode==='sweep')kick();
+}
+function syncMotionPreference(){
+  modes.follow.disabled=modes.sweep.disabled=media.matches;
+  if(media.matches){setMode('still');status.textContent='Reduce Motion is on. The slider compares fixed poses without animation.';}
+}
+for(const [name,btn] of Object.entries(modes))btn.addEventListener('click',()=>setMode(name));
+field.addEventListener('pointermove',e=>{
+  if(mode!=='follow'||e.pointerType==='touch')return;
+  release=null;
+  const tile=e.target.closest('.study');
+  const box=(tile?.querySelector('canvas')||field).getBoundingClientRect();
+  inputX=clamp(2*(e.clientX-box.left)/box.width-1,-1,1);
+  inputY=clamp(2*(e.clientY-box.top)/box.height-1,-1,1);
+  scrub.value=pct(inputX);kick();
+},{passive:true});
+field.addEventListener('pointerleave',()=>{
+  if(mode!=='follow')return;
+  release={x:inputX,y:inputY,at:null};scrub.value=0;kick();
+});
+scrub.addEventListener('input',()=>{
+  const value=Number(scrub.value);
+  if(mode!=='scrub')setMode('scrub');
+  inputX=depthX=value/100;inputY=depthY=0;scrub.value=value;draw();
+});
+media.addEventListener('change',syncMotionPreference);
+new IntersectionObserver(([entry])=>{lastSeen=entry.isIntersecting;if(lastSeen&&mode==='sweep'){epoch=0;kick();}}).observe(field);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(raf)cancelAnimationFrame(raf);raf=0;}else {epoch=0;last=0;kick();}});
+new ResizeObserver(rescale).observe(canvases[0]);window.addEventListener('resize',rescale);
+syncMotionPreference();
+Promise.all(plan.map(async key=>{
+  const image=new Image();image.src=ASSET[key];await image.decode();masks[key]=image;
+})).then(()=>{ready=true;rescale();document.documentElement.dataset.ready='true';kick();}).catch(()=>{
+  status.textContent='The portrait layers could not load.';
+});
+</script>
+</body>
+</html>

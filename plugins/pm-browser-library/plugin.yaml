@@ -1,0 +1,5 @@
+name: pm-browser-library
+label: "Bookmarks"
+version: 1.0.0
+description: "Your Chrome bookmarks, from an export you choose, in the Browser pane and on a page of their own."
+author: Michelangelus contributors

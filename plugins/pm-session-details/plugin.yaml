@@ -1,0 +1,5 @@
+name: pm-session-details
+label: "Right sidebar"
+version: 1.0.0
+description: "What this chat is using and doing in one right sidebar: context, services, audio, performance, files and terminal."
+author: Michelangelus contributors
