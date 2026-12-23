@@ -1,0 +1,38 @@
+name: arcadia
+description: "Arcadia, a Mountain Meadow Systems product built on Hermes: a page for sites, docs, books and films, a dark theme, two sidebars, media, bookmarks and a greeting"
+author: "Mountain Meadow Systems"
+version: 1.3.1
+plugins:
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/arcadia-theme
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-session-details
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-session-navigation
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-settings-frost
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-clarify-quick-pick
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-radio-podcasts
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-media
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-browser-library
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-girl-splash
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/pm-plan-usage
+  - repo: pkidwell22/arcadia
+    ref: 29498de89b6ffea2ac22d48a0c89d56311cccaf8
+    subdir: plugins/workbench
