@@ -1,4 +1,4 @@
-// The host side of a folder site: answers one page's `window.site` calls (site-script.mjs) for one Meadows file, through
+// The host side of a folder site: answers one page's `window.site` calls (site-script.mjs) for one Arcadia file, through
 // the plugin's own backend door. The page names a path inside its folder and nothing else; which folder that is, the
 // backend decides from the file (CONTRACT.md section 10). No React here, so the tests drive it directly.
 export const SITE_HOME = 'index.html';

@@ -17,7 +17,7 @@ export const CAP = {
   driveSpaces:'drive.spaces.v1',
   driveSitesLive:'drive.sites.live.v1',   // a site can ask to read accounts (site-live.mjs)
   driveVideos:'drive.videos.v1',   // films: streamed, versioned, and watched while they render (video-view.mjs)
-  driveSites:'drive.sites.v1'      // a page in Meadows can have a folder of its own (site-broker.mjs)
+  driveSites:'drive.sites.v1'      // a page in Arcadia can have a folder of its own (site-broker.mjs)
 };
 const NAME = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.v\d+$/;
 

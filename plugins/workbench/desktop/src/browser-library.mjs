@@ -1,6 +1,6 @@
 // What the app's Browser can open by name (`browser.library`, app preview-library-sources.ts): everything in here that is
 // a thing of its own, the starred first in the sidebar's order and then the last changed. The start page shows them all,
-// or one kind at a time (`groups`, Meadows' own), the first SHOWN with the pictures the sidebar's hover shows; the address
+// or one kind at a time (`groups`, Arcadia's own), the first SHOWN with the pictures the sidebar's hover shows; the address
 // field finds any of them by title. An app without that area gets nothing. The list is read when the plugin starts, when
 // something here changes, and when a start page or the address field opens; nothing asks in between.
 import { createElement as h, useEffect, useRef } from 'react';
@@ -81,7 +81,7 @@ export function offerToBrowser(ctx, {api, drive, pictures, host, title, openBesi
         drawn = kept;
         const faces = [...kept.values()];
         const data = {title, refresh, groups:KIND_PILLS.filter(pill => pill.id !== 'all' && (!pill.quiet || pill.id === DOCS_KIND || items.some(item => pillOf(item) === pill.id))).map(({id, label}) => ({id, label})),
-          more:{label:'Open Meadows', run:() => host.navigate(buildDriveRoute({}))},
+          more:{label:'Open Arcadia', run:() => host.navigate(buildDriveRoute({}))},
           items:items.map((item, at) => ({id:`${item.kind}:${item.id}`, title:item.title, detail:itemKindLabel(item), group:pillOf(item), open:() => open(item), ...(at < SHOWN ? {picture:faces[at]} : {})}))};
         try { withdraw = ctx.register({id:'browser-library', area:BROWSER_LIBRARY_AREA, title, data}) } catch { /* an app without the area */ }
       }

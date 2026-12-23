@@ -1,4 +1,4 @@
-// Rename, Move and Trash for a doc or a folder, with their dialogs, shared by Meadows and the doc view.
+// Rename, Move and Trash for a doc or a folder, with their dialogs, shared by Arcadia and the doc view.
 // `changed(what, node, ...)` lets the view reread.
 import { createElement as h, useState } from 'react';
 import { CreateDialog, MoveDialog, RenameDialog, TrashDialog } from './dialogs.mjs';

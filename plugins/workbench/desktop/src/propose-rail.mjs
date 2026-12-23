@@ -160,7 +160,7 @@ export function ProposeRail({api, pageId, head, viewing = null, editorDirty = fa
       if (out.node) onStale?.(out.node);
     } else if (out.kind === 'lost' || out.kind === 'unreachable') {
       if (out.body) setPending(out.body);
-      if (out.kind === 'unreachable') dispatch({type:'refused', message:"Couldn't reach Meadows to check the latest version. Nothing was applied. Try again."});
+      if (out.kind === 'unreachable') dispatch({type:'refused', message:"Couldn't reach Arcadia to check the latest version. Nothing was applied. Try again."});
       else dispatch({type:'lost', message:"Couldn't confirm the change. Your proposal is still here. Retry sends the same change again; it can't be applied twice."});
     } else if (out.kind === 'moved') {
       setPending(null);
@@ -276,7 +276,7 @@ export function ProposeRail({api, pageId, head, viewing = null, editorDirty = fa
     !showDialog && dialog);
 }
 
-// Universal Propose change rail: works for Meadows files and Canvas documents (Markdown, HTML, Slides, Sheets).
+// Universal Propose change rail: works for Arcadia files and Canvas documents (Markdown, HTML, Slides, Sheets).
 // Accepts { itemId, title, revisionLabel, sourceText, languageHint?, maxBytes?, onCommit, onClose, api, caps?, capabilities? }.
 // Uses POST /ask + ModelPicker when ask.models.v1 is offered; falls back to host.request('llm.oneshot').
 export function UniversalProposeRail({itemId, title = 'Document', revisionLabel:initialRevLabel = 'v1', sourceText:initialSourceText = '', languageHint = '', maxBytes = PAGE_LIMIT, onCommit, onClose, api = null, caps = null, capabilities = null}) {

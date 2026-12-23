@@ -1,4 +1,4 @@
-// A name as large as its stage allows. Shared by the project pages and Meadows (plugins/workbench/desktop/src/drive-hero.mjs).
+// A name as large as its stage allows. Shared by the project pages and Arcadia (plugins/workbench/desktop/src/drive-hero.mjs).
 // One line for a short name; otherwise two lines about as long as each other, the shorter first where there is a choice.
 export function linesOf(name, width = s => s.length) {
   const words = String(name).trim().split(/\s+/);
@@ -14,7 +14,8 @@ export function measure(text) {
   pen.font = `400 100px ${FACE}`;
   const m = pen.measureText(text);
   const drop = m.actualBoundingBoxDescent / 100;   // e, o and w dip 1 or 2% under the line they stand on; g and y hang a quarter below it
-  return {width:m.width + TIGHT * 100 * text.length, up:m.fontBoundingBoxAscent, down:m.fontBoundingBoxDescent, hang:drop > .05 ? drop : 0};
+  return {width:m.width + TIGHT * 100 * text.length, up:m.fontBoundingBoxAscent, down:m.fontBoundingBoxDescent, hang:drop > .05 ? drop : 0,
+    lead:-m.actualBoundingBoxLeft / 100};   // the space before the first letter's ink: an M has some, an A has none
 }
 // Nothing of a name crosses the line under it: its letters end where the line begins. For a box one `size` tall at `top`,
 // in a stage of this height. A name with letters that hang is lifted by `hang` of its size first, so they are not cut.

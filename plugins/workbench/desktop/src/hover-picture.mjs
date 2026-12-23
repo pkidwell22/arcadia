@@ -61,7 +61,7 @@ function bookPicture(book, url, painting) {
   }};
 }
 
-// picture({kind, id}) → {at, note?, mount(holder, {width, stage}, done) → {stop, fit?}}, or null for what Meadows has no picture of
+// picture({kind, id}) → {at, note?, mount(holder, {width, stage}, done) → {stop, fit?}}, or null for what Arcadia has no picture of
 // its own for. Reading is done before it answers; done(true) once the picture can be shown.
 export function createHoverPictures({api, drive, files, storage}) {
   return async ({kind, id} = {}) => {

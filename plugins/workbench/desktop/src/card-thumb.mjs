@@ -1,4 +1,4 @@
-// The picture on a card of Meadows' grid: the document itself, drawn by the documents plugin (globalThis.hermesCatalogue
+// The picture on a card of Arcadia's grid: the document itself, drawn by the documents plugin (globalThis.hermesCatalogue
 // .mountPreview: the sidebar's hover previews, in the same sealed frame). The kind's icon stands there until it has
 // painted, and stays for what has no picture (a PDF, an unreadable file) or without that plugin. The same pool as the
 // Sites grid keeps only the cards near the visible part of the list drawn.
@@ -38,7 +38,7 @@ export function FolderThumb({pool, folder, load}) {
 // The pictures inside a folder's frame are drawn while the frame is: the frame is what the pool watches.
 const STILL = {watch(_, set) { set(true); return () => set(false) }};
 
-// The picture of anything in Meadows, the same on a card, in a row and inside a folder: a site as on the Sites tab (its real
+// The picture of anything in Arcadia, the same on a card, in a row and inside a folder: a site as on the Sites tab (its real
 // page with its own files), a book as the painting it wears on the bookcase, and the rest as the documents plugin draws it.
 export function ItemThumb({pool, item}) {
   if (isSite(item)) return h(SiteThumb,{pool, item, className:'wb-drive-card__thumb'});

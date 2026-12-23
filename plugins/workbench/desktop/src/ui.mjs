@@ -1,4 +1,4 @@
-// Small accessible parts shared by every Meadows view: menu, dialog, list states, a paged list hook.
+// Small accessible parts shared by every Arcadia view: menu, dialog, list states, a paged list hook.
 import { createContext, createElement as h, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ICONS } from './icons.mjs';
 
@@ -131,7 +131,7 @@ export function ListState({list, empty, emptyAction, noun = 'results'}) {
 export function Crumbs({trail, current}) {
   const app = useApp();
   return h('nav',{'aria-label':'Breadcrumb'},h('ol',{className:'wb-crumbs'},
-    h('li',{key:'root'},h('button',{type:'button', onClick:() => app.go('/drive')},'Meadows')),
+    h('li',{key:'root'},h('button',{type:'button', onClick:() => app.go('/drive')},'Arcadia')),
     ...(trail ?? []).map(node => h('li',{key:node.id},h('button',{type:'button', onClick:() => app.go(app.routeFor(node))},node.title))),
     current ? h('li',{key:'here', 'aria-current':'page'},h('span',null,current)) : null));
 }

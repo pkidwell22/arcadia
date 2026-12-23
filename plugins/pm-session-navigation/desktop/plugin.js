@@ -117,7 +117,7 @@ const SECTION_CSS=`
 /* The app's own Cron jobs section, while Scheduled jobs above lists the same jobs. */
 [data-pm-duplicate-jobs]{display:none!important}
 /* Folds. The transition exists only while a section is folding (data-pm-fold, set on the
-   click), so mounting or moving a section never replays it. .hc-list covers Meadows too. */
+   click), so mounting or moving a section never replays it. .hc-list covers Arcadia too. */
 @media(prefers-reduced-motion:no-preference){
 [data-hermes-catalogue] .hc-caret{transition:transform 280ms cubic-bezier(.32,.72,0,1)}
 [data-pm-fold] .hc-list{interpolate-size:allow-keywords;overflow:clip;transition:height 280ms cubic-bezier(.32,.72,0,1),padding 280ms cubic-bezier(.32,.72,0,1),opacity 280ms cubic-bezier(.32,.72,0,1),display 280ms allow-discrete}

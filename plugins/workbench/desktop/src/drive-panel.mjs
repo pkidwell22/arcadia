@@ -1,4 +1,4 @@
-// The side panel: a site, a doc or a file of Meadows as a tab in the Browser's column, beside the chat. One tab per thing,
+// The side panel: a site, a doc or a file of Arcadia as a tab in the Browser's column, beside the chat. One tab per thing,
 // through the app's host.openWorkspace. The first opens that column to the right of the chat exactly as the Browser does;
 // the rest stack into it, and into a chat's document that is already there. No React here, so the unit tests import it directly.
 import { isFileId, isNodeId } from './route.mjs';

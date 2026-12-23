@@ -1,4 +1,4 @@
-// The bookcase: Meadows' Books as spines on shelves. A book turns to its cover under the pointer or the keyboard
+// The bookcase: Arcadia's Books as spines on shelves. A book turns to its cover under the pointer or the keyboard
 // focus, a click opens it in the reader, and the panel beside the shelves shows that book large with its progress,
 // the way into the reader, its star and the other covers it could wear. Covers are paintings from the user's own
 // catalogue when one suits the book (covers.mjs), else the book's own cover, else a typographic one.
@@ -36,7 +36,7 @@ function useCoverPicture(book, cover) {
   return {url:cover.kind === 'own' ? own.url : null, position:'50% 50%'};
 }
 
-// What a book wears on the bookcase, for its picture elsewhere in Meadows: {kind, url, position}, following a change of
+// What a book wears on the bookcase, for its picture elsewhere in Arcadia: {kind, url, position}, following a change of
 // cover at once. kind is null until the paintings are known, so no other cover flashes first.
 export function useBookPicture(book) {
   const app = useApp(), files = app.ctx?.files, storage = app.ctx?.storage;
@@ -51,7 +51,7 @@ export function useBookPicture(book) {
   return {kind:cover.kind, url:usePainting(files,cover.kind === 'painting' ? cover.work.id : null), position:cover.kind === 'painting' ? focalPosition(cover.work) : null};
 }
 
-// How long each book is, which its thickness comes from. Meadows' list leaves it out, so the library is asked once
+// How long each book is, which its thickness comes from. Arcadia's list leaves it out, so the library is asked once
 // for the books it is missing for. The shelves wait for the answer (a moment, never longer than WAIT) rather than
 // showing books that then change shape; a book whose length stays unknown gets a made-up one.
 const lengths = new Map(), WAIT = 1500;

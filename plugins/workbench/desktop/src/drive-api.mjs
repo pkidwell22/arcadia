@@ -1,4 +1,4 @@
-// Meadows API client: thin wrapper over api.mjs for the unified Meadows, Space workspace, File and Canvas commit routes.
+// Arcadia API client: thin wrapper over api.mjs for the unified Arcadia, Space workspace, File and Canvas commit routes.
 // Also exposed as globalThis.hermesWorkbench.drive so adjacent plugins can place, star, pin and commit items.
 import { ApiError, UNAVAILABLE } from './api.mjs';
 

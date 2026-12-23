@@ -1,4 +1,4 @@
-// A site: an HTML file in Meadows, opened as the page it is (/drive?file=<fl_> for an HTML file, or its own tab).
+// A site: an HTML file in Arcadia, opened as the page it is (/drive?file=<fl_> for an HTML file, or its own tab).
 // Mostly the site: one slim bar (back, the title, renamed in place, Preview / Code, the width it is shown at, and the
 // actions), and the page filling everything under it edge to edge. Code is the file's text beside a live preview that
 // follows the typing. History lists the file's versions, shows one in the frame and restores it as a new version.
@@ -24,7 +24,7 @@ import { App, Dialog, fmtDate, useApp } from './ui.mjs';
 
 const VIEWPORT_KEY = 'sites.viewport';
 export const PREVIEW_DELAY = 300;
-export const editRequest = (title, name) => `Change my site “${title}” in Meadows (${name}): `;
+export const editRequest = (title, name) => `Change my site “${title}” in Arcadia (${name}): `;
 
 // The file, its text and its versions: from the cache at once when there is one, then from the backend.
 function useSiteFile(drive, fileId, seed, app) {
@@ -35,7 +35,7 @@ function useSiteFile(drive, fileId, seed, app) {
     return cached?.file ? {phase:'ready', file:cached.file, text:typeof cached.text === 'string' ? cached.text : '', revisions:Array.isArray(cached.revisions) ? cached.revisions : []} : {phase:'loading'};
   });
   const seeded = useRef(seed?.phase === 'ready');
-  // The Meadows file view that hands this over may still be finishing its own read; its newer answer is taken.
+  // The Arcadia file view that hands this over may still be finishing its own read; its newer answer is taken.
   useEffect(() => { if (seed?.phase === 'ready') setLoad(seed) },[seed]);
   useEffect(() => {
     if (seeded.current) { seeded.current = false; return }
@@ -519,7 +519,7 @@ export function SiteTab({ctx, api, host, tab, extra = null, view = null, label =
   useEffect(() => api.onOwnerChange(setEpoch),[api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
   return h('section',{ref:root, className:'wb', 'aria-label':label, 'data-owner-ok':ownerOk(host), 'data-site-tab-pane':tab.fileId ?? tab.pageId},inline && h('style',null,css),
-    elsewhere ? h('p',{className:'wb-site__state'},`This ${label.toLowerCase()} is in the Meadows of another connection.`)
+    elsewhere ? h('p',{className:'wb-site__state'},`This ${label.toLowerCase()} is in the Arcadia of another connection.`)
       : h(SiteTabGate,{key:epoch, ctx, api, host, fileId:tab.fileId, extra, view, label}));
 }
 

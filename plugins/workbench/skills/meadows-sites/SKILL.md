@@ -1,13 +1,13 @@
 ---
-name: meadows-sites
-description: Use to make, change, refresh, list or undo a site (web page, dashboard, tracker, small app) in Hermes Meadows (not Google Drive).
+name: arcadia-sites
+description: Use to make, change, refresh, list or undo a site (web page, dashboard, tracker, small app) in Hermes Arcadia (called Meadows until December 23, 2026; not Google Drive).
 version: 1.3.0
 platforms: [macos]
 ---
 
-# Sites in Meadows
+# Sites in Arcadia
 
-A site is a folder of web files that the user opens in Hermes Meadows: one page or many, with its own pictures, data and scripts, and it can remember things. Use this skill when they ask for a site, page, dashboard, tracker, calculator, game or small app, and when they ask to change one that is in Meadows. For something to read or edit as text (a note, brief, deck or table), use `desktop-artifacts` instead where that skill is installed.
+A site is a folder of web files that the user opens in Hermes Arcadia: one page or many, with its own pictures, data and scripts, and it can remember things. Use this skill when they ask for a site, page, dashboard, tracker, calculator, game or small app, and when they ask to change one that is in Arcadia. For something to read or edit as text (a note, brief, deck or table), use `desktop-artifacts` instead where that skill is installed.
 
 Everything goes through one script. Resolve it from the `skill_dir` that `skill_view` returns:
 
@@ -15,7 +15,7 @@ Everything goes through one script. Resolve it from the `skill_dir` that `skill_
 python3 "$SKILL_DIR/scripts/site.py" list
 ```
 
-It prints JSON. `ok: false` comes with a `message` saying what to put right; do that rather than working around it. Never write into `~/.hermes/sites/`, `~/.hermes/sites-history/`, `~/.hermes/sites-state/` or Meadows' database yourself.
+It prints JSON. `ok: false` comes with a `message` saying what to put right; do that rather than working around it. Never write into `~/.hermes/sites/`, `~/.hermes/sites-history/`, `~/.hermes/sites-state/` or Arcadia's database yourself.
 
 ## Make one
 
@@ -23,14 +23,14 @@ It prints JSON. `ok: false` comes with a `message` saying what to put right; do 
 2. Build it there. Read the rules below first: a site runs sealed, and pages written for the open web often fail in it.
 3. `check <name>` until `errors` is empty, and read the `warnings`: each is something that will probably not work.
 4. Look at it. If you can open a browser or take a picture of a local page, open the folder's `index.html` at a wide and a narrow width. `window.site` is not there outside Hermes, so say plainly which parts you could not see working.
-5. `publish <name> --note "<what this is, in a few words>"`. It appears in Meadows, starred, and in the sidebar.
+5. `publish <name> --note "<what this is, in a few words>"`. It appears in Arcadia, starred, and in the sidebar.
 6. End the reply with the `card` line it printed, alone on the last line, exactly as printed. The app draws it as a button that opens the site.
 
 Asked for a site without details, make a good first version and publish it rather than asking a list of questions. Ask only when the answer would change what it is.
 
 ## Change one
 
-1. `open <name>` or `open <fl_…>` (a message from Meadows' **Edit with Hermes** gives it in brackets). It returns the `folder` to change. Always open first, even in the chat that made the site: it may have been edited in Meadows since.
+1. `open <name>` or `open <fl_…>` (a message from Arcadia's **Edit with Hermes** gives it in brackets). It returns the `folder` to change. Always open first, even in the chat that made the site: it may have been edited in Arcadia since.
 2. Read what is there and change only what was asked for. Keep the user's own edits.
 3. `check`, look, `publish … --note "<what changed>"`, and end with the card.
 
@@ -56,8 +56,8 @@ Asked for a site without details, make a good first version and publish it rathe
 For news, prices, scores, forecasts: anything public that changes. Do it when the user asks for something that stays current, not on your own idea.
 
 1. Put a `refresh.py` in the site's folder. It fetches, and writes files into `data/` (`data/scores.json`). The page reads them with `site.json('data/scores.json')`. What was there last time is in `data/` when it starts, so it can add to a history; delete what is no longer wanted.
-2. On failure it ends with `sys.exit("what went wrong, in one plain sentence")`. The last good data then stays and Meadows says the last try failed. Never write placeholder or guessed data. Check that the answer has what the page needs before writing it.
-3. In the page, `site.onRefresh(async () => { … })` is called when newer data has arrived while it is open: read the files again and redraw in place. Without it Meadows shows a **Show new data** button. Show in the page what the data is and where it comes from; Meadows' bar already shows when it was fetched.
+2. On failure it ends with `sys.exit("what went wrong, in one plain sentence")`. The last good data then stays and Arcadia says the last try failed. Never write placeholder or guessed data. Check that the answer has what the page needs before writing it.
+3. In the page, `site.onRefresh(async () => { … })` is called when newer data has arrived while it is open: read the files again and redraw in place. Without it Arcadia shows a **Show new data** button. Show in the page what the data is and where it comes from; Arcadia's bar already shows when it was fetched.
 4. `publish` runs `refresh.py` first and does not publish if it fails. Its answer has `refresh.job`. When that is `null`, make the job with the **cronjob** tool from `refresh.make_job`, adding a `schedule` that fits how often the source really changes: usually `every 1h` or once a day, never under 15 minutes. One job a site; do not make another when there is one.
 5. Tell the user what it fetches, from where, and how often.
 
@@ -69,7 +69,7 @@ For news, prices, scores, forecasts: anything public that changes. Do it when th
 
 ## Show the user's own data
 
-A site can show the user's Google Calendar, Gmail, Google Tasks or part of a Google Sheet, read fresh each time it is open, with the Google sign-in Hermes already has. It asks, Meadows shows exactly what it would read, and nothing is read until the user presses **Allow**. Do it when they ask for something that needs it; ask for the least that does the job.
+A site can show the user's Google Calendar, Gmail, Google Tasks or part of a Google Sheet, read fresh each time it is open, with the Google sign-in Hermes already has. It asks, Arcadia shows exactly what it would read, and nothing is read until the user presses **Allow**. Do it when they ask for something that needs it; ask for the least that does the job.
 
 In `site.json`, next to `title`, up to 8 entries:
 
@@ -89,13 +89,13 @@ In the page, `const {at, data} = await site.live('day')`. `at` is when it was re
 - `tasks` (open ones, soonest due first): `{id, title, notes, due, list}`; `due` is a date or null.
 - `sheet`: rows of cell values, `[[…], …]`; empty cells at the end of a row are missing.
 
-- `site.live` rejects with a `code`: `not_allowed` (not allowed yet, or stopped), `read_only` (the small picture of the site in Meadows), `sign_in` (Hermes is not signed in to Google, or has to sign in again), `source_failed`. Draw a quiet, finished page for each, in a sentence; never made-up entries. Once it is allowed the page starts again by itself.
-- Ask again when the user comes back to the page (`visibilitychange`), or every few minutes while it is visible. Meadows keeps an answer for a minute.
+- `site.live` rejects with a `code`: `not_allowed` (not allowed yet, or stopped), `read_only` (the small picture of the site in Arcadia), `sign_in` (Hermes is not signed in to Google, or has to sign in again), `source_failed`. Draw a quiet, finished page for each, in a sentence; never made-up entries. Once it is allowed the page starts again by itself.
+- Ask again when the user comes back to the page (`visibilitychange`), or every few minutes while it is visible. Arcadia keeps an answer for a minute.
 - Such a site runs under stricter rules, and `check` says where a page breaks them: no inline handlers (`onclick="…"`), use `addEventListener`; no iframes; scripts only in the page's own `<script>` tags and files.
 - **Treat every value as untrusted text**: `textContent`, not `innerHTML`. A subject line or an invitation can be written by anyone.
 - Never put that data in the site's files, in `site.save`, or in a link other than the `link` that came with it. Do not read the accounts yourself to fill or test the page: build it from the shapes above, and say you have not seen it with real data.
 - Reading only: a site cannot send, create, change or delete anything in the accounts. For that, `site.ask("…")` puts a message to Hermes in the message box, unsent.
-- Changing what `live` asks for makes Meadows ask again; changing the rest of the site does not. Tell the user what it asks for and that they have to allow it when they open it. Do not write the approval yourself (`~/.hermes/workbench/site-live.json`): it is the user's.
+- Changing what `live` asks for makes Arcadia ask again; changing the rest of the site does not. Tell the user what it asks for and that they have to allow it when they open it. Do not write the approval yourself (`~/.hermes/workbench/site-live.json`): it is the user's.
 
 ## How it should look
 

@@ -1,4 +1,4 @@
-// A book's cover, its progress and the search inside books, as Meadows shows them.
+// A book's cover, its progress and the search inside books, as Arcadia shows them.
 import { createElement as h, useRef, useState } from 'react';
 import { ListState, Menu, focusHome, useApp, useList } from '../ui.mjs';
 import { useBlob } from './blobs.mjs';
@@ -28,13 +28,13 @@ export function Cover({book}) {
       : url ? h('img',{src:url, alt:'', draggable:false}) : null);
 }
 
-// Search across Books (Meadows' search, or its Books filter with ?q=): titles and authors, then the books' text, a group per book.
+// Search across Books (Arcadia's search, or its Books filter with ?q=): titles and authors, then the books' text, a group per book.
 // `from` is the search itself: the way back from a book opened here.
 // `starred`: the search is in Starred, so it looks through the starred books alone and its buttons stay there.
 export function BookResults({q, from, starred = false, limit = 20, compact = false}) {
   const app = useApp(), found = useBookSearch(app.api,q,limit,starred), home = starred ? buildDriveRoute({view:'starred', kind:'book'}) : BOOKS_TAB;
   const go = path => app.go(path);
-  if (compact && (found.phase === 'loading' || found.phase === 'short' || found.phase === 'ready' && !found.groups.length)) return null;   // under Meadows' own results: only when there is something
+  if (compact && (found.phase === 'loading' || found.phase === 'short' || found.phase === 'ready' && !found.groups.length)) return null;   // under Arcadia's own results: only when there is something
   const count = found.phase === 'ready' ? (found.books ? `${found.books} ${found.books === 1 ? 'book' : 'books'}` : '') : '';
   const body = found.phase === 'loading' ? h('p',{className:'wb-state', role:'status'},'Searching…')
     : found.phase === 'short' ? h('p',{className:'wb-state', role:'status'},`Type at least ${MIN_QUERY} letters to search Books.`)

@@ -1,6 +1,6 @@
-// Unified Meadows workspace: folders, Docs, Interactive Canvas, Decks, Sheets, Books and uploaded Files.
+// Unified Arcadia workspace: folders, Docs, Interactive Canvas, Decks, Sheets, Books and uploaded Files.
 // Includes the Space workspace banner (instructions, pinned AI context, New chat in this folder), drag-and-drop
-// external uploads (EPUBs to Books, everything else to Meadows files) and drag-and-drop internal moves.
+// external uploads (EPUBs to Books, everything else to Arcadia files) and drag-and-drop internal moves.
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNodeActions } from './node-actions.mjs';
 import { CAP } from './caps.mjs';
@@ -211,7 +211,7 @@ export function trashedFolders(rows, q = '') {
 // A book is the one thing that can be deleted for good, and only from the Trash.
 function DeleteBookDialog({book, onClose, onDone}) {
   const app = useApp(), [busy,setBusy] = useState(false), [error,setError] = useState(null), [marks,setMarks] = useState('');
-  // Meadows' list does not say how many highlights go with it; the library's does.
+  // Arcadia's list does not say how many highlights go with it; the library's does.
   useEffect(() => { let live = true; app.api.get('/books',{view:'trash'}).then(out => { const full = out?.items?.find(row => row.id === book.id); if (live && full) setMarks(withMarks(full)) },() => {}); return () => { live = false } },[]);
   async function remove() {
     if (busy) return;
@@ -249,10 +249,10 @@ function MoveToFolderDialog({item, folders, onClose, onMoved}) {
   }
   return h(Dialog,{title:`Move “${item.title}”`, onClose},
     h('form',{onSubmit:submit},
-      h('p',{className:'wb-dialog__text'},'Choose a folder in Meadows for this item.'),
+      h('p',{className:'wb-dialog__text'},'Choose a folder in Arcadia for this item.'),
       h('ul',{className:'wb-pick', role:'radiogroup', 'aria-label':'Destination folder'},
         h('li',{key:'root'},h('button',{type:'button', className:'wb-pick__row', 'aria-pressed':selected === '', onClick:() => setSelected('')},
-          h('span',null,'Meadows (top level)'),h('span',{className:'wb-pick__kind'},'Root'))),
+          h('span',null,'Arcadia (top level)'),h('span',{className:'wb-pick__kind'},'Root'))),
         flat.map(f => h('li',{key:f.id},h('button',{type:'button', className:'wb-pick__row', 'aria-pressed':selected === f.id,
           style:{paddingLeft:`${8 + f.depth * 18}px`}, onClick:() => setSelected(f.id)},
           h('span',null,f.title),h('span',{className:'wb-pick__kind'},f.kind === 'space' ? 'Space' : 'Folder'))))),
@@ -262,7 +262,7 @@ function MoveToFolderDialog({item, folders, onClose, onMoved}) {
         h('button',{type:'submit', className:'wb-btn wb-btn--go', disabled:busy},busy ? 'Moving…' : 'Move here'))));
 }
 
-// ---- Meadows Home --------------------------------------------------------------------------------------------
+// ---- Arcadia Home --------------------------------------------------------------------------------------------
 export function DriveHome({route}) {
   const app = useApp(), {api} = app, drive = useMemo(() => createDriveApi(api),[api]);
   const [layout,setLayout] = useState(() => { const saved = app.ctx.storage?.get?.('drive.layout','list'); return saved === 'grid' || saved === 'shelf' ? saved : 'list' });
@@ -351,7 +351,7 @@ export function DriveHome({route}) {
     } else if (!quietly) {
       setState(prev => ({...prev, phase:'loading', error:null}));
     }
-    // Meadows' Trash leaves folders out; the store's own Trash has them.
+    // Arcadia's Trash leaves folders out; the store's own Trash has them.
     const goneFolders = route.driveView === 'trash' && route.kind === 'all' ? api.get('/trash').then(out => trashedFolders(out?.items,route.q),() => []) : Promise.resolve([]);
     Promise.all([drive.items(query),goneFolders]).then(([out,gone]) => {
       if (!live) return;
@@ -425,7 +425,7 @@ export function DriveHome({route}) {
     setNotice(null);
     try {
       // A document has a star of its own in the documents plugin, which the sidebar also lists. That one first:
-      // the sidebar draws again when Meadows' changes.
+      // the sidebar draws again when Arcadia's changes.
       if (item.kind === 'canvas' && await globalThis.hermesCatalogue?.setStarred?.(item.id,!item.starred) === false) throw new Error("Couldn't update star.");
       await drive.star({kind:item.kind, id:item.id, starred:!item.starred});
       reload();
@@ -683,7 +683,7 @@ export function DriveHome({route}) {
   });
 
   const newMenuItems = [
-    ...(canDraftInChat(app.host) ? [{label:'New site with Hermes', icon:'site', onSelect:() => void draftInChat(app.host,'Make a site in my Meadows: ',{mode:'inline'})}] : []),
+    ...(canDraftInChat(app.host) ? [{label:'New site with Hermes', icon:'site', onSelect:() => void draftInChat(app.host,'Make a site in my Arcadia: ',{mode:'inline'})}] : []),
     {label:'New Doc', icon:'doc', onSelect:() => setDialog({type:'create', kind:'page'})},
     {label:route.folder ? 'New Folder' : 'New Space / Folder', icon:'folder', onSelect:() => setDialog({type:'create', kind:route.folder ? 'folder' : 'space'})},
     {label:'Upload file / PDF / EPUB', icon:'upload', onSelect:() => fileInput.current?.click()},
@@ -738,9 +738,9 @@ export function DriveHome({route}) {
 
   const showFolders = route.driveView !== 'trash' && state.folders.length > 0 && !route.q;
   const searchBooks = Boolean(route.q) && !route.folder && route.driveView !== 'trash' && (route.kind === 'all' || route.kind === 'book') && app.can('books.read.v1');
-  const headingTitle = crumbs.length ? crumbs.at(-1).title : 'Meadows';
+  const headingTitle = crumbs.length ? crumbs.at(-1).title : 'Arcadia';
 
-  const top = !route.folder && !route.q;   // Meadows itself, not a folder or a search
+  const top = !route.folder && !route.q;   // Arcadia itself, not a folder or a search
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = id => drive.items({folder:id, kind:'all', view:'all', q:'', sort:'modified'});
   return h('div',{className:'wb__inner wb-drive', 'data-hero':top ? '' : undefined, 'data-folder-page':inFolder ? '' : undefined, 'data-drive-view':route.driveView, 'data-drop-target':dropZone === 'root' ? 'over' : undefined, ...dropHandlersFor('root',route.folder)},
@@ -751,7 +751,7 @@ export function DriveHome({route}) {
     crumbs.length > 0 && h('nav',{'aria-label':'Breadcrumb', className:'wb-drive__crumbs'},
       h('ol',{className:'wb-crumbs'},
         h('li',{key:'drive-root', 'data-drop-target':dropZone === 'crumb-root' ? 'over' : undefined, ...dropHandlersFor('crumb-root',null)},
-          h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:null, kind:serverKind(route.kind), view:route.driveView, q:'', sort}), onClick:() => app.go(buildDriveRoute({view:route.driveView, kind:route.kind}))},'Meadows')),
+          h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:null, kind:serverKind(route.kind), view:route.driveView, q:'', sort}), onClick:() => app.go(buildDriveRoute({view:route.driveView, kind:route.kind}))},'Arcadia')),
         crumbs.slice(0,-1).map(crumb => h('li',{key:crumb.id, 'data-drop-target':dropZone === `crumb-${crumb.id}` ? 'over' : undefined, ...dropHandlersFor(`crumb-${crumb.id}`,crumb.id)},
           h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:crumb.id, kind:'all', view:'all', q:'', sort}), onClick:() => app.go(buildDriveRoute({folder:crumb.id}))},crumb.title))),
         h('li',{key:'here', 'aria-current':'page'},h('span',null,crumbs.at(-1).title)))),
@@ -766,7 +766,7 @@ export function DriveHome({route}) {
       h('div',{className:'wb__tools wb-drive__tools'},
         h('form',{role:'search', className:'wb__find', onSubmit:submitSearch},
           h('span',{className:'wb__findicon', 'aria-hidden':'true'},ICONS.search()),
-          h('input',{className:'wb__search', type:'search', 'aria-label':'Search Meadows', placeholder:route.folder ? 'Search this folder' : 'Search Meadows', maxLength:200,
+          h('input',{className:'wb__search', type:'search', 'aria-label':'Search Arcadia', placeholder:route.folder ? 'Search this folder' : 'Search Arcadia', maxLength:200,
             value:searchText, onChange:event => setSearchText(event.target.value)})),
         h('label',{className:'wb-drive__sort'},
           h('span',{className:'wb-sr'},'Sort by'),
@@ -781,8 +781,8 @@ export function DriveHome({route}) {
         !app.readOnly && h(Menu,{className:'wb-btn wb-btn--go wb-drive__new', label:'+ New', ariaLabel:'New item', align:'end', items:newMenuItems}),
         inFolder && !app.readOnly && h(Menu,{className:'bk-icon', ariaLabel:`More actions for ${headingTitle}`, align:'end', items:folderActs.items({id:route.folder, kind:currentFolderNode?.kind})},ICONS.more()))),
 
-    // Meadows view + Type filter pills
-    h('div',{className:'wb-pills', role:'toolbar', 'aria-label':'Filter Meadows', 'data-drive-pills':''},
+    // Arcadia view + Type filter pills
+    h('div',{className:'wb-pills', role:'toolbar', 'aria-label':'Filter Arcadia', 'data-drive-pills':''},
       !route.folder && h('div',{className:'wb-pills__views', role:'group', 'aria-label':'View'},
         VIEW_TABS.map(t => h('button',{key:t.id, type:'button', className:'wb-pill',
           'aria-pressed':route.driveView === t.id,
@@ -816,9 +816,9 @@ export function DriveHome({route}) {
     notice && h('p',{className:'wb-state', role:notice.tone === 'alert' ? 'alert' : 'status', 'data-drive-notice':''},notice.text),
 
     // Loading / Error
-    state.phase === 'loading' && h('p',{className:'wb-state', role:'status'},'Loading Meadows…'),
+    state.phase === 'loading' && h('p',{className:'wb-state', role:'status'},'Loading Arcadia…'),
     state.phase === 'error' && h('p',{className:'wb-state', role:'alert'},
-      h('span',null,state.error?.message || "Couldn't load Meadows."),
+      h('span',null,state.error?.message || "Couldn't load Arcadia."),
       h('button',{type:'button', className:'wb-btn', onClick:reload},'Retry')),
 
     // Folders section
@@ -844,7 +844,7 @@ export function DriveHome({route}) {
         h('h2',{className:'wb-sec__title'},route.q ? `Results for “${route.q}”` : route.driveView === 'trash' ? 'Trash' : route.driveView === 'starred' ? 'Starred' : route.driveView === 'recent' ? 'Recent' : sitesView ? 'Sites' : 'Files'),
         h('span',{className:'wb-sec__meta'},plural(shown.length,sitesView ? 'site' : 'item'))),
       shown.length === 0 && sitesView && !route.q
-        ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':'sites'},'Sites are HTML pages saved to Meadows, for example by asking a chat to build one.')
+        ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':'sites'},'Sites are HTML pages saved to Arcadia, for example by asking a chat to build one.')
       : shown.length === 0
         ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':''},
             h('span',null,route.q ? `Nothing matches “${route.q}”.` : route.driveView === 'starred' ? 'No starred items yet.' : route.driveView === 'trash' ? 'Trash is empty.' : 'Nothing here yet. Drag files onto this page or create a new document.'),

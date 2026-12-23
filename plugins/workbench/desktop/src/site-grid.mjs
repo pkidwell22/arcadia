@@ -1,4 +1,4 @@
-// Meadows' Sites filter: each site as a card with a live thumbnail of the page on top, then its title, when it changed
+// Arcadia's Sites filter: each site as a card with a live thumbnail of the page on top, then its title, when it changed
 // and its size. A thumbnail is the real document in the same sealed frame as the site view (sites.mjs siteFrameProps),
 // laid out at THUMB_WIDTH and scaled down to the card, with no pointer, no focus and hidden from assistive tech.
 // Frames are costly and a page may animate forever, so a pool keeps only the few nearest the visible part of the list

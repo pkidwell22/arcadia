@@ -10,7 +10,7 @@ var ownerAllowed = (owner) => typeof owner?.connectionId === "string" && owner.c
 var ownerOk = (host5) => ownerAllowed(ownerOf(host5));
 var sameOwner = (a, b) => ownerAllowed(a) && ownerAllowed(b) && a.connectionId === b.connectionId && a.profile === b.profile;
 var ownerKey = (owner) => `${owner?.connectionId ?? ""}\0${owner?.profile ?? ""}`;
-var UNAVAILABLE = "Meadows isn't available on this connection";
+var UNAVAILABLE = "Arcadia isn't available on this connection";
 var UPLOAD_REFUSED = /file uploads are not supported/i;
 var ApiError = class extends Error {
   constructor(code, message, extra = {}) {
@@ -796,7 +796,7 @@ var CAP = {
   driveVideos: "drive.videos.v1",
   // films: streamed, versioned, and watched while they render (video-view.mjs)
   driveSites: "drive.sites.v1"
-  // a page in Meadows can have a folder of its own (site-broker.mjs)
+  // a page in Arcadia can have a folder of its own (site-broker.mjs)
 };
 var NAME2 = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.v\d+$/;
 function negotiate(out) {
@@ -2132,7 +2132,7 @@ function Crumbs({ trail, current }) {
   return h3("nav", { "aria-label": "Breadcrumb" }, h3(
     "ol",
     { className: "wb-crumbs" },
-    h3("li", { key: "root" }, h3("button", { type: "button", onClick: () => app.go("/drive") }, "Meadows")),
+    h3("li", { key: "root" }, h3("button", { type: "button", onClick: () => app.go("/drive") }, "Arcadia")),
     ...(trail ?? []).map((node) => h3("li", { key: node.id }, h3("button", { type: "button", onClick: () => app.go(app.routeFor(node)) }, node.title))),
     current ? h3("li", { key: "here", "aria-current": "page" }, h3("span", null, current)) : null
   ));
@@ -3549,7 +3549,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-save-mode__opt{display:flex;align-items:center;gap:10px;font:400 15px/1.35 var(--wb-label);cursor:pointer}
 .wb-save-mode__opt input{accent-color:var(--wb-accent);margin:0}
 
-/* ---- Meadows workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
+/* ---- Arcadia workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
 .wb-drive[data-drop-target=over]{outline:2px dashed var(--wb-accent);outline-offset:-8px}
 .wb-drive__bar{align-items:flex-end}
 .wb-drive__tools{flex-wrap:wrap;gap:8px 12px;margin-right:0}
@@ -3567,11 +3567,11 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-pill:hover{border-color:var(--wb-line-strong);color:var(--wb-ink)}
 .wb-pill[aria-pressed=true]{background:var(--wb-accent);border-color:var(--wb-accent);color:var(--wb-on-accent)}
 .wb-pill__count{font-size:12.5px;opacity:.8;font-variant-numeric:lining-nums}
-/* Meadows is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
+/* Arcadia is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
    names and one grey for what describes them, 8px corners, the views as underlined tabs like the strips above. Without
    a theme that names a frame face it keeps the Spaces label face. */
 .wb-drive{--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
-/* What Meadows opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
+/* What Arcadia opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
    reading face, and so does the Ask column, which looks like the chat. */
 :is(.wb-site,.wb__inner:has(>.wb-page)){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* Typed in the frame's face: the theme's typing cut of it, whose line is centred on the letters, so the cursor stands
@@ -3617,7 +3617,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb-drive-row__text{padding-top:4px}
 .wb-drive .wb-row__meta{padding-top:3px}
 .wb-drive .wb-crumbs{font-size:13.5px}
-/* Meadows' own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
+/* Arcadia's own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
 .wb-hero{position:relative;isolation:isolate;height:36cqw;margin:calc(-1 * clamp(1.5rem,4cqw,3.25rem)) calc(-1 * clamp(1rem,4cqw,3.5rem)) 0;padding:0 clamp(1rem,4cqw,3.5rem)}
 .wb-hero__note{position:absolute;z-index:2;top:clamp(1.1rem,3cqw,2.4rem)}
 .wb-drive .wb-hero__name{position:absolute;margin:0;font:400 100px/1 Michelangelus,var(--wb-read);letter-spacing:-.032em;white-space:pre;outline:0;pointer-events:none}   /* its own box hangs over the tabs */
@@ -4651,11 +4651,11 @@ async function sendOnce(send, { onChecking, sleep = pause2, waits = LOST_REPLY_W
 function saveProblemText(problem, what = "artifact") {
   const code = problem?.code;
   if (code === "size_limit") return what === "artifact" ? "This preview is larger than 512 KiB, so it can\u2019t be saved to Docs." : "This text is larger than 256 KiB, so it can\u2019t be saved as a doc.";
-  if (code === "unsupported_owner" || code === "owner_changed" || code === "missing_backend") return what === "artifact" ? "Saving to Docs isn\u2019t available on this connection." : "Meadows isn\u2019t available on this connection.";
-  if (code === "busy") return what === "artifact" ? "Docs are busy. Try again in a moment." : "Meadows is busy. Try again in a moment.";
+  if (code === "unsupported_owner" || code === "owner_changed" || code === "missing_backend") return what === "artifact" ? "Saving to Docs isn\u2019t available on this connection." : "Arcadia isn\u2019t available on this connection.";
+  if (code === "busy") return what === "artifact" ? "Docs are busy. Try again in a moment." : "Arcadia is busy. Try again in a moment.";
   if (code === "offline") return "Couldn\u2019t confirm the save. Try again; it won\u2019t be saved twice.";
   if (code === "stale_base") return "That doc changed since this dialog opened. Close and try again, or save as a new doc.";
-  if (code === "receipt_mismatch") return "An earlier try of this save went through with other details. Close this and look in Meadows.";
+  if (code === "receipt_mismatch") return "An earlier try of this save went through with other details. Close this and look in Arcadia.";
   if (code === "invalid_input" && typeof problem?.message === "string" && problem.message) return problem.message;
   return "Couldn\u2019t save it.";
 }
@@ -5284,7 +5284,7 @@ function SaveArtifactBody({ snapshot, api, onClose }) {
       h8(
         "select",
         { className: "wb-field__input", value: folderId, disabled: busy, onChange: (event) => setFolderId(event.target.value) },
-        h8("option", { value: "" }, "Top level (Meadows root)"),
+        h8("option", { value: "" }, "Top level (Arcadia root)"),
         folders.map((f) => h8("option", { key: f.id, value: f.id }, f.label))
       )
     ),
@@ -6308,7 +6308,7 @@ function versionRows(rows, revisions) {
     return { ...row, reason: [draft ? "Draft" : null, instruction || (draft ? null : row.reason)].filter(Boolean).join(": ") };
   });
 }
-var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Meadows (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
+var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Arcadia (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
 var LOOKS_AFTER_START = [1500, 4e3, 8e3, 15e3, 3e4];
 
 // src/sites.mjs
@@ -7079,7 +7079,7 @@ function ProposeRail({ api, pageId, head, viewing = null, editorDirty = false, o
       if (out.node) onStale?.(out.node);
     } else if (out.kind === "lost" || out.kind === "unreachable") {
       if (out.body) setPending(out.body);
-      if (out.kind === "unreachable") dispatch({ type: "refused", message: "Couldn't reach Meadows to check the latest version. Nothing was applied. Try again." });
+      if (out.kind === "unreachable") dispatch({ type: "refused", message: "Couldn't reach Arcadia to check the latest version. Nothing was applied. Try again." });
       else dispatch({ type: "lost", message: "Couldn't confirm the change. Your proposal is still here. Retry sends the same change again; it can't be applied twice." });
     } else if (out.kind === "moved") {
       setPending(null);
@@ -7830,7 +7830,7 @@ function nextLook(status, now, tries) {
 // src/site-view.mjs
 var VIEWPORT_KEY = "sites.viewport";
 var PREVIEW_DELAY = 300;
-var editRequest = (title, name) => `Change my site \u201C${title}\u201D in Meadows (${name}): `;
+var editRequest = (title, name) => `Change my site \u201C${title}\u201D in Arcadia (${name}): `;
 function useSiteFile(drive, fileId, seed, app) {
   const [turn2, setTurn] = useState10(0);
   const [load, setLoad] = useState10(() => {
@@ -8560,7 +8560,7 @@ function SiteTab({ ctx, api, host: host5, tab, extra = null, view = null, label 
     "section",
     { ref: root, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host5), "data-site-tab-pane": tab.fileId ?? tab.pageId },
     inline && h13("style", null, css),
-    elsewhere ? h13("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Meadows of another connection.`) : h13(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
+    elsewhere ? h13("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Arcadia of another connection.`) : h13(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
   );
 }
 function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
@@ -9163,7 +9163,7 @@ function DriveFileView({ fileId, rev = null }) {
   if (!file) return h15(
     "div",
     { className: "wb__inner" },
-    h15("nav", { "aria-label": "Breadcrumb" }, h15("ol", { className: "wb-crumbs" }, h15("li", null, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Meadows")))),
+    h15("nav", { "aria-label": "Breadcrumb" }, h15("ol", { className: "wb-crumbs" }, h15("li", null, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Arcadia")))),
     h15(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
@@ -9299,7 +9299,7 @@ function DriveFileView({ fileId, rev = null }) {
         folderId: file.folderId ?? null
       });
       if (out?.file?.id) app.go(buildDriveRoute({ file: out.file.id }));
-      else setNotice({ tone: "status", text: "Created a copy in Meadows." });
+      else setNotice({ tone: "status", text: "Created a copy in Arcadia." });
     } catch (problem) {
       if (problem?.unreachable) app.setDown(problem);
       else setNotice({ tone: "alert", text: problem?.message || "Couldn't create a copy." });
@@ -9412,7 +9412,7 @@ function DriveFileView({ fileId, rev = null }) {
       h15(
         "ol",
         { className: "wb-crumbs" },
-        h15("li", { key: "root" }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Meadows")),
+        h15("li", { key: "root" }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Arcadia")),
         crumbs.map((c) => h15("li", { key: c.id }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute({ folder: c.id })) }, c.title))),
         h15("li", { key: "here", "aria-current": "page" }, h15("span", null, shownTitle))
       )
@@ -9551,7 +9551,13 @@ function measure(text) {
   pen.font = `400 100px ${FACE}`;
   const m = pen.measureText(text);
   const drop = m.actualBoundingBoxDescent / 100;
-  return { width: m.width + TIGHT * 100 * text.length, up: m.fontBoundingBoxAscent, down: m.fontBoundingBoxDescent, hang: drop > 0.05 ? drop : 0 };
+  return {
+    width: m.width + TIGHT * 100 * text.length,
+    up: m.fontBoundingBoxAscent,
+    down: m.fontBoundingBoxDescent,
+    hang: drop > 0.05 ? drop : 0,
+    lead: -m.actualBoundingBoxLeft / 100
+  };
 }
 var above = (top, size, height) => `inset(-1em -1em ${(top + size - height + 1).toFixed(2)}px)`;
 
@@ -9568,14 +9574,14 @@ function FolderHero({ name, note }) {
     seen.observe(node);
     return () => seen.disconnect();
   }, []);
-  const { width: letters, up, down, hang } = width ? measure(name) : { width: 1, up: 80, down: 20, hang: 0 };
+  const { width: letters, up, down, hang, lead } = width ? measure(name) : { width: 1, up: 80, down: 20, hang: 0, lead: 0 };
   const size = Math.min(210, width * 0.17, width * 0.96 / (letters / 100)), large = width > 0 && size >= 58;
   const hangs = hang && hang * size + 1, tall = Math.ceil(size * 0.86 + hangs);
   const box = (100 - up - down) / 200 + up / 100, top = tall - hangs - box * size;
   return h17(
     "header",
     { ref: root, className: "wb-hero wb-hero--folder", "data-large": large ? "" : void 0, style: large ? { height: tall } : void 0 },
-    h17("h1", { className: `wb__title${large ? " wb-hero__name" : ""}`, tabIndex: -1, "data-focus-home": "", style: large ? { fontSize: size, top, clipPath: above(top, size, tall), marginLeft: -size * 0.035 } : void 0 }, name),
+    h17("h1", { className: `wb__title${large ? " wb-hero__name" : ""}`, tabIndex: -1, "data-focus-home": "", style: large ? { fontSize: size, top, clipPath: above(top, size, tall), marginLeft: -size * lead } : void 0 }, name),
     note && h17("p", { className: "wb-sr" }, note),
     h17("i", { className: "wb-hero__line" })
   );
@@ -9589,14 +9595,14 @@ function DriveHero({ name, note }) {
     seen.observe(node);
     return () => seen.disconnect();
   }, []);
-  const height = Math.round(Math.max(170, Math.min(430, width * 0.365))), { width: letters, up, down } = width ? measure(name) : { width: 1, up: 80, down: 20 };
+  const height = Math.round(Math.max(170, Math.min(430, width * 0.365))), { width: letters, up, down, lead } = width ? measure(name) : { width: 1, up: 80, down: 20, lead: 0 };
   const size = Math.min(height * 0.74, width * 0.6 / (letters / 100)), base = (100 - up - down) / 200 + up / 100, top = height - base * size;
   const lean = Math.min(letters / 100 * size - size * 0.24, width * 0.93 - height * tall);
   return h17(
     "header",
     { ref: root, className: "wb-hero", style: width ? { height } : void 0 },
     h17("p", { className: "wb__note wb-hero__note" }, note),
-    h17("h1", { className: "wb__title wb-hero__name", tabIndex: -1, "data-focus-home": "", style: { fontSize: size, top, clipPath: above(top, size, height), marginLeft: -size * 0.035 } }, name),
+    h17("h1", { className: "wb__title wb-hero__name", tabIndex: -1, "data-focus-home": "", style: { fontSize: size, top, clipPath: above(top, size, height), marginLeft: -size * lead } }, name),
     width > 0 && h17("img", { className: "wb-hero__figure", src: amerling_default, alt: "", draggable: false, style: { height: height * 0.985, marginLeft: lean } }),
     h17("i", { className: "wb-hero__line" })
   );
@@ -11366,14 +11372,14 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
     h22(
       "form",
       { onSubmit: submit },
-      h22("p", { className: "wb-dialog__text" }, "Choose a folder in Meadows for this item."),
+      h22("p", { className: "wb-dialog__text" }, "Choose a folder in Arcadia for this item."),
       h22(
         "ul",
         { className: "wb-pick", role: "radiogroup", "aria-label": "Destination folder" },
         h22("li", { key: "root" }, h22(
           "button",
           { type: "button", className: "wb-pick__row", "aria-pressed": selected === "", onClick: () => setSelected("") },
-          h22("span", null, "Meadows (top level)"),
+          h22("span", null, "Arcadia (top level)"),
           h22("span", { className: "wb-pick__kind" }, "Root")
         )),
         flat.map((f) => h22("li", { key: f.id }, h22(
@@ -11859,7 +11865,7 @@ function DriveHome({ route }) {
     if (what === "trash" && node.id === route.folder) app.go(buildDriveRoute({ folder: node.breadcrumb?.at(-1)?.id }), { force: true });
   });
   const newMenuItems = [
-    ...canDraftInChat(app.host) ? [{ label: "New site with Hermes", icon: "site", onSelect: () => void draftInChat(app.host, "Make a site in my Meadows: ", { mode: "inline" }) }] : [],
+    ...canDraftInChat(app.host) ? [{ label: "New site with Hermes", icon: "site", onSelect: () => void draftInChat(app.host, "Make a site in my Arcadia: ", { mode: "inline" }) }] : [],
     { label: "New Doc", icon: "doc", onSelect: () => setDialog({ type: "create", kind: "page" }) },
     { label: route.folder ? "New Folder" : "New Space / Folder", icon: "folder", onSelect: () => setDialog({ type: "create", kind: route.folder ? "folder" : "space" }) },
     { label: "Upload file / PDF / EPUB", icon: "upload", onSelect: () => fileInput.current?.click() },
@@ -11907,7 +11913,7 @@ function DriveHome({ route }) {
   const cardMeta = (item) => [item.pinnedContext ? "Pinned" : null, itemKindLabel(item), readSoFar(item), item.updatedAt ? fmtDate(item.updatedAt) : null, item.sizeBytes > 0 ? bytesLabel(item.sizeBytes) : null].filter(Boolean).join(" \xB7 ");
   const showFolders = route.driveView !== "trash" && state.folders.length > 0 && !route.q;
   const searchBooks = Boolean(route.q) && !route.folder && route.driveView !== "trash" && (route.kind === "all" || route.kind === "book") && app.can("books.read.v1");
-  const headingTitle = crumbs.length ? crumbs.at(-1).title : "Meadows";
+  const headingTitle = crumbs.length ? crumbs.at(-1).title : "Arcadia";
   const top = !route.folder && !route.q;
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = (id) => drive.items({ folder: id, kind: "all", view: "all", q: "", sort: "modified" });
@@ -11938,7 +11944,7 @@ function DriveHome({ route }) {
         h22(
           "li",
           { key: "drive-root", "data-drop-target": dropZone === "crumb-root" ? "over" : void 0, ...dropHandlersFor("crumb-root", null) },
-          h22("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Meadows")
+          h22("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Arcadia")
         ),
         crumbs.slice(0, -1).map((crumb) => h22(
           "li",
@@ -11970,8 +11976,8 @@ function DriveHome({ route }) {
           h22("input", {
             className: "wb__search",
             type: "search",
-            "aria-label": "Search Meadows",
-            placeholder: route.folder ? "Search this folder" : "Search Meadows",
+            "aria-label": "Search Arcadia",
+            placeholder: route.folder ? "Search this folder" : "Search Arcadia",
             maxLength: 200,
             value: searchText,
             onChange: (event) => setSearchText(event.target.value)
@@ -12000,10 +12006,10 @@ function DriveHome({ route }) {
         inFolder && !app.readOnly && h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
       )
     ),
-    // Meadows view + Type filter pills
+    // Arcadia view + Type filter pills
     h22(
       "div",
-      { className: "wb-pills", role: "toolbar", "aria-label": "Filter Meadows", "data-drive-pills": "" },
+      { className: "wb-pills", role: "toolbar", "aria-label": "Filter Arcadia", "data-drive-pills": "" },
       !route.folder && h22(
         "div",
         { className: "wb-pills__views", role: "group", "aria-label": "View" },
@@ -12058,11 +12064,11 @@ function DriveHome({ route }) {
     ),
     notice && h22("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
     // Loading / Error
-    state.phase === "loading" && h22("p", { className: "wb-state", role: "status" }, "Loading Meadows\u2026"),
+    state.phase === "loading" && h22("p", { className: "wb-state", role: "status" }, "Loading Arcadia\u2026"),
     state.phase === "error" && h22(
       "p",
       { className: "wb-state", role: "alert" },
-      h22("span", null, state.error?.message || "Couldn't load Meadows."),
+      h22("span", null, state.error?.message || "Couldn't load Arcadia."),
       h22("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
     ),
     // Folders section
@@ -12117,7 +12123,7 @@ function DriveHome({ route }) {
         h22("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
         h22("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
       ),
-      shown.length === 0 && sitesView && !route.q ? h22("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Meadows, for example by asking a chat to build one.") : shown.length === 0 ? h22(
+      shown.length === 0 && sitesView && !route.q ? h22("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Arcadia, for example by asking a chat to build one.") : shown.length === 0 ? h22(
         "p",
         { className: "wb-state", role: "status", "data-drive-empty": "" },
         h22("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
@@ -13203,8 +13209,8 @@ ${row.markdown}` : "" };
             !node.trashed && !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
               ...acts.items(node),
               { label: "New subpage", icon: "add", onSelect: () => acts.create("page", node) },
-              app.can("drive.v1") && { label: "Star in Meadows", icon: "star", onSelect: () => {
-                void createDriveApi(api).star({ kind: "page", id: pageId, starred: true }).then(() => setNotice({ tone: "status", text: "Starred in Meadows." }), () => setNotice({ tone: "alert", text: "Couldn't star this doc." }));
+              app.can("drive.v1") && { label: "Star in Arcadia", icon: "star", onSelect: () => {
+                void createDriveApi(api).star({ kind: "page", id: pageId, starred: true }).then(() => setNotice({ tone: "status", text: "Starred in Arcadia." }), () => setNotice({ tone: "alert", text: "Couldn't star this doc." }));
               } },
               app.can("drive.v1") && { label: "Pin to Space context", icon: "pin", onSelect: () => {
                 void createDriveApi(api).contextPin({ kind: "page", id: pageId, pinned: true }).then(() => setNotice({ tone: "status", text: "Pinned to Space context." }), () => setNotice({ tone: "alert", text: "Couldn't pin to Space context." }));
@@ -13543,7 +13549,7 @@ function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2 }) {
     timer2 = null;
     if (withdraw || there()) return;
     try {
-      withdraw = ctx.register({ id: "nav", area: NAV_AREA, data: { codicon: "folder-library", label: "Meadows", path } });
+      withdraw = ctx.register({ id: "nav", area: NAV_AREA, data: { codicon: "folder-library", label: "Arcadia", path } });
     } catch {
     }
   };
@@ -13675,7 +13681,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
           title,
           refresh,
           groups: KIND_PILLS.filter((pill) => pill.id !== "all" && (!pill.quiet || pill.id === DOCS_KIND || items.some((item) => pillOf(item) === pill.id))).map(({ id, label }) => ({ id, label })),
-          more: { label: "Open Meadows", run: () => host5.navigate(buildDriveRoute({})) },
+          more: { label: "Open Arcadia", run: () => host5.navigate(buildDriveRoute({})) },
           items: items.map((item, at) => ({ id: `${item.kind}:${item.id}`, title: item.title, detail: itemKindLabel(item), group: pillOf(item), open: () => open2(item), ...at < SHOWN ? { picture: faces[at] } : {} }))
         };
         try {
@@ -13865,8 +13871,8 @@ async function sendToPage(api, { target, book, groups, operationId, retryId }) {
     }
   } catch (problem) {
     if (problem?.code === "stale_base") return { ok: false, message: "The doc changed while sending. Nothing was added; try again." };
-    if (problem?.unreachable) return { ok: false, message: "Meadows isn\u2019t available on this connection. Nothing was sent." };
-    if (problem?.code === "busy") return { ok: false, message: "Meadows is busy. Try again in a moment." };
+    if (problem?.unreachable) return { ok: false, message: "Arcadia isn\u2019t available on this connection. Nothing was sent." };
+    if (problem?.code === "busy") return { ok: false, message: "Arcadia is busy. Try again in a moment." };
     return { ok: false, message: problem?.code === "invalid_input" && problem?.message ? problem.message : "Couldn\u2019t send the highlights to the doc." };
   }
   return { ok: false, message: "Couldn\u2019t send the highlights to the doc." };
@@ -16108,7 +16114,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       live = false;
     };
   }, [drawer, notesItems, versed]);
-  const back = h33(IconButton, { icon: "back", label: "Back to Meadows", onClick: () => host5.navigate(location2.back()) });
+  const back = h33(IconButton, { icon: "back", label: "Back to Arcadia", onClick: () => host5.navigate(location2.back()) });
   if (book.phase !== "ready") return h33(
     "div",
     { className: "bk-page" },
@@ -16162,7 +16168,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     const from = window.location.hash;
     const out = await continueBookInChat(host5, { book: data, location: location3, quote, question: last2?.question ?? "", answer: last2?.answer ?? "" });
     if (out.ok) return;
-    const words2 = out.reason === "owner" ? "Meadows isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
+    const words2 = out.reason === "owner" ? "Arcadia isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
     if (address.current.reveal) {
       try {
         address.current.reveal();
@@ -16476,7 +16482,7 @@ function TextSettings({ prefs, setPref }) {
         "span",
         null,
         h33("span", { className: "bk-check__label" }, "Show the author's italics"),
-        h33("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Meadows.")
+        h33("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Arcadia.")
       )
     )
   );
@@ -17450,7 +17456,7 @@ function Unavailable({ onRetry, checking }) {
   return h34(
     "div",
     { className: "wb__inner" },
-    h34("h1", { className: "wb__title" }, "Meadows"),
+    h34("h1", { className: "wb__title" }, "Arcadia"),
     h34(
       "p",
       { className: "wb-state wb-state--big", role: "alert", "data-unavailable": "" },
@@ -17537,19 +17543,19 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
     setOffer(null);
     setAttempt((n) => n + 1);
   } });
-  else if (!caps) view = h34("div", { className: "wb__inner" }, h34("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Meadows\u2026"));
+  else if (!caps) view = h34("div", { className: "wb__inner" }, h34("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Arcadia\u2026"));
   else if (route.view === "drive") view = h34(DriveHome, { route });
   else if (route.view === "drive-file") view = h34(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
   else if (route.view === "page") view = h34(PageView, { pageId: route.page, rev: route.rev, key: route.page });
   else if (route.view === "unavailable") view = h34(
     "div",
     { className: "wb__inner" },
-    h34("h1", { className: "wb__title" }, "Meadows"),
-    h34("p", { className: "wb-state wb-state--big", role: "alert" }, h34("span", null, "This link is unavailable."), h34("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Meadows"))
+    h34("h1", { className: "wb__title" }, "Arcadia"),
+    h34("p", { className: "wb-state wb-state--big", role: "alert" }, h34("span", null, "This link is unavailable."), h34("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Arcadia"))
   );
   return h34(App.Provider, { value: app }, h34("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h34(ReadOnly, { api, reason: offer.reason }), view));
 }
-function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Meadows" }) {
+function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Arcadia" }) {
   const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef26(null), [inlineStyle, setInlineStyle] = useState27(false);
   useLayoutEffect14(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
@@ -17573,7 +17579,7 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Meadows" }) {
 }
 var index_default = {
   id: "workbench",
-  name: "Meadows",
+  name: "Arcadia",
   register(ctx) {
     const api = createApi(ctx, host4);
     const driveApi = createDriveApi(api);
@@ -17591,17 +17597,17 @@ var index_default = {
     } }) });
     const stopNews = listenForNews(host4), stopNav = offerNavRow(ctx, { path: DRIVE_ROUTE });
     registerSiteCard(ctx, { api, drive: driveApi, siteTabs, panel, host: host4 });
-    ctx.register({ id: "drive", area: "routes", title: "Meadows", data: { path: DRIVE_ROUTE }, render: () => h34(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Meadows" }) });
+    ctx.register({ id: "drive", area: "routes", title: "Arcadia", data: { path: DRIVE_ROUTE }, render: () => h34(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Arcadia" }) });
     ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h34(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
     ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h34(BooksRoute, { ctx, api, host: host4, tabs }) });
     const command = (id, label, path, keywords) => ctx.register({ id, area: PALETTE_AREA, data: { id, label, keywords, run: () => host4.navigate(path) } });
-    command("open-drive", "Open Meadows", DRIVE_ROUTE, ["drive", "files", "documents", "spaces", "library"]);
-    command("new-drive-folder", "New folder in Meadows", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
-    command("upload-drive-file", "Upload file to Meadows", DRIVE_ROUTE, ["drive", "upload", "file", "pdf", "epub"]);
+    command("open-drive", "Open Arcadia", DRIVE_ROUTE, ["meadows", "drive", "files", "documents", "spaces", "library"]);
+    command("new-drive-folder", "New folder in Arcadia", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
+    command("upload-drive-file", "Upload file to Arcadia", DRIVE_ROUTE, ["drive", "upload", "file", "pdf", "epub"]);
     command("open-videos", "Videos", buildDriveRoute({ kind: "video" }), ["videos", "video", "films", "film", "movies"]);
     command("open-sites", "Sites", buildDriveRoute({ kind: "site" }), ["sites", "site", "html", "web", "pages", "drive"]);
     command("open-pages", "Open Docs", buildDriveRoute({ kind: "page" }), ["docs", "pages", "notes", "writing"]);
-    command("open-drive-trash", "Open Meadows Trash", buildDriveRoute({ view: "trash" }), ["drive", "trash", "restore"]);
+    command("open-drive-trash", "Open Arcadia Trash", buildDriveRoute({ view: "trash" }), ["drive", "trash", "restore"]);
     if (canContinueInChat(host4)) {
       for (const entry of allWorkRefResolvers(api)) {
         try {
@@ -17671,7 +17677,7 @@ var index_default = {
       else host4.navigate(buildBooksRoute(spec));
     };
     const pictures = createHoverPictures({ api, drive: driveApi, files: ctx.files, storage: ctx.storage });
-    const stopLibrary = offerToBrowser(ctx, { api, drive: driveApi, pictures, host: host4, title: "Meadows", openBeside: (spec) => panel.open(spec), showBook });
+    const stopLibrary = offerToBrowser(ctx, { api, drive: driveApi, pictures, host: host4, title: "Arcadia", openBeside: (spec) => panel.open(spec), showBook });
     const handshake = {
       v: 1,
       capabilities: async () => [...await offered()].sort(),
@@ -17720,7 +17726,7 @@ var index_default = {
         // A row of the sidebar opens beside the chat. False: there is no room or no such thing, so open its page.
         openBeside: ({ kind: kind4, id, title } = {}) => panel.open({ kind: kind4, id, title }),
         getPage: (nodeId) => api.node(nodeId),
-        // And a site or a book drawn as Meadows draws it (hover-picture.mjs).
+        // And a site or a book drawn as Arcadia draws it (hover-picture.mjs).
         picture: pictures,
         updateFile: driveApi.updateFile
       }

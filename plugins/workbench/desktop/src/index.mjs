@@ -1,4 +1,4 @@
-// Hermes Desktop plugin `workbench`: Meadows at /drive and a doc at /spaces?page=…, plus the Ask and
+// Hermes Desktop plugin `workbench`: Arcadia at /drive and a doc at /spaces?page=…, plus the Ask and
 // UniversalPropose rails shared with the artifact viewer through globalThis.hermesWorkbench (see ../CONTRACT.md).
 import { host, PALETTE_AREA } from '@hermes/plugin-sdk';
 import * as sdk from '@hermes/plugin-sdk';
@@ -57,7 +57,7 @@ function ReadOnly({api, reason}) {
 }
 
 function Unavailable({onRetry, checking}) {
-  return h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Meadows'),
+  return h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Arcadia'),
     h('p',{className:'wb-state wb-state--big', role:'alert', 'data-unavailable':''},h('span',null,`${UNAVAILABLE}.`),
       h('button',{type:'button', className:'wb-btn', disabled:checking, onClick:onRetry},checking ? 'Checking…' : 'Retry')));
 }
@@ -101,16 +101,16 @@ function Workbench({ctx, api, route, tabs, siteTabs, panel}) {
   }),[ctx,api,offer,tabs,siteTabs,panel]);
   let view = null;
   if (down) view = h(Unavailable,{checking, onRetry:() => { setOffer(null); setAttempt(n => n + 1) }});
-  else if (!caps) view = h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening Meadows…'));
+  else if (!caps) view = h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening Arcadia…'));
   else if (route.view === 'drive') view = h(DriveHome,{route});
   else if (route.view === 'drive-file') view = h(DriveFileView,{fileId:route.file, rev:route.rev, key:route.file});
   else if (route.view === 'page') view = h(PageView,{pageId:route.page, rev:route.rev, key:route.page});
-  else if (route.view === 'unavailable') view = h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Meadows'),
-    h('p',{className:'wb-state wb-state--big', role:'alert'},h('span',null,'This link is unavailable.'),h('button',{type:'button', className:'wb-btn', onClick:() => host.navigate(DRIVE_ROUTE)},'Open Meadows')));
+  else if (route.view === 'unavailable') view = h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Arcadia'),
+    h('p',{className:'wb-state wb-state--big', role:'alert'},h('span',null,'This link is unavailable.'),h('button',{type:'button', className:'wb-btn', onClick:() => host.navigate(DRIVE_ROUTE)},'Open Arcadia')));
   return h(App.Provider,{value:app},h('div',{className:'wb__scroll'},!down && offer?.mode === 'read' && h(ReadOnly,{api, reason:offer.reason}),view));
 }
 
-function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Meadows'}) {
+function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Arcadia'}) {
   const route = useHashRoute(), moved = movedTo(route), [epoch,setEpoch] = useState(() => api.epoch()), rootRef = useRef(null), [inlineStyle,setInlineStyle] = useState(false);
   useLayoutEffect(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
@@ -118,14 +118,14 @@ function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Meadows'}) {
     return retainStyle(doc);
   },[]);
   useEffect(() => api.onOwnerChange(setEpoch),[api]);
-  // An old link to a Spaces screen: Meadows takes its place in the history, so Back never comes here again.
+  // An old link to a Spaces screen: Arcadia takes its place in the history, so Back never comes here again.
   useEffect(() => { if (moved) { try { window.location.replace('#' + moved) } catch { host.navigate(moved) } } },[moved]);
   return h('section',{ref:rootRef, className:'wb', 'aria-label':label, 'data-owner-ok':ownerOk(host)},inlineStyle && h('style',null,css),!moved && h(Workbench,{key:epoch, ctx, api, route, tabs, siteTabs, panel}));
 }
 
 export default {
   id:'workbench',
-  name:'Meadows',
+  name:'Arcadia',
   register(ctx) {
     const api = createApi(ctx,host);
     const driveApi = createDriveApi(api);
@@ -138,18 +138,18 @@ export default {
     const panel = createDrivePanel({host, owner:() => ownerKey(api.owner()), lead:panelLead, render:tab => h(PanelTab,{ctx, api, host, tab, panel, siteTabs, showBook:spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) }})});
     const stopNews = listenForNews(host), stopNav = offerNavRow(ctx,{path:DRIVE_ROUTE});
     registerSiteCard(ctx,{api, drive:driveApi, siteTabs, panel, host});
-    ctx.register({id:'drive', area:'routes', title:'Meadows', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Meadows'})});
+    ctx.register({id:'drive', area:'routes', title:'Arcadia', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Arcadia'})});
     ctx.register({id:'spaces', area:'routes', title:'Doc', data:{path:ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Doc'})});
     // The book reader's route: an app without tabs reads there; with tabs, an old link to it opens the book's tab.
     ctx.register({id:'books', area:'routes', title:'Books', data:{path:BOOKS_ROUTE}, render:() => h(BooksRoute,{ctx, api, host, tabs})});
     const command = (id, label, path, keywords) => ctx.register({id, area:PALETTE_AREA, data:{id, label, keywords, run:() => host.navigate(path)}});
-    command('open-drive','Open Meadows',DRIVE_ROUTE,['drive','files','documents','spaces','library']);
-    command('new-drive-folder','New folder in Meadows',buildDriveRoute({new:true}),['drive','folder','space','new']);
-    command('upload-drive-file','Upload file to Meadows',DRIVE_ROUTE,['drive','upload','file','pdf','epub']);
+    command('open-drive','Open Arcadia',DRIVE_ROUTE,['meadows','drive','files','documents','spaces','library']);
+    command('new-drive-folder','New folder in Arcadia',buildDriveRoute({new:true}),['drive','folder','space','new']);
+    command('upload-drive-file','Upload file to Arcadia',DRIVE_ROUTE,['drive','upload','file','pdf','epub']);
     command('open-videos','Videos',buildDriveRoute({kind:'video'}),['videos','video','films','film','movies']);
     command('open-sites','Sites',buildDriveRoute({kind:'site'}),['sites','site','html','web','pages','drive']);
     command('open-pages','Open Docs',buildDriveRoute({kind:'page'}),['docs','pages','notes','writing']);
-    command('open-drive-trash','Open Meadows Trash',buildDriveRoute({view:'trash'}),['drive','trash','restore']);
+    command('open-drive-trash','Open Arcadia Trash',buildDriveRoute({view:'trash'}),['drive','trash','restore']);
     // Continue in chat: an app whose composer takes `@work:` references asks here for a Page, Space, File or Book
     // when such a message is sent. An app without that composer is not told anything.
     if (canContinueInChat(host)) {
@@ -193,7 +193,7 @@ export default {
     const showBook = spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) };
     const pictures = createHoverPictures({api, drive:driveApi, files:ctx.files, storage:ctx.storage});
     // Its own things in the app's Browser: cards on the start page, titles in the address field (browser-library.mjs).
-    const stopLibrary = offerToBrowser(ctx,{api, drive:driveApi, pictures, host, title:'Meadows', openBeside:spec => panel.open(spec), showBook});
+    const stopLibrary = offerToBrowser(ctx,{api, drive:driveApi, pictures, host, title:'Arcadia', openBeside:spec => panel.open(spec), showBook});
     const handshake = {
       v:1,
       capabilities:async () => [...(await offered())].sort(),
@@ -228,13 +228,13 @@ export default {
         // A row of the sidebar opens beside the chat. False: there is no room or no such thing, so open its page.
         openBeside:({kind, id, title} = {}) => panel.open({kind, id, title}),
         getPage:nodeId => api.node(nodeId),
-        // And a site or a book drawn as Meadows draws it (hover-picture.mjs).
+        // And a site or a book drawn as Arcadia draws it (hover-picture.mjs).
         picture:pictures,
         updateFile:driveApi.updateFile
       }
     };
     globalThis.hermesWorkbench = handshake;
-    // The sidebar's Meadows list draws from this: say it is here, so the list is right at once instead of at its next look.
+    // The sidebar's Arcadia list draws from this: say it is here, so the list is right at once instead of at its next look.
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('hermes:drive-changed'));
     const stopRoom = readingRoom(ctx.storage).recover();
     ctx.onDispose?.(() => { stopRoom?.(); readingRoom(ctx.storage).dispose() });

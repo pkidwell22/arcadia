@@ -28,7 +28,9 @@ ${SELECTOR}[${READY}] + p { display: none !important; }
   line-height: 1.2; letter-spacing: -.01em;
 }
 [data-pm-girl-greeting] > [data-pm-mast] {
-  display: block; width: max-content; margin: .04em auto 0; white-space: nowrap;
+  /* The cut-out below is a mask, and a mask ends at this box: below, the padding holds the tails of g and y (the portrait's
+     margin takes it back), and at the right what the letter spacing leaves out. */
+  display: block; width: max-content; padding: 0 .055em .26em 0; margin: .04em auto 0; white-space: nowrap;
   font-size: var(--pm-mast, 160px); line-height: .8; letter-spacing: -.055em;
 }
 /* The words stay anchored; only her ink layers follow the cursor. She stands in front of the name: the name is
@@ -42,7 +44,7 @@ ${SELECTOR}[${READY}] + p { display: none !important; }
   -webkit-mask-position: var(--pm-kx) var(--pm-ky), 0 0;
   mask-position: var(--pm-kx) var(--pm-ky), 0 0;
 }
-${SELECTOR}[${READY}] { position: relative; z-index: 1; margin-top: calc(var(--pm-mast, 160px) * -.47) !important; }
+${SELECTOR}[${READY}] { position: relative; z-index: 1; margin-top: calc(var(--pm-mast, 160px) * -.73) !important; }
 @media (prefers-reduced-motion: no-preference) {
   [data-pm-girl-greeting][data-pm-enter] > [data-pm-mast] { animation: pm-girl-rise .24s cubic-bezier(.22,1,.36,1) both; }
   [data-pm-girl-greeting][data-pm-enter] > [data-pm-kicker] { animation: pm-girl-rise .24s cubic-bezier(.22,1,.36,1) both; }

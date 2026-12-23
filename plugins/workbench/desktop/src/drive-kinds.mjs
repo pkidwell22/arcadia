@@ -1,8 +1,8 @@
-// What Meadows calls an item and which icon it wears, by kind and subtype. No React, so the unit tests import it.
+// What Arcadia calls an item and which icon it wears, by kind and subtype. No React, so the unit tests import it.
 import { DOCS_KIND, SITES_KIND, SITE_LABEL, isDoc, isSite } from './sites.mjs';
 import { VIDEOS_KIND, VIDEO_LABEL, isVideo } from './video-state.mjs';
 
-// The kinds Meadows can be looked at by, on its own page and in the app's Browser.
+// The kinds Arcadia can be looked at by, on its own page and in the app's Browser.
 // `quiet`: offered only while there is one, or while it is the filter in use.
 export const KIND_PILLS = [
   {id:'all', label:'All'},

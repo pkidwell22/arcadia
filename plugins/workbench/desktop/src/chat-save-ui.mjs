@@ -153,7 +153,7 @@ function SaveArtifactBody({snapshot, api, onClose}) {
     mode === 'new' && folders.length > 0 && h('label',{className:'wb-field'},
       h('span',{className:'wb-field__label'},'Destination folder'),
       h('select',{className:'wb-field__input', value:folderId, disabled:busy, onChange:event => setFolderId(event.target.value)},
-        h('option',{value:''},'Top level (Meadows root)'),
+        h('option',{value:''},'Top level (Arcadia root)'),
         folders.map(f => h('option',{key:f.id, value:f.id},f.label)))),
     h('dl',{className:'wb-path'},h('dt',null,'Saves'),h('dd',null,mode === 'update' && picked
       ? `HTML preview as v${picked.latest + 1} of “${picked.title}”, ${kib(utf8Bytes(snapshot.source))}`

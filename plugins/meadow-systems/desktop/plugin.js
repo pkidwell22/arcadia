@@ -1133,12 +1133,12 @@ const composerCss = `
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [class~="group/text-tab"][data-active="true"] { color: #fff; & > span { text-decoration-line: none; } }
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-active="true"] { color: #fff; }
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-active="true"]:not(:has([data-preview-lead])) { box-shadow: none; }
-/* A page of the Browser, or of Meadows beside it, is called by its own title: as written, not in small capitals, which
+/* A page of the Browser, or of Arcadia beside it, is called by its own title: as written, not in small capitals, which
    break up names, figures and marks ("Release 1.16 - API"). */
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"], :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"] span {
   line-height: 1.25; font-variant-caps: normal; letter-spacing: 0 !important; font-variant-numeric: lining-nums;
 }
-/* A full page (Meadows, Media) has one unnamed tab as wide as the window; its underline marks nothing. */
+/* A full page (Arcadia, Media) has one unnamed tab as wide as the window; its underline marks nothing. */
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [data-panel-page-header] > * { box-shadow: none; }
 /* State dots: the same colours on every surface. Filled and hollow keep their meaning. */
 :root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"]) [role="status"][class~="size-1.5"][class~="rounded-full"] {
@@ -1576,7 +1576,7 @@ const artifactCatalogCss = `
 
 `
 
-// The Scheduled jobs page (a workspace page in a customized build), drawn like Meadows and the side
+// The Scheduled jobs page (a workspace page in a customized build), drawn like Arcadia and the side
 // columns: a large title in Michelangelus, the frame's lettering for everything around it, no boxes, a
 // soft fill for what is chosen, thin signs for actions. Wide, the prompt is read beside its runs. The
 // signs' tooltips come from pm-session-navigation. Don't restyle other shared Panel views.
@@ -1595,7 +1595,7 @@ const scheduledJobsCss = `
   :is(input, textarea) { font-family: var(--pm-field-font) !important; }
   :is(button, label, p, dl), .panel-detail :is(button, label) :is(span, div) { font-family: var(--pm-frame-font) !important; }
 
-  /* The title, as on Meadows, with the count on its line. */
+  /* The title, as on Arcadia, with the count on its line. */
   .panel-header { padding: 10px 10px 0; margin: 0 0 18px; }
   .panel-header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
   h2 { font: 400 clamp(2.25rem, 1.5rem + 2.4cqi, 3.25rem)/1.05 var(--job-read); letter-spacing: -.005em; color: var(--ui-text-primary); }

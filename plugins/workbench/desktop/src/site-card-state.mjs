@@ -4,7 +4,7 @@ export function parseSiteCard(source) {
   const hit = typeof source === 'string' ? LINE.exec(source.trim()) : null;
   return hit && {id:hit[2], version:Number(hit[3]), ...(hit[1] === 'video' ? {film:true} : {})};
 }
-// file: undefined while it is read, null when Meadows does not have it.
+// file: undefined while it is read, null when Arcadia does not have it.
 export function siteCardView(card, file, elsewhere = false) {
   const kind = card?.film ? 'Video' : 'Site';
   if (!card) return {open:false, title:'', line:'Site not available'};

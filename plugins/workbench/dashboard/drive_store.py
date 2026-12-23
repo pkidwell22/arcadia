@@ -1,9 +1,9 @@
-"""Meadows: placements, space instructions, and uploaded files in a profile-local store.
+"""Arcadia: placements, space instructions, and uploaded files in a profile-local store.
 
 `drive.sqlite3` sits beside `pages.sqlite3` and `books.sqlite3` in the profile's workbench folder and
 never modifies either of those stores. File blobs are content-addressed under `<files_dir>/<sha[:2]>/<sha>`.
-Neither the database nor the files folder is created until the first Meadows write or upload, so a profile
-that never uses Meadows gets no extra files on disk.
+Neither the database nor the files folder is created until the first Arcadia write or upload, so a profile
+that never uses Arcadia gets no extra files on disk.
 """
 from __future__ import annotations
 
@@ -82,10 +82,10 @@ _TEXT_CONTROL = re.compile(r'[\x00]')
 _SHA = re.compile(r'[0-9a-f]{64}', re.ASCII)
 
 READ_ONLY_TEXT = {
-    'schema_newer': 'This Meadows store was saved by a newer version of Hermes. It can be read here, not changed.',
-    'integrity': "The Meadows store didn't pass its integrity check. It can be read, not changed.",
-    'unreadable': "The Meadows store can't be opened by this version of Hermes. Nothing was changed.",
-    'migration_failed': "The Meadows store couldn't be upgraded, so it was left as it was. It can be read, not changed.",
+    'schema_newer': 'This Arcadia store was saved by a newer version of Hermes. It can be read here, not changed.',
+    'integrity': "The Arcadia store didn't pass its integrity check. It can be read, not changed.",
+    'unreadable': "The Arcadia store can't be opened by this version of Hermes. Nothing was changed.",
+    'migration_failed': "The Arcadia store couldn't be upgraded, so it was left as it was. It can be read, not changed.",
 }
 
 
@@ -321,7 +321,7 @@ MIGRATIONS: dict = {1: _schema_v1}
 
 
 class DriveStore:
-    """Profile-local Meadows store. Created lazily on the first write or upload."""
+    """Profile-local Arcadia store. Created lazily on the first write or upload."""
 
     def __init__(self, path: Path, files_dir: Path, clock: Callable[[], float] = time.time):
         self.path, self.files_dir, self.clock = Path(path), Path(files_dir), clock
@@ -406,7 +406,7 @@ class DriveStore:
         try:
             with self._connect(create=True) as db:
                 if db.execute('SELECT COUNT(*) FROM sqlite_master').fetchone()[0] or db.execute('PRAGMA user_version').fetchone()[0]:
-                    raise Problem('busy', 'The Meadows store changed while it was being made. Try again.')
+                    raise Problem('busy', 'The Arcadia store changed while it was being made. Try again.')
                 if sqlite3.sqlite_version_info >= (3, 51, 3):
                     try:
                         db.execute('PRAGMA journal_mode=WAL')
@@ -460,7 +460,7 @@ class DriveStore:
             try:
                 db.execute('BEGIN IMMEDIATE')
             except sqlite3.OperationalError:
-                raise Problem('busy', 'The Meadows store is busy. Try again.')
+                raise Problem('busy', 'The Arcadia store is busy. Try again.')
             try:
                 version = db.execute('PRAGMA user_version').fetchone()[0]
                 if version != SCHEMA:
@@ -554,7 +554,7 @@ class DriveStore:
         except OSError as error:
             if error.errno == errno.ENOSPC:
                 raise Problem('no_room', "There isn't enough room on the disk for this film. Nothing was changed.")
-            raise Problem('unavailable', "The file couldn't be copied into Meadows. Nothing was changed.")
+            raise Problem('unavailable', "The file couldn't be copied into Arcadia. Nothing was changed.")
         finally:
             temp.unlink(missing_ok=True)
 

@@ -832,7 +832,7 @@ def books_list(view: str = 'library'):
 @router.get('/books/search')
 def books_search(q: str = Query(''), book: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None,
                  starred: bool = False):
-    # A book's star is kept with everything else's in Meadows, not in the books store.
+    # A book's star is kept with everything else's in Arcadia, not in the books store.
     only = lambda: {i for (kind, i), p in _drive().all_placements().items() if kind == 'book' and p['starred']} if starred else None
     return _book_call('books.search', lambda: _books().search(q, book or None, limit if limit is not None else 20, cursor, only()))
 
@@ -1182,7 +1182,7 @@ def books_delete(book_id: str):
     return _book_call('books.delete', lambda: _books().delete(book_id))
 
 
-# --- Meadows: unified Spaces, Folders, Pages, Canvas, Books and Files --------------------------------------------
+# --- Arcadia: unified Spaces, Folders, Pages, Canvas, Books and Files --------------------------------------------
 _FOLDER_ID = re.compile(r'(sp|fd)_[0-9a-f]{32}', re.ASCII)
 _DRIVE_KINDS = frozenset({'all', 'page', 'canvas', 'html', 'doc', 'slides', 'sheet', 'book', 'file'})
 _DRIVE_VIEWS = frozenset({'all', 'recent', 'starred', 'trash'})
@@ -1221,7 +1221,7 @@ def _videos():
 
 
 def _drive_call(route: str, fn, operation: Any = None):
-    return _call(route, fn, operation, what='Meadows')
+    return _call(route, fn, operation, what='Arcadia')
 
 
 def _require_active_folder(folder_id: Any) -> dict:
@@ -1399,7 +1399,7 @@ def _publication_items_safe() -> tuple[list[dict], list[dict]]:
 
 
 def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[dict]:
-    """Assemble all active items across Pages, Canvas, Books, and Meadows Files."""
+    """Assemble all active items across Pages, Canvas, Books, and Arcadia Files."""
     active_folder_ids = {f['id'] for f in folders}
     placements = _drive().all_placements()
     items: list[dict] = []
@@ -1761,7 +1761,7 @@ def _drive_items(folder: Optional[str], kind: str, view: str, q: Optional[str], 
                             excerpts[('page', h['id'])] = h['excerpt']
                 except ps.Problem:
                     pass
-            # Meadows Files FTS + filename/title
+            # Arcadia Files FTS + filename/title
             file_hits = _drive().search_files(q_clean, limit=100)
             for fid, excerpt in file_hits.items():
                 matched_ids.add(('file', fid))
@@ -2131,7 +2131,7 @@ def drive_video_frame(file_id: str, name: Optional[str] = None):
 
 @router.post('/drive/videos/add')
 def drive_video_add(body: dict = Body(...)):
-    """A film dropped on Meadows, by its place on this Mac: too long to be sent as text."""
+    """A film dropped on Arcadia, by its place on this Mac: too long to be sent as text."""
     def run():
         path, folder_id = body.get('path'), body.get('folderId') or None
         if not isinstance(path, str) or not os.path.isabs(path):
@@ -2142,7 +2142,7 @@ def drive_video_add(body: dict = Body(...)):
     return _drive_call('drive.video.add', run, body.get('operationId'))
 
 
-# --- Folder sites (CONTRACT.md section 10): the files and the saved state of the site a Meadows page belongs to ----------
+# --- Folder sites (CONTRACT.md section 10): the files and the saved state of the site an Arcadia page belongs to ----------
 def _site_call(route: str, file_id: str, fn):
     def run():
         if not _is_default_profile(_home()):

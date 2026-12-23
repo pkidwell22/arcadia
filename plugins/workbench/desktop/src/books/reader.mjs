@@ -90,7 +90,7 @@ function useSharedStyle(ref) {
 }
 
 // The route. With book tabs (`tabs`, in an app with host.openWorkspace) a link to /books?book=… opens or fronts that
-// book's tab and the route is replaced by Meadows' Books filter; without them the reader is drawn here, as before.
+// book's tab and the route is replaced by Arcadia's Books filter; without them the reader is drawn here, as before.
 export function BooksRoute({ctx, api, host, tabs = null}) {
   const [epoch,setEpoch] = useState(() => api.epoch()), rootRef = useRef(null);
   const location = useHashLocation(tabs,epoch);
@@ -100,9 +100,9 @@ export function BooksRoute({ctx, api, host, tabs = null}) {
     tabs?.supported() ? h(RouteToTab,{host, tabs, route:location.route}) : h(Gate,{key:epoch, ctx, api, host, location}));
 }
 
-// An old link, a bookmark or the app's restored route: Meadows' Books filter replaces the route in the history (so Back never
+// An old link, a bookmark or the app's restored route: Arcadia's Books filter replaces the route in the history (so Back never
 // comes here again), and the book's tab opens once the app has shown that page, since the app fronts a page it
-// navigates to and would otherwise put Meadows over the book.
+// navigates to and would otherwise put Arcadia over the book.
 function RouteToTab({host, tabs, route}) {
   const spec = route.view === 'book' ? {book:route.book, at:route.at, mark:route.mark, q:route.q} : null;
   const leaving = route.view === 'book' || route.view === 'library';
@@ -315,7 +315,7 @@ function Reader({ctx, api, host, bookId, at, mark, q, location, shown = true, wr
     verseLabels(api,data,notesItems,true).then(map => { if (live) setRefLabels(map) },() => {});
     return () => { live = false };
   },[drawer,notesItems,versed]);
-  const back = h(IconButton,{icon:'back', label:'Back to Meadows', onClick:() => host.navigate(location.back())});
+  const back = h(IconButton,{icon:'back', label:'Back to Arcadia', onClick:() => host.navigate(location.back())});
   if (book.phase !== 'ready') return h('div',{className:'bk-page'},h('div',{className:'bk-head bk-head--bare'},back),
     book.phase === 'loading' ? stateLine('Opening the book…')
       : book.phase === 'missing' ? stateLine('This book is unavailable.',{alert:true})
@@ -351,7 +351,7 @@ function Reader({ctx, api, host, bookId, at, mark, q, location, shown = true, wr
     const from = window.location.hash;
     const out = await continueBookInChat(host,{book:data, location, quote, question:last?.question ?? '', answer:last?.answer ?? ''});
     if (out.ok) return;
-    const words = out.reason === 'owner' ? 'Meadows isn’t available on this connection. Nothing was sent.' : 'Couldn’t put the passage in a new chat. Nothing was sent.';
+    const words = out.reason === 'owner' ? 'Arcadia isn’t available on this connection. Nothing was sent.' : 'Couldn’t put the passage in a new chat. Nothing was sent.';
     // In a tab the reader is still open: its tab comes back to the front, and says so.
     if (address.current.reveal) { try { address.current.reveal() } catch { /* the tab is gone */ } offer({text:words}); return }
     if (window.location.hash !== from) { leaveNote(api,bookId,words); try { host.navigate(from.replace(/^#/,'')) } catch { /* stay where the app put us */ } }
@@ -489,7 +489,7 @@ function TextSettings({prefs, setPref}) {
     h('label',{className:'bk-check'},
       h('input',{type:'checkbox', checked:prefs.italics, onChange:event => setPref('italics',event.target.checked)}),
       h('span',null,h('span',{className:'bk-check__label'},"Show the author's italics"),
-        h('span',{className:'bk-check__hint'},prefs.italics ? 'Emphasis in the text is set in italic, as the author marked it.' : 'Off: emphasis in the text is set in bold, as everywhere in Meadows.'))));
+        h('span',{className:'bk-check__hint'},prefs.italics ? 'Emphasis in the text is set in italic, as the author marked it.' : 'Off: emphasis in the text is set in bold, as everywhere in Arcadia.'))));
 }
 
 // One delivered part of a chapter. Re-drawn only when its own blocks, the notes it hides, its open footnote or the

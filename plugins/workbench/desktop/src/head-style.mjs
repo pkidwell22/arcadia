@@ -6,7 +6,7 @@ export function headStyle(css) {
     let slot = headStyles.get(doc);
     if (!slot || !slot.el.isConnected) {
       // Always an element of this copy's own. After a hot reload the outgoing copy of the plugin still owns the one it
-      // made and removes it as its views leave; adopting that one left an open Meadows with no styles at all.
+      // made and removes it as its views leave; adopting that one left an open Arcadia with no styles at all.
       const el = doc.createElement('style');
       el.setAttribute('data-wb-style','');
       el.textContent = css;

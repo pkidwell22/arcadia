@@ -14,7 +14,13 @@ function measure(text) {
   pen.font = `400 100px ${FACE}`;
   const m = pen.measureText(text);
   const drop = m.actualBoundingBoxDescent / 100;
-  return { width: m.width + TIGHT * 100 * text.length, up: m.fontBoundingBoxAscent, down: m.fontBoundingBoxDescent, hang: drop > 0.05 ? drop : 0 };
+  return {
+    width: m.width + TIGHT * 100 * text.length,
+    up: m.fontBoundingBoxAscent,
+    down: m.fontBoundingBoxDescent,
+    hang: drop > 0.05 ? drop : 0,
+    lead: -m.actualBoundingBoxLeft / 100
+  };
 }
 var above = (top, size, height) => `inset(-1em -1em ${(top + size - height + 1).toFixed(2)}px)`;
 

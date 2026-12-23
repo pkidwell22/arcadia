@@ -356,7 +356,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-save-mode__opt{display:flex;align-items:center;gap:10px;font:400 15px/1.35 var(--wb-label);cursor:pointer}
 .wb-save-mode__opt input{accent-color:var(--wb-accent);margin:0}
 
-/* ---- Meadows workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
+/* ---- Arcadia workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
 .wb-drive[data-drop-target=over]{outline:2px dashed var(--wb-accent);outline-offset:-8px}
 .wb-drive__bar{align-items:flex-end}
 .wb-drive__tools{flex-wrap:wrap;gap:8px 12px;margin-right:0}
@@ -374,11 +374,11 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-pill:hover{border-color:var(--wb-line-strong);color:var(--wb-ink)}
 .wb-pill[aria-pressed=true]{background:var(--wb-accent);border-color:var(--wb-accent);color:var(--wb-on-accent)}
 .wb-pill__count{font-size:12.5px;opacity:.8;font-variant-numeric:lining-nums}
-/* Meadows is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
+/* Arcadia is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
    names and one grey for what describes them, 8px corners, the views as underlined tabs like the strips above. Without
    a theme that names a frame face it keeps the Spaces label face. */
 .wb-drive{--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
-/* What Meadows opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
+/* What Arcadia opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
    reading face, and so does the Ask column, which looks like the chat. */
 :is(.wb-site,.wb__inner:has(>.wb-page)){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* Typed in the frame's face: the theme's typing cut of it, whose line is centred on the letters, so the cursor stands
@@ -424,7 +424,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb-drive-row__text{padding-top:4px}
 .wb-drive .wb-row__meta{padding-top:3px}
 .wb-drive .wb-crumbs{font-size:13.5px}
-/* Meadows' own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
+/* Arcadia's own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
 .wb-hero{position:relative;isolation:isolate;height:36cqw;margin:calc(-1 * clamp(1.5rem,4cqw,3.25rem)) calc(-1 * clamp(1rem,4cqw,3.5rem)) 0;padding:0 clamp(1rem,4cqw,3.5rem)}
 .wb-hero__note{position:absolute;z-index:2;top:clamp(1.1rem,3cqw,2.4rem)}
 .wb-drive .wb-hero__name{position:absolute;margin:0;font:400 100px/1 Michelangelus,var(--wb-read);letter-spacing:-.032em;white-space:pre;outline:0;pointer-events:none}   /* its own box hangs over the tabs */

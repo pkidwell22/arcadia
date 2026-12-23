@@ -17,7 +17,7 @@ A mark or name identifies the service it belongs to; none of them endorses this 
 | --- | --- | --- |
 | Caspar David Friedrich, *Winter Landscape with Church*, 1811 | The theme's backdrop | Public domain. The painting is in the Museum für Kunst und Kulturgeschichte, Dortmund ([Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Winter_Landscape_with_church_(Dortmund))). |
 | Dante Gabriel Rossetti, *A Christmas Carol*, 1867, cut out | The Media page | Public domain, from Wikimedia Commons. |
-| Friedrich von Amerling, *The Young Eastern Woman*, 1838, cut out | The top of Meadows | Public domain. The painting is in the [Cleveland Museum of Art](https://www.clevelandart.org/art/1991.163). |
+| Friedrich von Amerling, *The Young Eastern Woman*, 1838, cut out | The top of Arcadia | Public domain. The painting is in the [Cleveland Museum of Art](https://www.clevelandart.org/art/1991.163). |
 | The Hermes girl, in three layers of ink | The new chat greeting | Made from `assets/nous-girl-white.svg` in [Hermes](https://github.com/NousResearch/hermes-agent), MIT, Nous Research. See [LICENSE-Hermes.txt](LICENSE-Hermes.txt). |
 | Provider marks | The theme's model picker | [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub), [Simple Icons](https://simpleicons.org) (CC0) and T3 Code (MIT, as above). |
 

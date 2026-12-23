@@ -1,7 +1,7 @@
-"""Folder sites: the files that belong to one HTML page in Meadows (CONTRACT.md section 10).
+"""Folder sites: the files that belong to one HTML page in Arcadia (CONTRACT.md section 10).
 
-A site's page is an ordinary Meadows file. The rest of it is a folder, `<home>/sites/<name>/`, whose `site.json` names
-that Meadows file; only that page can read the folder. `links` lend it folders of the Documents data folder, read-only,
+A site's page is an ordinary Arcadia file. The rest of it is a folder, `<home>/sites/<name>/`, whose `site.json` names
+that Arcadia file; only that page can read the folder. `links` lend it folders of the Documents data folder, read-only,
 so a large library is used where it is instead of copied. What the page saves is one JSON document per site, kept in
 `<home>/sites-state/`, outside the folder, so publishing the site again never touches it.
 
@@ -54,7 +54,7 @@ class Sites:
                 yield name, data
 
     def find(self, file_id: str) -> Optional[tuple]:
-        """(name, manifest) of the folder that belongs to this Meadows file, or None. Two folders claiming one page is
+        """(name, manifest) of the folder that belongs to this Arcadia file, or None. Two folders claiming one page is
         a mistake in publishing: neither is used."""
         hits = [hit for hit in self._manifests() if hit[1]['file'] == file_id]
         return hits[0] if len(hits) == 1 else None
