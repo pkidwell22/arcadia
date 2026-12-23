@@ -1,9 +1,9 @@
-// CSS-only Michelangelus Settings companion. No theme registration or state writes.
+// CSS-only Meadow Systems Settings companion. No theme registration or state writes.
 const stylesheet = `/* Settings-only additive companion. Source-verified shell: SettingsView ->
    OverlayView + OverlayNav, also exported as SettingsPage. The persistent Model
    nav marker survives narrow-screen rail hiding, route and locale changes.
    No theme/token definitions, global menu sweep, wallpaper or behavior edits. */
-:root:is([data-hermes-theme="michelangelus"], [data-hermes-theme^="michelangelus-accent-"])
+:root:is([data-hermes-theme="meadow-systems"], [data-hermes-theme^="meadow-systems-accent-"])
 [data-overlay-surface]:has([data-tour="overlay-nav"] [data-tour="nav-config:model"]) {
   /* The shared scrim's blur would isolate the card from the wallpaper.
      Preserve native dimming; put the one wallpaper blur on the raised card. */
@@ -181,7 +181,7 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root:is([data-hermes-theme="michelangelus"], [data-hermes-theme^="michelangelus-accent-"])
+  :root:is([data-hermes-theme="meadow-systems"], [data-hermes-theme^="meadow-systems-accent-"])
   [data-overlay-surface]:has([data-tour="overlay-nav"] [data-tour="nav-config:model"]) > div > [data-glass-raised] {
     background: var(--t3-surface, var(--dt-card)) !important;
     backdrop-filter: none !important;
@@ -189,7 +189,7 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
   }
 }
 @media (forced-colors: active) {
-  :root:is([data-hermes-theme="michelangelus"], [data-hermes-theme^="michelangelus-accent-"])
+  :root:is([data-hermes-theme="meadow-systems"], [data-hermes-theme^="meadow-systems-accent-"])
   [data-overlay-surface]:has([data-tour="overlay-nav"] [data-tour="nav-config:model"]) {
     & [aria-current="page"], & [role="tab"][aria-selected="true"] { outline: 1px solid Highlight; }
     & :is(button, input, textarea, select):focus-visible:not([data-variant="destructive"], [data-variant="destructive"], input[type="password"], form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) { outline-color: Highlight !important; }
@@ -198,7 +198,7 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
 `;
 export default {
   id: 'pm-settings-frost',
-  name: 'Michelangelus Settings frost',
+  name: 'Meadow Systems Settings frost',
   register(ctx) {
     const style = document.createElement('style');
     style.dataset.pmSettingsFrost = '';

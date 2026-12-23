@@ -1,6 +1,6 @@
 // Theme companion: style the existing buttons; let Hermes own actions, focus order and drag.
 import { host } from '@hermes/plugin-sdk'
-const THEME = ':root:is([data-hermes-theme="michelangelus"],[data-hermes-theme^="michelangelus-accent-"])'
+const THEME = ':root:is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"])'
 const S = THEME + ' [data-tour="sessions-sidebar"]'
 const CONTENT = S + ' > [data-slot="sidebar-content"]'
 const LABEL = '[data-tour^="sidebar-nav-"]'
@@ -524,7 +524,7 @@ function navSections(ctx){
     }
   }
   const place=()=>{
-    const active=document.documentElement.matches(':is([data-hermes-theme="michelangelus"],[data-hermes-theme^="michelangelus-accent-"])')
+    const active=document.documentElement.matches(':is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"])')
     const stacks=document.querySelectorAll('[data-tour="sessions-sidebar"] [data-sessions-mode]')
     const stack=active&&stacks.length===1?stacks[0]:null
     const pin=stack&&stack.dataset.sessionsMode!=='search'?stack.querySelector(':scope > [data-session-pin-drop]'):null
@@ -571,11 +571,11 @@ function navSections(ctx){
     window.removeEventListener('hashchange',onRoute)
     window.removeEventListener('focus',onFocus);window.removeEventListener('hashchange',markCurrent);star.remove();markDuplicateJobs(false);stuck.section.remove();jobs.section.remove();caps.section.remove();style.remove()}
 }
-export default {id:'pm-session-navigation',name:'Michelangelus · Sessions navigation',register(ctx){
+export default {id:'pm-session-navigation',name:'Meadow Systems · Sessions navigation',register(ctx){
   const style=document.createElement('style');style.textContent=css;document.head.append(style)
   let disposeOrder=null,disposeLabel=null
   const clear=()=>{disposeLabel?.();disposeLabel=null;disposeOrder?.();disposeOrder=null}
-  const sync=()=>{const active=document.documentElement.matches(':is([data-hermes-theme="michelangelus"],[data-hermes-theme^="michelangelus-accent-"])')
+  const sync=()=>{const active=document.documentElement.matches(':is([data-hermes-theme="meadow-systems"],[data-hermes-theme^="meadow-systems-accent-"])')
     if(active&&!disposeOrder){
       disposeOrder=ctx.register({id:'order',area:'sidebarNav.prefs',order:1000,data:{order}})
       disposeLabel=ctx.i18n?.registerAppLocale?.('en',{translations:{'sidebar.nav.artifacts':'Gallery','sidebar.searchPlaceholder':'Search'}})

@@ -1,16 +1,16 @@
-# Michelangelus for Hermes
+# Meadow Systems
 
 A dark look for [Hermes Desktop](https://github.com/NousResearch/hermes-agent), and nine plugins that go with it: two sidebars, a media page, bookmarks, a greeting and a few small things. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
 This is an independent project. It isn't made or endorsed by Nous Research.
 
-![Hermes Desktop with the Michelangelus theme](docs/overview.webp)
+![Hermes Desktop with the Meadow Systems theme](docs/overview.webp)
 
 ## What's in it
 
 | Plugin | What it does |
 | --- | --- |
-| **Michelangelus** (`michelangelus`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
+| **Meadow Systems** (`meadow-systems`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
@@ -28,20 +28,20 @@ You need Hermes 1.0.8 or later. A Hermes plugin runs with the same access as Her
 All of it:
 
 ```sh
-hermes plugins pack install https://raw.githubusercontent.com/pkidwell22/michelangelus-for-hermes/main/hermes-pack.yaml
+hermes plugins pack install https://raw.githubusercontent.com/pkidwell22/meadow-systems/main/hermes-pack.yaml
 ```
 
 Or one plugin, by its folder name:
 
 ```sh
-hermes plugins install "pkidwell22/michelangelus-for-hermes#plugins/michelangelus" --enable
+hermes plugins install "pkidwell22/meadow-systems#plugins/meadow-systems" --enable
 ```
 
 Then, in Hermes Desktop:
 
 1. Open **Plugins** (under **Capabilities**, or **Hermes Market** in the redesigned interface) and turn on each one you installed. Hermes leaves them off after an install from the command line. Turning on the theme also selects it.
 2. In **Settings > Appearance**, turn **Redesigned interface** off. These plugins are made for the classic interface; see below.
-3. For the right sidebar, press **⌘⇧\\**, pick **Michelangelus unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
+3. For the right sidebar, press **⌘⇧\\**, pick **Meadow Systems unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
@@ -65,7 +65,7 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 
 ```sh
 hermes plugins update
-hermes plugins remove michelangelus
+hermes plugins remove meadow-systems
 ```
 
 Choose another theme before you remove this one.
