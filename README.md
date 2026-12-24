@@ -6,13 +6,11 @@ Arcadia gives Hermes Desktop a dark look and a page for what you and the agent m
 
 This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc.
 
-![Arcadia in thirty seconds, without sound: the greeting and sidebars, quoting a line, queued messages, the radio, redrawn pages, and a kaleidoscope made and used in Artifacts](docs/promo.webp)
+https://github.com/user-attachments/assets/16253bed-6c59-4873-bf66-9da95a90da88
 
 The gliding sidebars, quoting a line, the queue's look and the Scheduled jobs page aren't in the public version yet.
 
 ## What's in it
-
-![Hermes Desktop with the Arcadia theme](docs/overview.webp)
 
 | Plugin | What it does |
 | --- | --- |
