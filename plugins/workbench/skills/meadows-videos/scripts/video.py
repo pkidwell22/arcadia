@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Films in Hermes Arcadia: add one, show its render as it runs, save a new version, go back to an old one.
+"""Films in Hermes Artifacts: add one, show its render as it runs, save a new version, go back to an old one.
 
-  video.py list                                          the films in Arcadia
+  video.py list                                          the films in Artifacts
   video.py new "Title" [--size 1920x1080]                a film not rendered yet, so its first render can be watched
-  video.py add FILE [--title T] [--project P] [--tool T] put a finished film in Arcadia
+  video.py add FILE [--title T] [--project P] [--tool T] put a finished film in Artifacts
   video.py open FILM                                     where it is, its version, its project, how it was made
   video.py render FILM --tool baku --frames DIR --first 1 --last 120 [--publish OUT.mp4 [--draft] --base N --note "…"] -- COMMAND…
   video.py publish FILM FILE --base N [--draft] [--note "…"] [--project P]
@@ -47,7 +47,7 @@ class Films:
     def __init__(self, home, code=None):
         code = Path(code) if code else home / 'plugins/workbench/dashboard'
         if not (code / 'videos_store.py').is_file():
-            raise Stop('no_meadows', 'This Hermes has no films in Arcadia: %s is missing.' % (code / 'videos_store.py'))
+            raise Stop('no_meadows', 'This Hermes has no films in Artifacts: %s is missing.' % (code / 'videos_store.py'))
         self.drive_code = load('video_drive_store', code / 'drive_store.py')
         self.Problem = self.drive_code.Problem
         self.drive = self.drive_code.DriveStore(home / 'workbench/drive.sqlite3', home / 'workbench/files')
@@ -108,7 +108,7 @@ class Films:
         return self.told(film, card=self.card(film))
 
     def render(self, args):
-        """Runs the command as it would run alone, with the film in Arcadia showing how far it is, and says how it ended."""
+        """Runs the command as it would run alone, with the film in Artifacts showing how far it is, and says how it ended."""
         film = self.find(args.film)
         command = args.command
         if not command:

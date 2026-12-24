@@ -1,4 +1,4 @@
-// The picture on a card of Arcadia's grid: the document itself, drawn by the documents plugin (globalThis.hermesCatalogue
+// The picture on a card of Artifacts' grid: the document itself, drawn by the documents plugin (globalThis.hermesCatalogue
 // .mountPreview: the sidebar's hover previews, in the same sealed frame). The kind's icon stands there until it has
 // painted, and stays for what has no picture (a PDF, an unreadable file) or without that plugin. The same pool as the
 // Sites grid keeps only the cards near the visible part of the list drawn.
@@ -12,6 +12,7 @@ import { SiteThumb } from './site-grid.mjs';
 import { isSite } from './sites.mjs';
 import { createDriveApi } from './drive-api.mjs';
 import { useApp } from './ui.mjs';
+import { useKept } from './use-kept.mjs';
 import { clock, isVideo } from './video-state.mjs';
 
 // More than a tall, wide window shows at once.
@@ -38,7 +39,7 @@ export function FolderThumb({pool, folder, load}) {
 // The pictures inside a folder's frame are drawn while the frame is: the frame is what the pool watches.
 const STILL = {watch(_, set) { set(true); return () => set(false) }};
 
-// The picture of anything in Arcadia, the same on a card, in a row and inside a folder: a site as on the Sites tab (its real
+// The picture of anything in Artifacts, the same on a card, in a row and inside a folder: a site as on the Sites tab (its real
 // page with its own files), a book as the painting it wears on the bookcase, and the rest as the documents plugin draws it.
 export function ItemThumb({pool, item}) {
   if (isSite(item)) return h(SiteThumb,{pool, item, className:'wb-drive-card__thumb'});
@@ -81,17 +82,22 @@ export function VideoThumb({pool, item}) {
 }
 
 export function CardThumb({pool, item}) {
-  const box = useRef(null), holder = useRef(null), [live,setLive] = useState(false), [ready,setReady] = useState(0);
+  const box = useRef(null), holder = useRef(null), [near,setLive] = useState(false), [ready,setReady] = useState(0), [painted,setPainted] = useState(false);
+  const kept = useKept(item,box,painted,item.kind !== 'canvas'), live = near && kept.draw;
   useEffect(() => (pool && box.current ? pool.watch(box.current,setLive) : undefined),[pool]);
   // The documents plugin may start, or be reloaded, after this page is open: it says when it can draw.
   useEffect(() => { const again = () => setReady(n => n + 1); window.addEventListener('hermes:catalogue-ready',again); return () => window.removeEventListener('hermes:catalogue-ready',again) },[]);
   useEffect(() => {
     if (!live || !holder.current) return undefined;
     let stop = null;
+    // It says that it is on the screen by marking its holder.
+    const seen = new MutationObserver(() => setPainted('painted' in (holder.current?.dataset ?? {})));
+    seen.observe(holder.current,{attributes:true, attributeFilter:['data-painted']});
     try { stop = globalThis.hermesCatalogue?.mountPreview?.(holder.current,previewItem(item)) ?? null } catch { /* the icon stays */ }
-    return () => { try { stop?.() } catch { /* the plugin that drew it has gone */ } };
+    return () => { seen.disconnect(); setPainted(false); try { stop?.() } catch { /* the plugin that drew it has gone */ } };
   },[live,item.id,item.kind,item.headVersion,item.updatedAt,ready]);
   return h('div',{ref:box, className:'wb-site-thumb wb-drive-card__thumb', 'data-card-thumb':item.id},
     h('span',{className:'wb-site-thumb__glyph wb-drive-card__glyph', 'aria-hidden':'true'},ICONS[itemIconName(item)]()),
+    kept.picture,
     h('div',{ref:holder, className:'wb-drive-card__picture', 'aria-hidden':'true', inert:true}));
 }

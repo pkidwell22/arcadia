@@ -1,6 +1,6 @@
-"""Films in Arcadia (CONTRACT.md section 11): what a film is made from, its measured facts, and a render as it runs.
+"""Films in Artifacts (CONTRACT.md section 11): what a film is made from, its measured facts, and a render as it runs.
 
-A film is an ordinary Arcadia file whose versions are whole films, kept by drive_store.py. Beside each version's bytes sit
+A film is an ordinary artifact whose versions are whole films, kept by drive_store.py. Beside each version's bytes sit
 three small things named after them: the same file under a name the app's media stream accepts, a still, and the facts
 ffprobe gave. What belongs to the film rather than to a version (its project, the render going on now) is one JSON file in
 `<home>/workbench/videos/`. Only the agent script writes a render; the gateway only looks, and only when asked.
@@ -75,7 +75,7 @@ class Videos:
         except ValueError:
             duration = 0
         if not picture or not picture.get('width') or duration <= 0:
-            raise self.problem('invalid_input', "That file isn't a film Arcadia can read.")
+            raise self.problem('invalid_input', "That file isn't a film Artifacts can read.")
         if picture.get('codec_name') not in CODECS:
             raise self.problem('invalid_input', f"Hermes can't play {picture.get('codec_name')} video. Export it as H.264 first.")
         width, height = picture['width'], picture['height']
@@ -159,7 +159,7 @@ class Videos:
     def _source(self, path: Any) -> Path:
         source = Path(path).expanduser().resolve()
         if source.suffix.lower() not in ('.mp4', '.m4v', '.mov', '.webm'):
-            raise self.problem('invalid_input', 'Arcadia takes .mp4, .m4v, .mov and .webm films.')
+            raise self.problem('invalid_input', 'Artifacts takes .mp4, .m4v, .mov and .webm films.')
         self.measure(source)
         return source
 

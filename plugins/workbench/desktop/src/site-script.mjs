@@ -8,14 +8,18 @@
 //   site.ask(text) open(url)                          an unsent chat draft; an https link (both need a click)
 //   site.books() cover(book, painting)            the Paintings site only: the books, and the painting one wears (a click)
 //   site.live(key)                                 data of the owner's accounts, once allowed: {at, data}
+//   site.audio.play(path, {title, at}) pause(path) seek(path, at) state(path) on(fn)
+//                                                 a sound of the folder in Hermes's own player (play needs a click), which
+//                                                 goes on when the page is left; `no_player` where there is none
 //   site.onRefresh(fn)                             called when newer data has arrived; read the files again
 //   site.page, site.search, site.hash, site.readOnly
 // Relative images, media, stylesheets, scripts and links in the page's HTML work as written, and a form's submit event
 // reaches the page (the form itself is never sent).
 function siteScript(page) {
   const waiting = new Map(), urls = new Map(), channel = new MessageChannel(), port = channel.port1;
-  let next = 0, rev = null, saving = Promise.resolve(), fresh = null;
+  let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
   port.onmessage = ({data}) => {
+    if (data?.audio) { if (heard) heard(data.audio); return }
     if (data?.refreshed) { urls.clear(); if (fresh) fresh(); return }
     const job = waiting.get(data?.id);
     if (!job) return;
@@ -63,6 +67,11 @@ function siteScript(page) {
     },
     books:() => call('books'), cover:(book, painting) => call('cover',{book, painting}),
     live:key => call('live',key),
+    audio:Object.freeze({
+      play:(path, {title, at} = {}) => call('audio',{do:'play', path, title, at}), pause:path => call('audio',{do:'pause', path}),
+      seek:(path, at) => call('audio',{do:'seek', path, at}), state:path => call('audio',{do:'state', path}),
+      on(fn) { heard = typeof fn === 'function' ? fn : null }
+    }),
     onRefresh(fn) { fresh = typeof fn === 'function' ? fn : null; void call('listen',Boolean(fresh)).catch(() => {}) },
     go:path => call('go',path), back:() => call('back'), ask:value => call('ask',value), open:value => call('open',value)
   });

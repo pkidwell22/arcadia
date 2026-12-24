@@ -4,16 +4,20 @@ A Mountain Meadow Systems product built on [Hermes](https://github.com/NousResea
 
 Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and ten plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
-This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc. 
+This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc.
 
-![Hermes Desktop with the Arcadia theme](docs/overview.webp)
+![Arcadia in thirty seconds, without sound: the greeting and sidebars, quoting a line, queued messages, the radio, redrawn pages, and a kaleidoscope made and used in Artifacts](docs/promo.webp)
+
+The gliding sidebars, quoting a line, the queue's look and the Scheduled jobs page aren't in the public version yet.
 
 ## What's in it
+
+![Hermes Desktop with the Arcadia theme](docs/overview.webp)
 
 | Plugin | What it does |
 | --- | --- |
 | **Arcadia theme** (`arcadia-theme`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
-| **Arcadia** (`workbench`) | The page the project is named after, a place for artifacts: sites, docs, books, films and files, kept on your own computer. See [below](#the-arcadia-page). |
+| **Artifacts** (`workbench`) | A page for what you and Hermes make: sites, docs, books, films and files, kept on your own computer. See [below](#the-artifacts-page). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
@@ -47,19 +51,20 @@ Then, in Hermes Desktop:
 3. For the right sidebar, press **⌘⇧\\**, pick **Arcadia unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
-The Arcadia page has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
+The Artifacts page has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
 
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
 
 ### The redesigned interface
 
-The Arcadia page, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+The Artifacts page, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
 
-## The Arcadia page
+## The Artifacts page
 
-An open-source version of artifacts. (It was called Meadows in 1.1.0; nothing you made in it moves.) Ask for a page, a dashboard, a tracker or a small game in any chat, and Hermes makes it as a real site that opens beside the chat and stays in Arcadia.
+An open-source version of artifacts. (It was called Meadows in 1.1.0 and Arcadia until 1.3.1; nothing you made in it moves.) Ask for a page, a dashboard, a tracker or a small game in any chat, and Hermes makes it as a real site that opens beside the chat and stays in Artifacts.
 
-- **Open** it from the card under the reply, or from **Arcadia** in the sidebar. **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
+- **Open** it from the card under the reply, or from **Artifacts** in the sidebar. **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
+- In the classic interface its row stands in for Hermes's own **Artifacts**, a list of the images and files from your chats. That page is still in the command menu (**⌘K**), and its row comes back when you turn this plugin off.
 - **Point**: click a part of the page, say what should change, and that goes into the message box. Nothing is sent until you send it.
 - **Edit with Hermes** starts a message about the site. A new version takes the old one's place on screen.
 - **History** keeps every version, and restores one as a new version.
@@ -79,7 +84,7 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 - **Plan usage** asks each provider you are already signed in to how much of your plan is left, with the login Hermes already holds, and sends that login only to the provider it belongs to. For Grok and Ollama Cloud it uses addresses those services don't document, so they may stop working.
 - **Radio + Podcasts** fetches the stations and feeds you choose. It looks up stations at Radio Browser and song details at MusicBrainz and Apple's search. Feeds are fetched through Hermes's own gateway. If you connect the Music app on a Mac, it controls that app with AppleScript, and Hermes and macOS each ask you first.
 - **Work browser library** reads only the export file you pick.
-- **Arcadia** keeps everything on this computer. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
+- **Artifacts** keeps everything on this computer. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
 - The rest make no requests of their own. There is no tracking in any of them.
 
 ## Update and remove
@@ -113,7 +118,7 @@ hermes plugins remove meadow-systems
 hermes plugins pack install --force https://raw.githubusercontent.com/pkidwell22/arcadia/main/hermes-pack.yaml
 ```
 
-The other plugins keep their names, and nothing you made in Arcadia moves.
+The other plugins keep their names, and nothing you made in Artifacts moves.
 
 ## Good to know
 

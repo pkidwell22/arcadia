@@ -117,7 +117,7 @@ const SECTION_CSS=`
 /* The app's own Cron jobs section, while Scheduled jobs above lists the same jobs. */
 [data-pm-duplicate-jobs]{display:none!important}
 /* Folds. The transition exists only while a section is folding (data-pm-fold, set on the
-   click), so mounting or moving a section never replays it. .hc-list covers Arcadia too. */
+   click), so mounting or moving a section never replays it. .hc-list covers Artifacts too. */
 @media(prefers-reduced-motion:no-preference){
 [data-hermes-catalogue] .hc-caret{transition:transform 280ms cubic-bezier(.32,.72,0,1)}
 [data-pm-fold] .hc-list{interpolate-size:allow-keywords;overflow:clip;transition:height 280ms cubic-bezier(.32,.72,0,1),padding 280ms cubic-bezier(.32,.72,0,1),opacity 280ms cubic-bezier(.32,.72,0,1),display 280ms allow-discrete}
@@ -141,7 +141,7 @@ const GRID='M2.5 2.5h4.5v4.5h-4.5z M9 2.5h4.5v4.5H9z M2.5 9h4.5v4.5h-4.5z M9 9h4
 const CLOCK='M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11z M8 5v3.2l2 1.3'
 const ALERT='M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11z M8 5.2v3.3 M8 10.8v.1'
 const CAPABILITIES=[
-  ['skills','Skills','M8 2.2l1.6 3.5 3.8.4-2.9 2.5.9 3.8L8 10.4l-3.4 2 .9-3.8-2.9-2.5 3.8-.4z'],
+  ['skills','Skills','M8 2.8l1.6 3.5 3.8.4-2.9 2.5.9 3.8L8 11l-3.4 2 .9-3.8-2.9-2.5 3.8-.4z'],
   ['plugins','Plugins','M6 2.5v3 M10 2.5v3 M4 5.5h8v2.5a4 4 0 0 1-8 0z M8 12v1.5'],
   ['connectors','Connectors','M6.5 9.5l3-3 M5 8 3.6 9.4a2.1 2.1 0 0 0 3 3L8 11 M11 8l1.4-1.4a2.1 2.1 0 0 0-3-3L8 5'],
   ['toolsets','Toolsets','M3 5.5h10v7H3z M6 5.5V4h4v1.5 M3 8.5h10']

@@ -1,4 +1,4 @@
-// The host side of a folder site: answers one page's `window.site` calls (site-script.mjs) for one Arcadia file, through
+// The host side of a folder site: answers one page's `window.site` calls (site-script.mjs) for one artifact, through
 // the plugin's own backend door. The page names a path inside its folder and nothing else; which folder that is, the
 // backend decides from the file (CONTRACT.md section 10). No React here, so the tests drive it directly.
 export const SITE_HOME = 'index.html';
@@ -32,10 +32,11 @@ function bytesOf(data) {
 }
 
 // drive: drive-api.mjs. actions: {go(page), back(), ask(text) → boolean, open(url)}; without them the page only reads.
+// actions.audio: site-audio.mjs, the one player of the app.
 // active(): whether the person has just clicked (ask and open leave the page, so a page cannot do them by itself).
 export function createSiteBroker({drive, fileId, actions = null, active = () => globalThis.navigator?.userActivation?.isActive !== false}) {
   const queue = [];
-  let running = 0, closed = false, port = null, listens = false;
+  let running = 0, closed = false, port = null, listens = false, deaf = null;
   const act = (name, value) => {
     if (!actions?.[name]) throw refuse('read_only','Not available here.');
     return actions[name](value);
@@ -60,6 +61,12 @@ export function createSiteBroker({drive, fileId, actions = null, active = () => 
       if (!active()) throw refuse('no_click','Only from a click.');
       await act('cover',{book, painting});
       return null;
+    },
+    // A sound of this site's folder. Only starting one needs a click.
+    async audio(value) {
+      if (!actions?.audio) throw refuse('read_only','Not available here.');
+      if (value?.do === 'play' && !active()) throw refuse('no_click','Only from a click.');
+      return actions.audio.do(value);
     },
     state:() => drive.siteState(fileId),
     save(value) {
@@ -98,6 +105,7 @@ export function createSiteBroker({drive, fileId, actions = null, active = () => 
     connect(offered) {
       if (port || closed || !offered) return false;
       port = offered;
+      deaf = actions?.audio?.listen(audio => { if (!closed) port.postMessage({audio}) }) ?? null;
       port.onmessage = ({data}) => {
         if (!Number.isSafeInteger(data?.id) || !Object.hasOwn(ops,data.op)) return;
         queue.push({id:data.id, op:data.op, value:data.value});
@@ -107,7 +115,7 @@ export function createSiteBroker({drive, fileId, actions = null, active = () => 
     },
     // Newer data is there. False when the page did not ask to hear of it: it has to be opened again to show it.
     refreshed() { if (!listens || closed) return false; port.postMessage({refreshed:1}); return true },
-    close() { closed = true; queue.length = 0; port?.close?.(); }
+    close() { closed = true; queue.length = 0; deaf?.(); actions?.audio?.close(); port?.close?.(); }
   };
 }
 

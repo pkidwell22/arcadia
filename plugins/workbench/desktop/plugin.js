@@ -1,7 +1,7 @@
 // src/index.mjs
 import { host as host4, PALETTE_AREA } from "@hermes/plugin-sdk";
 import * as sdk3 from "@hermes/plugin-sdk";
-import { createElement as h34, useCallback as useCallback13, useEffect as useEffect25, useLayoutEffect as useLayoutEffect14, useMemo as useMemo19, useRef as useRef26, useState as useState27 } from "react";
+import { createElement as h35, useCallback as useCallback13, useEffect as useEffect27, useLayoutEffect as useLayoutEffect15, useMemo as useMemo19, useRef as useRef26, useState as useState28 } from "react";
 
 // src/api.mjs
 var OWNER_PROFILE = "default";
@@ -10,7 +10,7 @@ var ownerAllowed = (owner) => typeof owner?.connectionId === "string" && owner.c
 var ownerOk = (host5) => ownerAllowed(ownerOf(host5));
 var sameOwner = (a, b) => ownerAllowed(a) && ownerAllowed(b) && a.connectionId === b.connectionId && a.profile === b.profile;
 var ownerKey = (owner) => `${owner?.connectionId ?? ""}\0${owner?.profile ?? ""}`;
-var UNAVAILABLE = "Arcadia isn't available on this connection";
+var UNAVAILABLE = "Artifacts isn't available on this connection";
 var UPLOAD_REFUSED = /file uploads are not supported/i;
 var ApiError = class extends Error {
   constructor(code, message, extra = {}) {
@@ -477,7 +477,7 @@ var ICONS = {
   notebook: () => line("M5.5 3.25h9.25a1 1 0 0 1 1 1v11.5a1 1 0 0 1-1 1H5.5z", "M8.25 3.25v13.5", "M3.75 6.5h3.25", "M3.75 10h3.25", "M3.75 13.5h3.25", "M10.75 7h2.5"),
   star: () => line("M10 3.25l2.05 4.15 4.6.67-3.32 3.24.78 4.58L10 13.73 5.89 15.89l.78-4.58L3.35 8.07l4.6-.67z"),
   starred: () => svg(h("path", { d: "M10 3.25l2.05 4.15 4.6.67-3.32 3.24.78 4.58L10 13.73 5.89 15.89l.78-4.58L3.35 8.07l4.6-.67z", fill: "currentColor", stroke: "currentColor", strokeWidth: 1.5, strokeLinejoin: "round" })),
-  folder: () => line("M3.25 5.25h4.75l1.5 1.75h7.25v8.25a1 1 0 0 1-1 1H4.25a1 1 0 0 1-1-1z"),
+  folder: () => line("M3.25 4.5h4.75l1.5 1.75h7.25v8.25a1 1 0 0 1-1 1H4.25a1 1 0 0 1-1-1z"),
   file: () => line("M5.25 3.25h6.25l3.25 3.25v10.25H5.25z", "M11.25 3.25V6.75h3.5"),
   doc: () => line("M5.25 3.25h6.25l3.25 3.25v10.25H5.25z", "M11.25 3.25V6.75h3.5", "M7.5 10h5", "M7.5 13h3.5"),
   shelf: () => line("M2.75 16.25h14.5", "M4.5 16.25V5.5h2.75v10.75", "M7.25 16.25V3.75H10v12.5", "M11.6 16.25l1.9-10.4 2.7.5-1.9 9.9"),
@@ -793,10 +793,12 @@ var CAP = {
   driveSpaces: "drive.spaces.v1",
   driveSitesLive: "drive.sites.live.v1",
   // a site can ask to read accounts (site-live.mjs)
+  driveDates: "drive.dates.v1",
+  // Artifacts knows when a thing was made, changed and last opened, and lists by each
   driveVideos: "drive.videos.v1",
   // films: streamed, versioned, and watched while they render (video-view.mjs)
   driveSites: "drive.sites.v1"
-  // a page in Arcadia can have a folder of its own (site-broker.mjs)
+  // a page in Artifacts can have a folder of its own (site-broker.mjs)
 };
 var NAME2 = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.v\d+$/;
 function negotiate(out) {
@@ -855,6 +857,54 @@ async function downloadExport(api, doc = globalThis.document) {
   }
   return true;
 }
+
+// src/video-state.mjs
+var VIDEO_LABEL = "Video";
+var VIDEOS_KIND = "video";
+var isVideo = (item) => Boolean(item && item.kind === "file" && (item.subtype === "video" || /\.(mp4|m4v|mov|webm)$/i.test(String(item.filename ?? ""))));
+async function videoSource(path, { connectionId = "local", profile = "default" } = {}, bridge = globalThis.window?.hermesDesktop) {
+  if (typeof bridge?.getGatewayFileStreamUrl === "function") return bridge.getGatewayFileStreamUrl({ path, connectionId, profile });
+  const file = encodeURIComponent(path);
+  if (!connectionId || connectionId === "local") return `hermes-media://stream/${file}`;
+  return `hermes-media://remote/${file}?connectionId=${encodeURIComponent(connectionId)}&profile=${encodeURIComponent(profile)}`;
+}
+function clock(seconds3) {
+  const all = Math.max(0, Math.round(Number(seconds3) || 0)), h36 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
+  return h36 ? `${h36}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+function timeLeft(seconds3) {
+  if (typeof seconds3 !== "number" || !Number.isFinite(seconds3)) return null;
+  if (seconds3 < 10) return "a few seconds left";
+  if (seconds3 < 90) return `about ${Math.round(seconds3 / 10) * 10} seconds left`;
+  if (seconds3 < 5400) return `about ${Math.round(seconds3 / 60)} minutes left`;
+  return `about ${Math.round(seconds3 / 3600)} hours left`;
+}
+var TOOL = { baku: "Baku", filmcraft: "FilmCraft", hyperframes: "HyperFrames" };
+function renderLine(render) {
+  if (!render) return null;
+  const by = TOOL[render.tool] ?? "The render", what = render.label ? `${render.label}: ` : "";
+  if (render.state === "failed") return { title: `${what}${by} stopped before it was done`, detail: render.message ?? null, share: null, bad: true };
+  if (render.state === "stopped") return { title: `${what}${by} stopped before it was done`, detail: "Nothing was saved. The film is as it was.", share: null, bad: true };
+  const done = Math.max(0, render.done || 0), total = render.total > 0 ? render.total : null;
+  const count2 = total ? `Frame ${Math.min(done, total)} of ${total}` : done ? `Frame ${done}` : null;
+  return {
+    title: `${what}${render.tool === "filmcraft" ? "FilmCraft is exporting" : `${by} is rendering`}`,
+    detail: [count2, timeLeft(render.secondsLeft)].filter(Boolean).join(" \xB7 ") || null,
+    share: total && done ? Math.min(1, done / total) : null,
+    bad: false
+  };
+}
+var swapNow = ({ playing, asked = false }) => asked || !playing;
+var sameMoment = (at, duration) => Math.min(Math.max(0, at || 0), Math.max(0, (duration || 0) - 0.05));
+function versionRows(rows, revisions) {
+  const was = new Map((Array.isArray(revisions) ? revisions : []).map((row) => [row.version, row.provenance ?? {}]));
+  return rows.map((row) => {
+    const { draft, instruction } = was.get(row.version) ?? {};
+    return { ...row, reason: [draft ? "Draft" : null, instruction || (draft ? null : row.reason)].filter(Boolean).join(": ") };
+  });
+}
+var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Artifacts (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
+var LOOKS_AFTER_START = [1500, 4e3, 8e3, 15e3, 3e4];
 
 // src/chat.mjs
 var WORK_REFS_AREA = "composer.workRefs";
@@ -919,6 +969,27 @@ function spaceWorkRefResolver(api) {
     }
   } };
 }
+function attachRef(item) {
+  if (!item) return null;
+  const v = (n) => `v${Number(n) >= 1 ? Math.trunc(Number(n)) : 1}`;
+  if (item.kind === "page") return workRefFor({ kind: "page", id: item.id, revision: item.head });
+  if (item.kind === "canvas") return workRefFor({ kind: "canvas", id: item.id, revision: `canvas:${v(item.publication ? 1 : item.latest ?? item.revision)}` });
+  if (item.kind === "file") return workRefFor({ kind: "file", id: item.id, revision: v(item.headVersion) });
+  return workRefFor({ kind: item.kind === "folder" ? "space" : item.kind, id: item.id, revision: "v1" });
+}
+async function aboutFile(api, id, version, title, filename) {
+  const film = isVideo({ kind: "file", filename }) ? await api.get(`/drive/files/${encodeURIComponent(id)}/video`, { version }).catch(() => null) : null;
+  const known2 = (value) => value !== null && value !== void 0 && value !== "";
+  if (film?.path) return [
+    `\u201C${title}\u201D is a film kept in Artifacts, version ${version}. It holds no text.`,
+    `File: ${film.path}`,
+    known2(film.duration) && `Length: ${Math.round(film.duration * 10) / 10} seconds`,
+    known2(film.width) && known2(film.height) && `Size: ${film.width} by ${film.height}${known2(film.fps) ? `, ${Math.round(film.fps * 100) / 100} frames a second` : ""}`,
+    `Sound: ${film.sound ? "yes" : "no"}`,
+    film.project?.exists && `Project folder: ${film.project.path}`
+  ].filter(Boolean).join("\n");
+  return `\u201C${title}\u201D is a file kept in Artifacts (${filename || "no file name"}), version ${version}. No text could be read from it.`;
+}
 function fileWorkRefResolver(api) {
   return { kind: "file", async resolve(ref, owner) {
     try {
@@ -929,8 +1000,9 @@ function fileWorkRefResolver(api) {
       const caps = negotiate(await api.get("/capabilities", { include: "drive" })).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/files/${encodeURIComponent(ref.id)}/revisions/${match[1]}`);
-      if (typeof row?.title !== "string" || typeof row?.text !== "string" || !row.text.trim()) return null;
-      return { title: row.title, text: row.text, ...typeof row.digest === "string" ? { digest: row.digest } : {} };
+      if (typeof row?.title !== "string" || typeof row?.text !== "string") return null;
+      const text = row.text.trim() ? row.text : await aboutFile(api, ref.id, Number(match[1]), row.title, row.filename);
+      return { title: row.title, text, ...typeof row.digest === "string" ? { digest: row.digest } : {} };
     } catch {
       return null;
     }
@@ -957,7 +1029,7 @@ var allWorkRefResolvers = (api) => [
   { id: "work-refs-file", resolver: fileWorkRefResolver(api) },
   { id: "work-refs-book", resolver: bookWorkRefResolver(api) }
 ];
-var pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var pause = (ms2) => new Promise((resolve) => setTimeout(resolve, ms2));
 async function continueInChat(host5, { subject, question = "" }, { attempts = 25, wait = 120, sleep = pause } = {}) {
   const ref = workRefFor(subject);
   if (!canContinueInChat(host5) || !ref) return { ok: false, reason: "unsupported" };
@@ -1256,7 +1328,7 @@ function parseInline(source, depth = 0) {
   return out;
 }
 var plainText = (nodes) => (nodes ?? []).map((node) => node.type === "text" || node.type === "code" ? node.text : node.type === "break" ? " " : plainText(node.children)).join("");
-function renderMarkdown(blocks, h35, options = {}) {
+function renderMarkdown(blocks, h36, options = {}) {
   const { refs = [], onExternal, renderRef } = options;
   let serial = 0;
   const key = () => `m${serial++}`;
@@ -1268,10 +1340,10 @@ function renderMarkdown(blocks, h35, options = {}) {
         const lead = renderRef && next?.type === "link" && classifyLink(next.href, refs).kind === "ref";
         out.push(lead ? node.text.replace(/related (?:artifact|document):\s*$/i, "") : node.text);
       } else if (node.type === "break") out.push(" ");
-      else if (node.type === "code") out.push(h35("code", { key: key(), className: "wb-md__code" }, node.text));
-      else if (node.type === "strong") out.push(h35("strong", { key: key() }, ...inline(node.children)));
-      else if (node.type === "emphasis") out.push(h35("em", { key: key() }, ...inline(node.children)));
-      else if (node.type === "strike") out.push(h35("del", { key: key() }, ...inline(node.children)));
+      else if (node.type === "code") out.push(h36("code", { key: key(), className: "wb-md__code" }, node.text));
+      else if (node.type === "strong") out.push(h36("strong", { key: key() }, ...inline(node.children)));
+      else if (node.type === "emphasis") out.push(h36("em", { key: key() }, ...inline(node.children)));
+      else if (node.type === "strike") out.push(h36("del", { key: key() }, ...inline(node.children)));
       else if (node.type === "link") {
         const link = classifyLink(node.href, refs), label = plainText(node.children);
         if (link.kind === "ref" && renderRef) out.push(renderRef(link.ref, label, key()));
@@ -1280,7 +1352,7 @@ function renderMarkdown(blocks, h35, options = {}) {
             event.preventDefault();
             onExternal(link.href);
           };
-          out.push(h35("a", {
+          out.push(h36("a", {
             key: key(),
             className: "wb-md__link",
             role: "link",
@@ -1292,36 +1364,36 @@ function renderMarkdown(blocks, h35, options = {}) {
               if (event.key === "Enter") open2(event);
             }
           }, ...inline(node.children)));
-        } else out.push(h35("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
+        } else out.push(h36("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
       }
     });
     return out;
   };
   const block = (node) => {
-    if (node.type === "heading") return h35(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
-    if (node.type === "paragraph") return h35("p", { key: key() }, ...inline(node.children));
-    if (node.type === "code") return h35("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h35("code", null, node.text));
-    if (node.type === "rule") return h35("hr", { key: key() });
-    if (node.type === "quote") return h35("blockquote", { key: key() }, ...node.children.map(block));
-    if (node.type === "list") return h35(
+    if (node.type === "heading") return h36(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
+    if (node.type === "paragraph") return h36("p", { key: key() }, ...inline(node.children));
+    if (node.type === "code") return h36("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h36("code", null, node.text));
+    if (node.type === "rule") return h36("hr", { key: key() });
+    if (node.type === "quote") return h36("blockquote", { key: key() }, ...node.children.map(block));
+    if (node.type === "list") return h36(
       node.ordered ? "ol" : "ul",
       { key: key(), start: node.ordered && node.start !== 1 ? node.start : void 0 },
       ...node.items.map((item) => {
         const tight = item.children.length === 1 && item.children[0].type === "paragraph";
         const body = tight ? inline(item.children[0].children) : item.children.map(block);
-        return h35(
+        return h36(
           "li",
           { key: key(), className: item.checked === null ? void 0 : "wb-md__task" },
-          ...item.checked === null ? [] : [h35("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
+          ...item.checked === null ? [] : [h36("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
           ...body
         );
       })
     );
-    if (node.type === "table") return h35("div", { key: key(), className: "wb-md__tablewrap" }, h35(
+    if (node.type === "table") return h36("div", { key: key(), className: "wb-md__tablewrap" }, h36(
       "table",
       null,
-      h35("thead", null, h35("tr", null, ...node.header.map((cell) => h35("th", { key: key(), scope: "col" }, ...inline(cell))))),
-      h35("tbody", null, ...node.rows.map((row) => h35("tr", { key: key() }, ...row.map((cell) => h35("td", { key: key() }, ...inline(cell))))))
+      h36("thead", null, h36("tr", null, ...node.header.map((cell) => h36("th", { key: key(), scope: "col" }, ...inline(cell))))),
+      h36("tbody", null, ...node.rows.map((row) => h36("tr", { key: key() }, ...row.map((cell) => h36("td", { key: key() }, ...inline(cell))))))
     ));
     return null;
   };
@@ -1926,9 +1998,9 @@ var App = createContext(null);
 var useApp = () => useContext(App);
 var KIND2 = { space: "Space", folder: "Folder", page: "Doc" };
 var kindLabel = (kind4) => KIND2[kind4] ?? "Item";
-function fmtDate(seconds2, withTime = false) {
-  if (typeof seconds2 !== "number" || !Number.isFinite(seconds2)) return "";
-  const date = new Date(seconds2 * 1e3), now = /* @__PURE__ */ new Date();
+function fmtDate(seconds3, withTime = false) {
+  if (typeof seconds3 !== "number" || !Number.isFinite(seconds3)) return "";
+  const date = new Date(seconds3 * 1e3), now = /* @__PURE__ */ new Date();
   const day = date.toDateString() === now.toDateString() ? "today" : new Intl.DateTimeFormat(void 0, { day: "numeric", month: "short", ...date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" } }).format(date);
   return withTime || day === "today" ? `${day}, ${new Intl.DateTimeFormat(void 0, { hour: "numeric", minute: "2-digit" }).format(date)}` : day;
 }
@@ -2132,7 +2204,7 @@ function Crumbs({ trail, current }) {
   return h3("nav", { "aria-label": "Breadcrumb" }, h3(
     "ol",
     { className: "wb-crumbs" },
-    h3("li", { key: "root" }, h3("button", { type: "button", onClick: () => app.go("/drive") }, "Arcadia")),
+    h3("li", { key: "root" }, h3("button", { type: "button", onClick: () => app.go("/drive") }, "Artifacts")),
     ...(trail ?? []).map((node) => h3("li", { key: node.id }, h3("button", { type: "button", onClick: () => app.go(app.routeFor(node)) }, node.title))),
     current ? h3("li", { key: "here", "aria-current": "page" }, h3("span", null, current)) : null
   ));
@@ -2696,9 +2768,9 @@ function hashOf(text) {
 var THIN = 32;
 var THICK = 104;
 function spineOf(book) {
-  const seed = hashOf(book.id), chars = Number(book.textChars), h35 = 236 + (seed >>> 8) % 47;
+  const seed = hashOf(book.id), chars = Number(book.textChars), h36 = 236 + (seed >>> 8) % 47;
   const w = Number.isFinite(chars) && chars > 0 ? Math.round(Math.min(THICK, Math.max(THIN, 19 + Math.sqrt(chars) * 0.035))) : 36 + seed % 21;
-  return { w, h: h35, deep: Math.round(h35 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
+  return { w, h: h36, deep: Math.round(h36 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
 }
 function leanOf(size, neighbour) {
   const deg = Math.round((7.5 - 4.5 * (size.w - THIN) / (THICK - THIN)) * 10) / 10, rad = deg * Math.PI / 180;
@@ -3234,7 +3306,7 @@ var css = `
 .wb__findicon svg{width:16px;height:16px}
 .wb__search{box-sizing:border-box;flex:1;min-width:0;width:auto;padding:4px 0;border:0;border-radius:0;background:none;font:400 16px/1.3 var(--wb-label)}
 .wb__search::placeholder{color:var(--wb-dim)}
-.wb__search:focus-visible{outline:0;box-shadow:0 2px 0 var(--wb-accent)}
+.wb .wb__search:focus-visible{outline:0;box-shadow:none}   /* the blinking cursor says it is being written in */
 .wb__find:focus-within .wb__findicon{color:var(--wb-ink)}
 
 /* A text action: a plain upright word with a quiet underline. Used where no symbol is commonly understood
@@ -3549,7 +3621,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-save-mode__opt{display:flex;align-items:center;gap:10px;font:400 15px/1.35 var(--wb-label);cursor:pointer}
 .wb-save-mode__opt input{accent-color:var(--wb-accent);margin:0}
 
-/* ---- Arcadia workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
+/* ---- Artifacts workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
 .wb-drive[data-drop-target=over]{outline:2px dashed var(--wb-accent);outline-offset:-8px}
 .wb-drive__bar{align-items:flex-end}
 .wb-drive__tools{flex-wrap:wrap;gap:8px 12px;margin-right:0}
@@ -3567,17 +3639,17 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-pill:hover{border-color:var(--wb-line-strong);color:var(--wb-ink)}
 .wb-pill[aria-pressed=true]{background:var(--wb-accent);border-color:var(--wb-accent);color:var(--wb-on-accent)}
 .wb-pill__count{font-size:12.5px;opacity:.8;font-variant-numeric:lining-nums}
-/* Arcadia is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
+/* Artifacts is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
    names and one grey for what describes them, 8px corners, the views as underlined tabs like the strips above. Without
    a theme that names a frame face it keeps the Spaces label face. */
 .wb-drive{--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
-/* What Arcadia opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
+/* What Artifacts opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
    reading face, and so does the Ask column, which looks like the chat. */
 :is(.wb-site,.wb__inner:has(>.wb-page)){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* Typed in the frame's face: the theme's typing cut of it, whose line is centred on the letters, so the cursor stands
    level with them. The bar over a site is set in it whole, so its name does not move when it is renamed, and its words
    stand in line with that name and with the icons. */
-.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
+.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) .wb-menu,.wb-drive .wb-row__meta,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
 .wb-page :is(.wb-md,.wb-head__title,.wb-head__desc,.wb-page__body,[data-side=ask]),.wb-site .wb-dialog__title{--wb-label:var(--wb-read)}
 .wb__inner:has(>.wb-page) .wb-head__title{font-family:var(--wb-read)}
 .wb__inner:has(>.wb-page) :is(.wb-crumbs,.wb-status){font-size:13.5px}
@@ -3589,13 +3661,22 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb__note{font-size:13.5px}
 .wb-drive__top{border-bottom:0;padding-bottom:6px}
 .wb-drive .wb__search{height:32px;padding:0;font:400 13.5px/1.3 var(--wb-label)!important}
-.wb-drive .wb-drive__select{display:inline-flex;align-items:center;height:32px;min-width:7rem;padding:3px 10px 0;border-color:var(--wb-line);border-radius:8px;font:400 13.5px/1 var(--wb-label)!important}
+.wb-drive .wb-drive__select{position:relative;height:32px;min-width:7rem;padding:0 24px;border-color:var(--wb-line);border-radius:8px;font:400 13.5px/1 var(--wb-label)!important}
+/* Its words stand in the middle by their capitals, whatever the face; the arrow keeps to the end and takes no room from them. */
+@supports (appearance:base-select){
+.wb-drive .wb-drive__select{appearance:base-select;display:inline-flex;align-items:center;justify-content:center}
+.wb-drive .wb-drive__select button{display:contents}
+.wb-drive .wb-drive__select selectedcontent{display:block;text-box:trim-both cap alphabetic}
+.wb-drive .wb-drive__select::picker-icon{position:absolute;inset-inline-end:10px}
+.wb-drive .wb-drive__select::picker(select){appearance:base-select;margin-block:4px;padding:4px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-surface)}
+.wb-drive .wb-drive__select option{padding:7px 8px;border-radius:8px}
+}
 .wb-drive .wb-drive__select:hover{border-color:var(--wb-line-strong)}
 .wb-drive .wb-drive__layout .bk-icon{border-radius:8px}
-.wb-drive .wb-drive__new{height:32px;padding:3px 14px 0;border-radius:8px;font:400 13.5px/1 var(--wb-label)}
+.wb-drive .wb-drive__new{height:32px;padding:0 14px;text-box:trim-both cap alphabetic;border-radius:8px;font:400 13.5px/1 var(--wb-label)}
 .wb-drive .wb-menu__list{border-color:var(--wb-line);border-radius:12px}
-.wb-drive .wb-menu__item{padding:9px 10px 6px;border-radius:8px;font-size:13.5px}
-.wb-drive .wb-menu__item svg{translate:0 -1.5px}
+.wb-drive .wb-menu__item{padding:7px 10px;border-radius:8px;font-size:13.5px;line-height:18px}
+.wb-drive .wb-menu__item svg{width:16px;height:16px}
 .wb-drive .wb-pills{gap:4px;margin-top:10px}
 .wb-drive .wb-pills__views{flex:0 0 100%;gap:22px;margin-bottom:12px;border-bottom:1px solid var(--wb-line)}
 .wb-drive .wb-pills__sep{display:none}
@@ -3613,11 +3694,11 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb-row{padding:9px 0}
 .wb-drive .wb-row__open{font-size:15px;line-height:1.35}
 .wb-drive :is(.wb-row__sub,.wb-row__meta){font-size:12px;font-variant-numeric:lining-nums}
-/* The frame face sits high in its line box: bring words down to the middle of the icons beside them. */
+/* The frame face sits high in its line box: bring words down to the middle of the picture beside them. What stands beside
+   an icon (a row's date, a menu's line) takes the cut whose line is centred on its capitals instead (above). */
 .wb-drive .wb-drive-row__text{padding-top:4px}
-.wb-drive .wb-row__meta{padding-top:3px}
 .wb-drive .wb-crumbs{font-size:13.5px}
-/* Arcadia's own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
+/* Artifacts' own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
 .wb-hero{position:relative;isolation:isolate;height:36cqw;margin:calc(-1 * clamp(1.5rem,4cqw,3.25rem)) calc(-1 * clamp(1rem,4cqw,3.5rem)) 0;padding:0 clamp(1rem,4cqw,3.5rem)}
 .wb-hero__note{position:absolute;z-index:2;top:clamp(1.1rem,3cqw,2.4rem)}
 .wb-drive .wb-hero__name{position:absolute;margin:0;font:400 100px/1 Michelangelus,var(--wb-read);letter-spacing:-.032em;white-space:pre;outline:0;pointer-events:none}   /* its own box hangs over the tabs */
@@ -3713,6 +3794,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-site-thumb__glyph svg{width:28px;height:28px}
 .wb-site-thumb__frame{position:absolute;left:0;top:0;width:1280px;height:800px;border:0;background:#fff;color-scheme:light;transform:scale(var(--wb-thumb-scale,.2));transform-origin:0 0;pointer-events:none;opacity:0}
 .wb-site-thumb[data-loaded] .wb-site-thumb__frame{opacity:1}
+.wb-kept{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:0 0;pointer-events:none}
 .wb-site-card__text{display:flex;flex-direction:column;gap:3px;min-width:0;padding:0 72px 0 2px}
 .wb-site-card__title{font:400 17px/1.3 var(--wb-label);color:var(--wb-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wb-site-card__meta{font:400 13px/1.35 var(--wb-label);color:var(--wb-dim);font-variant-numeric:lining-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3734,7 +3816,7 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 .wb-site__save{margin:0 6px 0 2px;padding:0 13px;height:26px;font-size:13.5px}
 .wb-site__discard{margin-right:10px;font-size:13.5px}
-.wb-site__edit{margin-right:8px;font-size:13.5px;white-space:nowrap}
+.wb-site__edit{margin-right:8px;font-size:13.5px;line-height:18px;white-space:nowrap}
 @container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) [data-site-download]{display:none}}
 @container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is([data-site-download],[data-site-chat],[data-site-tab]){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
 .wb-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--wb-line);border-radius:calc(8px * var(--pm-corner-k,1))}
@@ -4512,11 +4594,11 @@ function compress(H, W, view, offset) {
     const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ W[i - 15] >>> 3, s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ W[i - 2] >>> 10;
     W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
   }
-  let [a, b, c, d, e, f, g, h35] = H;
+  let [a, b, c, d, e, f, g, h36] = H;
   for (let i = 0; i < 64; i++) {
-    const t1 = h35 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
+    const t1 = h36 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
     const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
-    h35 = g;
+    h36 = g;
     g = f;
     f = e;
     e = d + t1 >>> 0;
@@ -4532,7 +4614,7 @@ function compress(H, W, view, offset) {
   H[4] += e;
   H[5] += f;
   H[6] += g;
-  H[7] += h35;
+  H[7] += h36;
 }
 function createSha256() {
   const H = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]), W = new Uint32Array(64);
@@ -4630,7 +4712,7 @@ function pageProvenance(snapshot) {
   const key = snapshot?.messageKey;
   return { kind: "chat-response", storedSessionId: snapshot.storedSessionId, ...typeof key === "string" && MESSAGE_KEY.test(key) ? { messageKey: key } : {} };
 }
-var pause2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var pause2 = (ms2) => new Promise((resolve) => setTimeout(resolve, ms2));
 var LOST_REPLY_WAITS = [300, 900, 2e3];
 async function sendOnce(send, { onChecking, sleep = pause2, waits = LOST_REPLY_WAITS } = {}) {
   let lost = false;
@@ -4651,11 +4733,11 @@ async function sendOnce(send, { onChecking, sleep = pause2, waits = LOST_REPLY_W
 function saveProblemText(problem, what = "artifact") {
   const code = problem?.code;
   if (code === "size_limit") return what === "artifact" ? "This preview is larger than 512 KiB, so it can\u2019t be saved to Docs." : "This text is larger than 256 KiB, so it can\u2019t be saved as a doc.";
-  if (code === "unsupported_owner" || code === "owner_changed" || code === "missing_backend") return what === "artifact" ? "Saving to Docs isn\u2019t available on this connection." : "Arcadia isn\u2019t available on this connection.";
-  if (code === "busy") return what === "artifact" ? "Docs are busy. Try again in a moment." : "Arcadia is busy. Try again in a moment.";
+  if (code === "unsupported_owner" || code === "owner_changed" || code === "missing_backend") return what === "artifact" ? "Saving to Docs isn\u2019t available on this connection." : "Artifacts isn\u2019t available on this connection.";
+  if (code === "busy") return what === "artifact" ? "Docs are busy. Try again in a moment." : "Artifacts is busy. Try again in a moment.";
   if (code === "offline") return "Couldn\u2019t confirm the save. Try again; it won\u2019t be saved twice.";
   if (code === "stale_base") return "That doc changed since this dialog opened. Close and try again, or save as a new doc.";
-  if (code === "receipt_mismatch") return "An earlier try of this save went through with other details. Close this and look in Arcadia.";
+  if (code === "receipt_mismatch") return "An earlier try of this save went through with other details. Close this and look in Artifacts.";
   if (code === "invalid_input" && typeof problem?.message === "string" && problem.message) return problem.message;
   return "Couldn\u2019t save it.";
 }
@@ -5284,7 +5366,7 @@ function SaveArtifactBody({ snapshot, api, onClose }) {
       h8(
         "select",
         { className: "wb-field__input", value: folderId, disabled: busy, onChange: (event) => setFolderId(event.target.value) },
-        h8("option", { value: "" }, "Top level (Arcadia root)"),
+        h8("option", { value: "" }, "Top level (Artifacts root)"),
         folders.map((f) => h8("option", { key: f.id, value: f.id }, f.label))
       )
     ),
@@ -5455,6 +5537,182 @@ function chatSaveActions(api, caps) {
   return out;
 }
 
+// ../../_shared/kept-pictures.mjs
+var SLOT = /* @__PURE__ */ Symbol.for("hermes.keptPictures.v1");
+var EARLY = 700;
+var SETTLED = 2600;
+var AGAIN = 1500;
+var TRIES = 8;
+var IN_MEMORY = 160;
+var ASK = 40;
+var OLD = 36e5;
+var DOUBT = 6e5;
+var SPLIT = "";
+var OVER = ".pm-peek[data-open],.chat-peek[data-open],[data-radix-popper-content-wrapper],[role=dialog],[role=menu],[role=tooltip]";
+var docKind = (kind4) => kind4 === "canvas" || kind4 === "document" || kind4 === "publication" ? "doc" : kind4;
+function createKeeper(win = globalThis) {
+  const bridge = () => {
+    const it = win.hermesPersonal?.itemPictures;
+    return typeof it?.get === "function" && typeof it.take === "function" ? it : null;
+  };
+  const memory = /* @__PURE__ */ new Map(), asking = /* @__PURE__ */ new Map(), versions = /* @__PURE__ */ new Map(), checked = /* @__PURE__ */ new Map(), checks = /* @__PURE__ */ new Set();
+  let owner = null, queue = [], chain = Promise.resolve(), listed = 0, relist = null, relisting = null;
+  const split = (key) => {
+    const [subject, version] = key.split(SPLIT);
+    return { subject, version };
+  };
+  const remember = (key, picture) => {
+    memory.delete(key);
+    memory.set(key, picture);
+    if (memory.size > IN_MEMORY) memory.delete(memory.keys().next().value);
+  };
+  const scheme = () => win.document?.documentElement.classList.contains("dark") ? "dark" : "light";
+  const ratio = () => win.devicePixelRatio || 1;
+  function keyOf3(item, from) {
+    if (!bridge() || !item?.id || !from || !(item.headVersion || item.updatedAt)) return null;
+    return [[from, docKind(item.kind), item.id].join("|"), [item.headVersion ?? "", item.updatedAt ?? "", item.look ?? "", scheme()].join("|")].join(SPLIT);
+  }
+  function flush() {
+    const jobs = queue;
+    queue = [];
+    for (let at = 0; at < jobs.length; at += ASK) {
+      const part = jobs.slice(at, at + ASK);
+      Promise.resolve().then(() => bridge().get(part.map((job) => split(job.key)))).catch(() => []).then((found) => part.forEach((job, i) => {
+        asking.delete(job.key);
+        if (!memory.get(job.key)) remember(job.key, found?.[i] ?? null);
+        job.done(memory.get(job.key));
+      }));
+    }
+  }
+  function find(key) {
+    if (!key || !bridge()) return Promise.resolve(null);
+    if (memory.has(key)) {
+      const it = memory.get(key);
+      remember(key, it);
+      return Promise.resolve(it);
+    }
+    if (!asking.has(key)) asking.set(key, new Promise((done) => {
+      if (!queue.length) queueMicrotask(flush);
+      queue.push({ key, done });
+    }));
+    return asking.get(key);
+  }
+  const fits = (picture, box) => Boolean(picture?.settled && box?.width > 0 && picture.width >= box.width * ratio() * 0.9 && picture.height / picture.width >= box.height / box.width * 0.96);
+  async function old(item, picture) {
+    const key = `${docKind(item.kind)}|${item.id}`, now = Date.now();
+    if (!checks.size || now - picture.at < OLD || now - (checked.get(key) ?? 0) < OLD) return false;
+    checked.set(key, now);
+    for (const check of checks) {
+      if (await Promise.resolve().then(() => check(item, picture.at)).catch(() => false)) return true;
+    }
+    return false;
+  }
+  function standing(el) {
+    const doc = win.document, box = el.getBoundingClientRect();
+    const rect = { x: box.left + el.clientLeft, y: box.top + el.clientTop, width: el.clientWidth, height: el.clientHeight };
+    const right = rect.x + rect.width, bottom = rect.y + rect.height;
+    if (!el.isConnected || doc.hidden || rect.width < 16 || rect.height < 16 || rect.x < 0 || rect.y < 0 || right > win.innerWidth || bottom > win.innerHeight) return null;
+    if (!el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })) return null;
+    for (const other of doc.querySelectorAll(OVER)) {
+      if (other.contains(el)) continue;
+      const it = other.getBoundingClientRect();
+      if (it.right > rect.x && it.left < right && it.bottom > rect.y && it.top < bottom) return null;
+    }
+    const was = el.style.pointerEvents;
+    el.style.pointerEvents = "auto";
+    try {
+      for (const [across, down] of [[0.5, 0.5], [0.06, 0.08], [0.94, 0.08], [0.06, 0.92], [0.94, 0.92]]) {
+        const top = doc.elementFromPoint(rect.x + rect.width * across, rect.y + rect.height * down);
+        if (!top || !(el.contains(top) || top.contains(el))) return null;
+      }
+    } finally {
+      el.style.pointerEvents = was;
+    }
+    return rect;
+  }
+  const same5 = (a, b) => Boolean(a && b) && ["x", "y", "width", "height"].every((side) => Math.abs(a[side] - b[side]) < 0.5);
+  function keep(key, el, kept = () => {
+  }, quick = false) {
+    if (!key || !el || !bridge()) return () => {
+    };
+    let over = false, tries = 0, timer2 = 0;
+    const look2 = (settled) => {
+      chain = chain.then(async () => {
+        const rect = !over && standing(el);
+        if (!rect) return null;
+        const picture = await bridge().take({ ...split(key), rect, settled });
+        if (picture && !same5(rect, standing(el))) {
+          memory.delete(key);
+          await bridge().drop?.([split(key).subject]);
+          return null;
+        }
+        return picture;
+      }).catch(() => null).then((picture) => {
+        if (picture) remember(key, picture);
+        if (over) return;
+        if (settled && picture?.settled) {
+          kept(picture);
+          return;
+        }
+        if (settled && (tries += 1) > TRIES) return;
+        timer2 = setTimeout(() => look2(true), settled ? AGAIN : SETTLED - EARLY);
+      });
+    };
+    timer2 = setTimeout(() => look2(quick), EARLY);
+    return () => {
+      over = true;
+      clearTimeout(timer2);
+    };
+  }
+  return {
+    keyOf: keyOf3,
+    find,
+    fits,
+    keep,
+    // What is kept now, without waiting: undefined when it has not been asked for yet.
+    peek: (key) => key && bridge() ? memory.get(key) : null,
+    // The kept picture where it can stand for the thing in a box of this size, else null.
+    async ready(item, key, box) {
+      const picture = await find(key);
+      return fits(picture, box) && !await old(item, picture) ? picture : null;
+    },
+    onOld(fn) {
+      checks.add(fn);
+      return () => checks.delete(fn);
+    },
+    // Lists say which version of everything is the current one, for a place that only knows a thing's name (the sidebar).
+    // whole: a list of everything there is.
+    note(items, from, whole = false) {
+      if (from !== owner) {
+        versions.clear();
+        owner = from;
+        listed = 0;
+      }
+      for (const { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype } of items ?? []) if (id) versions.set(`${docKind(kind4)}|${id}`, { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype });
+      if (whole) listed = Date.now();
+    },
+    // Something may have been saved: the next one who asks for a version has the list read again first.
+    doubt() {
+      listed = 0;
+    },
+    onDoubt(fn) {
+      relist = fn;
+      return () => {
+        if (relist === fn) relist = null;
+      };
+    },
+    async current(kind4, id, from) {
+      if (!bridge()) return null;
+      if (relist && Date.now() - listed > DOUBT) await (relisting ??= Promise.resolve().then(relist).catch(() => {
+      }).finally(() => {
+        relisting = null;
+      }));
+      return from === owner ? versions.get(`${docKind(kind4)}|${id}`) ?? null : null;
+    }
+  };
+}
+var keptPictures = globalThis[SLOT] ??= createKeeper();
+
 // src/drive-api.mjs
 var enc = (value) => encodeURIComponent(String(value ?? ""));
 function arrayBufferToBase64(buffer) {
@@ -5572,6 +5830,8 @@ function itemsCacheKey(params = {}) {
     params.sort || ""
   ]);
 }
+var OPENED_EVENT = "hermes:drive-opened";
+var recordOpen = (api, { kind: kind4, id }) => kind4 === "page" ? api.post(`/view/${enc(id)}/opened`) : api.post("/drive/opened", { kind: kind4, id });
 function emitDriveChanged() {
   clearSessionCache();
   try {
@@ -5651,13 +5911,17 @@ function createDriveApi(api) {
     });
   };
   const fetchTree = () => api.get("/drive/tree");
-  const fetchItems = (params = {}) => api.get("/drive/items", {
-    folder: params.folder ?? void 0,
-    kind: params.kind && params.kind !== "all" ? params.kind : void 0,
-    view: params.view && params.view !== "all" ? params.view : void 0,
-    q: params.q || void 0,
-    sort: params.sort || void 0
-  });
+  const fetchItems = async (params = {}) => {
+    const query = {
+      folder: params.folder ?? void 0,
+      kind: params.kind && params.kind !== "all" ? params.kind : void 0,
+      view: params.view && params.view !== "all" ? params.view : void 0,
+      q: params.q || void 0,
+      sort: params.sort || void 0
+    }, out = await api.get("/drive/items", query);
+    keptPictures.note(out?.items, ownerKey(api.owner?.()), !query.folder && !query.kind && !query.view && !query.q);
+    return out;
+  };
   const fetchFile = (fileId) => api.get(`/drive/files/${enc(fileId)}`);
   return {
     tree: () => cachedGet("tree", true, fetchTree),
@@ -5681,6 +5945,18 @@ function createDriveApi(api) {
     star: (first, second, third) => {
       const args = first && typeof first === "object" ? first : { kind: first, id: second, starred: third };
       return afterWrite(api.post("/drive/star", { kind: args.kind, id: args.id, starred: Boolean(args.starred) }));
+    },
+    // A thing is on screen: a note of when, not a change, so no list is read again for it. A failure is nobody's concern.
+    opened: async ({ kind: kind4, id }) => {
+      try {
+        await recordOpen(api, { kind: kind4, id });
+      } catch {
+        return;
+      }
+      try {
+        globalThis.window?.dispatchEvent?.(new CustomEvent(OPENED_EVENT));
+      } catch {
+      }
     },
     contextPin: (first, second, third) => {
       const args = first && typeof first === "object" ? first : { kind: first, id: second, pinned: third };
@@ -5743,7 +6019,7 @@ function createDriveApi(api) {
 }
 
 // src/drive-file.mjs
-import { createElement as h15, useCallback as useCallback9, useEffect as useEffect12, useMemo as useMemo8, useRef as useRef11, useState as useState12 } from "react";
+import { createElement as h15, useCallback as useCallback9, useEffect as useEffect13, useMemo as useMemo8, useRef as useRef11, useState as useState12 } from "react";
 
 // src/diff.mjs
 var BUDGET = 4e6;
@@ -5864,7 +6140,7 @@ function bytesOf(data) {
 }
 function createSiteBroker({ drive, fileId, actions = null, active = () => globalThis.navigator?.userActivation?.isActive !== false }) {
   const queue = [];
-  let running = 0, closed = false, port = null, listens = false;
+  let running = 0, closed = false, port = null, listens = false, deaf = null;
   const act = (name, value) => {
     if (!actions?.[name]) throw refuse("read_only", "Not available here.");
     return actions[name](value);
@@ -5895,6 +6171,12 @@ function createSiteBroker({ drive, fileId, actions = null, active = () => global
       if (!active()) throw refuse("no_click", "Only from a click.");
       await act("cover", { book, painting });
       return null;
+    },
+    // A sound of this site's folder. Only starting one needs a click.
+    async audio(value) {
+      if (!actions?.audio) throw refuse("read_only", "Not available here.");
+      if (value?.do === "play" && !active()) throw refuse("no_click", "Only from a click.");
+      return actions.audio.do(value);
     },
     state: () => drive.siteState(fileId),
     save(value) {
@@ -5951,6 +6233,9 @@ function createSiteBroker({ drive, fileId, actions = null, active = () => global
     connect(offered) {
       if (port || closed || !offered) return false;
       port = offered;
+      deaf = actions?.audio?.listen((audio) => {
+        if (!closed) port.postMessage({ audio });
+      }) ?? null;
       port.onmessage = ({ data }) => {
         if (!Number.isSafeInteger(data?.id) || !Object.hasOwn(ops, data.op)) return;
         queue.push({ id: data.id, op: data.op, value: data.value });
@@ -5967,6 +6252,8 @@ function createSiteBroker({ drive, fileId, actions = null, active = () => global
     close() {
       closed = true;
       queue.length = 0;
+      deaf?.();
+      actions?.audio?.close();
       port?.close?.();
     }
   };
@@ -6112,8 +6399,12 @@ ${line2}`;
 // src/site-script.mjs
 function siteScript(page) {
   const waiting2 = /* @__PURE__ */ new Map(), urls = /* @__PURE__ */ new Map(), channel = new MessageChannel(), port = channel.port1;
-  let next = 0, rev = null, saving = Promise.resolve(), fresh = null;
+  let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
   port.onmessage = ({ data }) => {
+    if (data?.audio) {
+      if (heard) heard(data.audio);
+      return;
+    }
     if (data?.refreshed) {
       urls.clear();
       if (fresh) fresh();
@@ -6203,6 +6494,15 @@ function siteScript(page) {
     books: () => call("books"),
     cover: (book, painting) => call("cover", { book, painting }),
     live: (key) => call("live", key),
+    audio: Object.freeze({
+      play: (path, { title, at } = {}) => call("audio", { do: "play", path, title, at }),
+      pause: (path) => call("audio", { do: "pause", path }),
+      seek: (path, at) => call("audio", { do: "seek", path, at }),
+      state: (path) => call("audio", { do: "state", path }),
+      on(fn) {
+        heard = typeof fn === "function" ? fn : null;
+      }
+    }),
     onRefresh(fn) {
       fresh = typeof fn === "function" ? fn : null;
       void call("listen", Boolean(fresh)).catch(() => {
@@ -6262,54 +6562,6 @@ function siteScript(page) {
   window.parent.postMessage({ hermesSite: 1 }, "*", [channel.port2]);
 }
 var siteTag = (page) => `<script>(${siteScript.toString()})(${JSON.stringify(page).replace(/</g, "\\u003c")})<\/script>`;
-
-// src/video-state.mjs
-var VIDEO_LABEL = "Video";
-var VIDEOS_KIND = "video";
-var isVideo = (item) => Boolean(item && item.kind === "file" && (item.subtype === "video" || /\.(mp4|m4v|mov|webm)$/i.test(String(item.filename ?? ""))));
-async function videoSource(path, { connectionId = "local", profile = "default" } = {}, bridge = globalThis.window?.hermesDesktop) {
-  if (typeof bridge?.getGatewayFileStreamUrl === "function") return bridge.getGatewayFileStreamUrl({ path, connectionId, profile });
-  const file = encodeURIComponent(path);
-  if (!connectionId || connectionId === "local") return `hermes-media://stream/${file}`;
-  return `hermes-media://remote/${file}?connectionId=${encodeURIComponent(connectionId)}&profile=${encodeURIComponent(profile)}`;
-}
-function clock(seconds2) {
-  const all = Math.max(0, Math.round(Number(seconds2) || 0)), h35 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
-  return h35 ? `${h35}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
-}
-function timeLeft(seconds2) {
-  if (typeof seconds2 !== "number" || !Number.isFinite(seconds2)) return null;
-  if (seconds2 < 10) return "a few seconds left";
-  if (seconds2 < 90) return `about ${Math.round(seconds2 / 10) * 10} seconds left`;
-  if (seconds2 < 5400) return `about ${Math.round(seconds2 / 60)} minutes left`;
-  return `about ${Math.round(seconds2 / 3600)} hours left`;
-}
-var TOOL = { baku: "Baku", filmcraft: "FilmCraft", hyperframes: "HyperFrames" };
-function renderLine(render) {
-  if (!render) return null;
-  const by = TOOL[render.tool] ?? "The render", what = render.label ? `${render.label}: ` : "";
-  if (render.state === "failed") return { title: `${what}${by} stopped before it was done`, detail: render.message ?? null, share: null, bad: true };
-  if (render.state === "stopped") return { title: `${what}${by} stopped before it was done`, detail: "Nothing was saved. The film is as it was.", share: null, bad: true };
-  const done = Math.max(0, render.done || 0), total = render.total > 0 ? render.total : null;
-  const count2 = total ? `Frame ${Math.min(done, total)} of ${total}` : done ? `Frame ${done}` : null;
-  return {
-    title: `${what}${render.tool === "filmcraft" ? "FilmCraft is exporting" : `${by} is rendering`}`,
-    detail: [count2, timeLeft(render.secondsLeft)].filter(Boolean).join(" \xB7 ") || null,
-    share: total && done ? Math.min(1, done / total) : null,
-    bad: false
-  };
-}
-var swapNow = ({ playing, asked = false }) => asked || !playing;
-var sameMoment = (at, duration) => Math.min(Math.max(0, at || 0), Math.max(0, (duration || 0) - 0.05));
-function versionRows(rows, revisions) {
-  const was = new Map((Array.isArray(revisions) ? revisions : []).map((row) => [row.version, row.provenance ?? {}]));
-  return rows.map((row) => {
-    const { draft, instruction } = was.get(row.version) ?? {};
-    return { ...row, reason: [draft ? "Draft" : null, instruction || (draft ? null : row.reason)].filter(Boolean).join(": ") };
-  });
-}
-var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Arcadia (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
-var LOOKS_AFTER_START = [1500, 4e3, 8e3, 15e3, 3e4];
 
 // src/sites.mjs
 var SITE_LABEL = "Site";
@@ -6416,6 +6668,19 @@ var KIND_PILLS = [
   { id: "book", label: "Books" },
   { id: "file", label: "Files" }
 ];
+var SORT_OPTIONS = [
+  { id: "modified", label: "Updated" },
+  { id: "created", label: "Created", cap: "drive.dates.v1" },
+  { id: "opened", label: "Opened", cap: "drive.dates.v1" },
+  { id: "name", label: "Name" },
+  { id: "type", label: "Type" }
+];
+var sortsFor = (caps) => SORT_OPTIONS.filter((option) => !option.cap || caps?.has?.(option.cap));
+function dateShown(item, sort) {
+  if (sort === "created") return { word: "Created", at: item?.createdAt ?? null };
+  if (sort === "opened") return { word: "Opened", at: item?.openedAt ?? null };
+  return { word: "", at: item?.updatedAt ?? null };
+}
 function pillOf(item) {
   if (isSite(item)) return SITES_KIND;
   if (isVideo(item)) return VIDEOS_KIND;
@@ -7079,7 +7344,7 @@ function ProposeRail({ api, pageId, head, viewing = null, editorDirty = false, o
       if (out.node) onStale?.(out.node);
     } else if (out.kind === "lost" || out.kind === "unreachable") {
       if (out.body) setPending(out.body);
-      if (out.kind === "unreachable") dispatch({ type: "refused", message: "Couldn't reach Arcadia to check the latest version. Nothing was applied. Try again." });
+      if (out.kind === "unreachable") dispatch({ type: "refused", message: "Couldn't reach Artifacts to check the latest version. Nothing was applied. Try again." });
       else dispatch({ type: "lost", message: "Couldn't confirm the change. Your proposal is still here. Retry sends the same change again; it can't be applied twice." });
     } else if (out.kind === "moved") {
       setPending(null);
@@ -7641,8 +7906,71 @@ function listenForNews(host5) {
   return () => stops.forEach((stop) => stop?.());
 }
 
+// src/use-opened.mjs
+import { useEffect as useEffect9 } from "react";
+function useOpened(app, drive, file) {
+  const id = file && !file.trashedAt && !app.readOnly && app.caps?.has(CAP.driveDates) ? file.id : null;
+  useEffect9(() => {
+    if (id) void drive.opened({ kind: "file", id });
+  }, [id]);
+}
+
 // src/site-view.mjs
-import { createElement as h13, useCallback as useCallback7, useEffect as useEffect10, useLayoutEffect as useLayoutEffect5, useMemo as useMemo6, useRef as useRef9, useState as useState10 } from "react";
+import { createElement as h13, useCallback as useCallback7, useEffect as useEffect11, useLayoutEffect as useLayoutEffect5, useMemo as useMemo6, useRef as useRef9, useState as useState10 } from "react";
+
+// src/site-audio.mjs
+var PLAYER = "hermes:rss-radio:v1";
+var REPORT = "hermes:site-sound:v1";
+var refuse2 = (code, message) => Object.assign(Error(message), { code });
+var seconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+function createSiteAudio({ drive, fileId, owner, target = globalThis.window }) {
+  const prefix = `site:${fileId}:`;
+  let wanted = 0, closed = false;
+  const tell = (detail) => {
+    let answer = null;
+    target.dispatchEvent(new CustomEvent(PLAYER, { detail: { version: 1, ...detail, respond: (value) => {
+      answer = value;
+    } } }));
+    return answer;
+  };
+  const sound = (path, what, at) => {
+    const answer = tell({ kind: "sound", id: prefix + path, do: what, at });
+    if (!answer?.ok) throw refuse2("no_player", "There is no player for this here.");
+    return { path, state: answer.state, time: answer.time, duration: answer.duration };
+  };
+  return {
+    async do(value) {
+      const path = String(value?.path ?? ""), at = seconds(value?.at);
+      if (path.length > 1024 || !/^[^:?#]+\.(?:mp3|m4a)$/i.test(path)) throw refuse2("invalid_input", "Not a sound file of this site.");
+      if (value.do !== "play") {
+        if (!["state", "pause", "seek"].includes(value.do)) throw refuse2("invalid_input", "Unknown request.");
+        if (value.do === "pause") wanted += 1;
+        return sound(path, value.do, at);
+      }
+      const mine = wanted += 1, now = sound(path, "state");
+      if (now.state !== "idle") return sound(path, "play", at);
+      const out = await drive.siteRead(fileId, path);
+      if (mine !== wanted || closed) return sound(path, "state");
+      if (typeof out?.data !== "string" || !/^audio\//.test(out.mime)) throw refuse2("unavailable", "That file is not available.");
+      const bytes = Uint8Array.from(atob(out.data), (letter) => letter.charCodeAt(0));
+      const title = String(value.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || path.split("/").at(-1);
+      const taken = tell({ kind: "episode", owner: owner(), id: prefix + path, title, mediaType: out.mime, blob: new Blob([bytes], { type: out.mime }), resumeAt: at ?? now.time });
+      if (!taken?.ok) throw refuse2("unavailable", "It could not be played.");
+      return sound(path, "state");
+    },
+    // hear({path, state, time, duration}) for this site's sounds, until the returned function is called.
+    listen(hear) {
+      const on = ({ detail }) => {
+        if (typeof detail?.id === "string" && detail.id.startsWith(prefix)) hear({ path: detail.id.slice(prefix.length), state: detail.state, time: detail.time, duration: detail.duration });
+      };
+      target.addEventListener(REPORT, on);
+      return () => target.removeEventListener(REPORT, on);
+    },
+    close() {
+      closed = true;
+    }
+  };
+}
 
 // src/site-live.mjs
 import { createElement as h10 } from "react";
@@ -7693,13 +8021,13 @@ function GuestFrame({ Guest, frameRef, srcDoc, sandbox, title, className, style,
 }
 
 // src/site-point-view.mjs
-import { createElement as h12, useEffect as useEffect9, useLayoutEffect as useLayoutEffect4, useRef as useRef8, useState as useState9 } from "react";
+import { createElement as h12, useEffect as useEffect10, useLayoutEffect as useLayoutEffect4, useRef as useRef8, useState as useState9 } from "react";
 function usePoint({ on, frame, frameId, stop }) {
   const [point, setPoint] = useState9(null), picked = useRef8(false), ended = useRef8(stop);
   ended.current = stop;
   picked.current = point?.at === "picked";
   const say = (word) => frame()?.contentWindow?.postMessage({ hermesPointing: word }, "*");
-  useEffect9(() => {
+  useEffect10(() => {
     if (!on) return void 0;
     const el = frame();
     const hear = (event) => {
@@ -7722,7 +8050,7 @@ function usePoint({ on, frame, frameId, stop }) {
       el?.removeEventListener("load", start);
     };
   }, [on, frameId]);
-  useEffect9(() => {
+  useEffect10(() => {
     if (on) return () => {
       say("off");
       setPoint(null);
@@ -7733,7 +8061,7 @@ function usePoint({ on, frame, frameId, stop }) {
 function PointLayer({ point, wider, frame, onAdd, onStop }) {
   const layer = useRef8(null), card = useRef8(null), field = useRef8(null), [note, setNote] = useState9(""), [busy, setBusy] = useState9(false), [spot, setSpot] = useState9(null);
   const picked = point?.at === "picked";
-  useEffect9(() => {
+  useEffect10(() => {
     if (picked) field.current?.focus();
   }, [picked]);
   useLayoutEffect4(() => {
@@ -7795,13 +8123,13 @@ function PointLayer({ point, wider, frame, onAdd, onStop }) {
 var REFRESH_FILE = "refresh.json";
 var LATE = 15 * 60;
 var SOON = 40;
-var AGAIN = 180;
+var AGAIN2 = 180;
 var FAR = 24 * 3600;
-var seconds = (value) => Number.isSafeInteger(value) && value > 0 ? value : null;
+var seconds2 = (value) => Number.isSafeInteger(value) && value > 0 ? value : null;
 function parseRefresh(text) {
   try {
     const out = JSON.parse(text);
-    return seconds(out?.at) ? { at: out.at, tried: seconds(out.tried) ?? out.at, next: seconds(out.next), error: typeof out.error === "string" && out.error ? out.error : null } : null;
+    return seconds2(out?.at) ? { at: out.at, tried: seconds2(out.tried) ?? out.at, next: seconds2(out.next), error: typeof out.error === "string" && out.error ? out.error : null } : null;
   } catch {
     return null;
   }
@@ -7824,13 +8152,13 @@ function nextLook(status, now, tries) {
   if (status.next === null) return null;
   const wait = status.next - now + SOON;
   if (wait > 0) return wait < FAR ? wait * 1e3 : null;
-  return tries < 2 ? AGAIN * 1e3 : null;
+  return tries < 2 ? AGAIN2 * 1e3 : null;
 }
 
 // src/site-view.mjs
 var VIEWPORT_KEY = "sites.viewport";
 var PREVIEW_DELAY = 300;
-var editRequest = (title, name) => `Change my site \u201C${title}\u201D in Arcadia (${name}): `;
+var editRequest = (title, name) => `Change my site \u201C${title}\u201D in Artifacts (${name}): `;
 function useSiteFile(drive, fileId, seed, app) {
   const [turn2, setTurn] = useState10(0);
   const [load, setLoad] = useState10(() => {
@@ -7839,10 +8167,10 @@ function useSiteFile(drive, fileId, seed, app) {
     return cached?.file ? { phase: "ready", file: cached.file, text: typeof cached.text === "string" ? cached.text : "", revisions: Array.isArray(cached.revisions) ? cached.revisions : [] } : { phase: "loading" };
   });
   const seeded = useRef9(seed?.phase === "ready");
-  useEffect10(() => {
+  useEffect11(() => {
     if (seed?.phase === "ready") setLoad(seed);
   }, [seed]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (seeded.current) {
       seeded.current = false;
       return;
@@ -8003,7 +8331,7 @@ function useRefresh(drive, fileId, folder, broker, frameId) {
     if (newer && broker.current?.refreshed()) setShown(out.at);
     setStatus(out ? { ...out } : null);
   };
-  useEffect10(() => {
+  useEffect11(() => {
     latest.current = null;
     setStatus(null);
     if (!folder) return;
@@ -8018,10 +8346,10 @@ function useRefresh(drive, fileId, folder, broker, frameId) {
       document.removeEventListener("visibilitychange", back);
     };
   }, [drive, fileId, folder]);
-  useEffect10(() => {
+  useEffect11(() => {
     setShown(latest.current?.at ?? null);
   }, [frameId]);
-  useEffect10(() => {
+  useEffect11(() => {
     const wait = status && nextLook(status, Date.now() / 1e3, tries.current);
     if (!wait) return;
     const timer2 = setTimeout(() => {
@@ -8057,6 +8385,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   const frameRef = useRef9(null), nonces = useRef9({ id: null, nonce: null });
   const pointButton = useRef9(null), historyButton = useRef9(null), panelLead2 = useRef9(null), editor = useRef9(null);
   const file = load.phase === "ready" ? load.file : null;
+  useOpened(app, drive, file);
   const headText = load.phase === "ready" ? load.text : "";
   const headVersion = file?.headVersion ?? 1;
   const title = file ? file.title || file.filename || "Untitled site" : "Site";
@@ -8066,7 +8395,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   const dirtyRef = useRef9(false), [said, setSaid] = useState10("");
   dirtyRef.current = dirty;
   const pastVersion = viewing !== null && viewing !== headVersion ? viewing : null;
-  useEffect10(() => {
+  useEffect11(() => {
     if (pastVersion === null) {
       setPast(null);
       return;
@@ -8087,7 +8416,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       live2 = false;
     };
   }, [drive, fileId, pastVersion]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (!folders) return;
     let live2 = true;
     drive.site(fileId).then(async (out) => {
@@ -8131,6 +8460,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     return broker.current = serveSite(() => frameRef.current, { drive, fileId, actions: {
       go: (page) => void goTo.current(page),
       back: () => setTrail((list) => list.slice(0, -1)),
+      audio: createSiteAudio({ drive, fileId, owner: () => JSON.stringify([app.host.state?.connectionId?.get() || "local", app.host.state?.profile?.get()]) }),
       ask: (text) => say(app.host, text),
       ...live.asks.length ? { live: true } : {},
       ...folder.covers ? bookCovers : {},
@@ -8172,7 +8502,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     queueMicrotask(() => pointButton.current?.focus());
   };
   const pointed = usePoint({ on: pointing && canPoint, frame: () => frameRef.current, frameId, stop: stopPoint });
-  useEffect10(() => {
+  useEffect11(() => {
     if (!canPoint) setPointing(false);
   }, [canPoint]);
   async function addPoint(point, note) {
@@ -8188,7 +8518,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   const place = useRef9({ at: `${trail.length}:${pastVersion}`, y: 0 });
   if (place.current.at !== `${trail.length}:${pastVersion}`) place.current = { at: `${trail.length}:${pastVersion}`, y: 0 };
   const startAt = useMemo6(() => place.current.y, [frameId]);
-  useEffect10(() => {
+  useEffect11(() => {
     const hear = (event) => {
       if (event.source && event.source === frameRef.current?.contentWindow && Number.isFinite(event.data?.hermesPlace)) place.current.y = event.data.hermesPlace;
     };
@@ -8214,7 +8544,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     setLoad({ phase: "ready", file: out.file, text: out.text, revisions: Array.isArray(out.revisions) ? out.revisions : [] });
     setSaid(`Updated to version ${next}.`);
   };
-  useEffect10(() => {
+  useEffect11(() => {
     const now = () => look2.current(), back2 = () => {
       if (!document.hidden) void look2.current();
     };
@@ -8231,18 +8561,18 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       window.removeEventListener("focus", back2);
     };
   }, [drive, fileId, Boolean(file) && folder !== void 0]);
-  useEffect10(() => {
+  useEffect11(() => {
     setDraft((value) => value !== null && value === headText ? null : value);
   }, [headText]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (mode !== "code") return;
     const timer2 = setTimeout(() => setPreviewText(codeText), PREVIEW_DELAY);
     return () => clearTimeout(timer2);
   }, [codeText, mode]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (mode === "code") setPreviewText(codeText);
   }, [mode]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (notice?.tone !== "status") return;
     const timer2 = setTimeout(() => setNotice(null), 5e3);
     return () => clearTimeout(timer2);
@@ -8270,7 +8600,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   }, [dirty, saving, canWrite, drive, fileId, headVersion, title, draft]);
   const saveRef = useRef9(save);
   saveRef.current = save;
-  useEffect10(() => {
+  useEffect11(() => {
     if (!dirty || !app.setLeaveGuard) return;
     app.setLeaveGuard(() => saveRef.current());
     return () => app.setLeaveGuard(null);
@@ -8554,19 +8884,19 @@ function SiteTab({ ctx, api, host: host5, tab, extra = null, view = null, label 
     }
     return retainStyle(doc);
   }, []);
-  useEffect10(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect11(() => api.onOwnerChange(setEpoch), [api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
   return h13(
     "section",
     { ref: root, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host5), "data-site-tab-pane": tab.fileId ?? tab.pageId },
     inline && h13("style", null, css),
-    elsewhere ? h13("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Arcadia of another connection.`) : h13(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
+    elsewhere ? h13("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Artifacts of another connection.`) : h13(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
   );
 }
 function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
   const [offer, setOffer] = useState10(null), [down, setDown] = useState10(false), [attempt, setAttempt] = useState10(0);
   const guard = useRef9(null);
-  useEffect10(() => {
+  useEffect11(() => {
     let live = true;
     setDown(false);
     if (!api.ownerOk()) {
@@ -8617,7 +8947,7 @@ function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
 }
 
 // src/video-view.mjs
-import { createElement as h14, useCallback as useCallback8, useEffect as useEffect11, useMemo as useMemo7, useRef as useRef10, useState as useState11 } from "react";
+import { createElement as h14, useCallback as useCallback8, useEffect as useEffect12, useMemo as useMemo7, useRef as useRef10, useState as useState11 } from "react";
 var EVERY = 1e3;
 var jpeg = (data) => data ? `data:image/jpeg;base64,${data}` : null;
 function useRender(drive, fileId, root) {
@@ -8658,7 +8988,7 @@ function useRender(drive, fileId, root) {
     }
   };
   const onScreen2 = () => !document.hidden && root.current?.checkVisibility?.({ visibilityProperty: true }) !== false;
-  useEffect11(() => {
+  useEffect12(() => {
     const s = seen.current;
     s.gone = false;
     const ask = () => {
@@ -8681,7 +9011,7 @@ function useRender(drive, fileId, root) {
       document.removeEventListener("visibilitychange", ask);
     };
   }, [drive, fileId]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (!running) return void 0;
     const timer2 = setInterval(() => {
       if (onScreen2()) void look2.current();
@@ -8723,7 +9053,7 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
   }, []);
   const wanted = viewing ?? Math.max(headVersion, live.head ?? 0), stage = useRef10(null);
   stage.current = shown;
-  useEffect11(() => {
+  useEffect12(() => {
     if (stage.current?.version === wanted) {
       setNext(null);
       return void 0;
@@ -8752,17 +9082,17 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
       here = false;
     };
   }, [wanted, viewing, fetchVersion]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (live.head && live.head > headVersion) {
       reload();
       newsArrived();
     }
   }, [live.head, headVersion]);
   const line2 = renderLine(live.render), empty = Boolean(shown?.empty), frame = live.frame, up = Boolean(frame && (frameUp || empty));
-  useEffect11(() => {
+  useEffect12(() => {
     if (up) player.current?.pause();
   }, [up]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (!live.render) setFrameUp(false);
   }, [live.render?.id]);
   const release = (event) => {
@@ -9041,7 +9371,7 @@ function DriveFileView({ fileId, rev = null }) {
   const [notice, setNotice] = useState12(null);
   const askButton = useRef11(null), proposeButton = useRef11(null), historyButton = useRef11(null), sideLead = useRef11(null);
   const reload = useCallback9(() => setTurn((n) => n + 1), []);
-  useEffect12(() => {
+  useEffect13(() => {
     let live = true;
     drive.tree().then((out) => {
       if (live && Array.isArray(out?.folders)) setFolders(out.folders);
@@ -9051,7 +9381,7 @@ function DriveFileView({ fileId, rev = null }) {
       live = false;
     };
   }, [drive, turn2]);
-  useEffect12(() => {
+  useEffect13(() => {
     let live = true;
     const cached = drive.peekFile?.(fileId);
     if (cached?.file) {
@@ -9083,7 +9413,7 @@ function DriveFileView({ fileId, rev = null }) {
       live = false;
     };
   }, [drive, fileId, turn2]);
-  useEffect12(() => {
+  useEffect13(() => {
     setShowDiff(false);
     if (rev === null) {
       setPast(null);
@@ -9117,12 +9447,13 @@ function DriveFileView({ fileId, rev = null }) {
   const editable = Boolean(file && (file.editable ?? (subtype === "markdown" || subtype === "csv" || subtype === "code" || subtype === "text")));
   const headVersion = file?.headVersion ?? 1;
   const headText = load.phase === "ready" ? load.text : "";
+  useOpened(app, drive, html ? null : file);
   const calm = useRef11(false);
   calm.current = Boolean(file) && !html && !film && !editing;
-  useEffect12(() => onNews(() => {
+  useEffect13(() => onNews(() => {
     if (calm.current && !document.hidden) reload();
   }), [reload]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (!file || subtype !== "image" && subtype !== "pdf") {
       setBinaryUrl(null);
       return;
@@ -9163,7 +9494,7 @@ function DriveFileView({ fileId, rev = null }) {
   if (!file) return h15(
     "div",
     { className: "wb__inner" },
-    h15("nav", { "aria-label": "Breadcrumb" }, h15("ol", { className: "wb-crumbs" }, h15("li", null, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Arcadia")))),
+    h15("nav", { "aria-label": "Breadcrumb" }, h15("ol", { className: "wb-crumbs" }, h15("li", null, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")))),
     h15(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
@@ -9299,7 +9630,7 @@ function DriveFileView({ fileId, rev = null }) {
         folderId: file.folderId ?? null
       });
       if (out?.file?.id) app.go(buildDriveRoute({ file: out.file.id }));
-      else setNotice({ tone: "status", text: "Created a copy in Arcadia." });
+      else setNotice({ tone: "status", text: "Created a copy in Artifacts." });
     } catch (problem) {
       if (problem?.unreachable) app.setDown(problem);
       else setNotice({ tone: "alert", text: problem?.message || "Couldn't create a copy." });
@@ -9412,7 +9743,7 @@ function DriveFileView({ fileId, rev = null }) {
       h15(
         "ol",
         { className: "wb-crumbs" },
-        h15("li", { key: "root" }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Arcadia")),
+        h15("li", { key: "root" }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")),
         crumbs.map((c) => h15("li", { key: c.id }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute({ folder: c.id })) }, c.title))),
         h15("li", { key: "here", "aria-current": "page" }, h15("span", null, shownTitle))
       )
@@ -9502,7 +9833,7 @@ function DriveFileView({ fileId, rev = null }) {
 }
 
 // src/drive-home.mjs
-import { createElement as h22, useCallback as useCallback10, useEffect as useEffect16, useLayoutEffect as useLayoutEffect8, useMemo as useMemo11, useRef as useRef17, useState as useState19 } from "react";
+import { createElement as h23, useCallback as useCallback10, useEffect as useEffect18, useLayoutEffect as useLayoutEffect9, useMemo as useMemo11, useRef as useRef17, useState as useState20 } from "react";
 
 // src/node-actions.mjs
 import { createElement as h16, useState as useState13 } from "react";
@@ -9779,7 +10110,7 @@ function buildBooksRoute({ book, at, mark, q } = {}) {
 }
 
 // src/books/search.mjs
-import { createElement as h18, useEffect as useEffect13, useMemo as useMemo9, useRef as useRef13, useState as useState15 } from "react";
+import { createElement as h18, useEffect as useEffect14, useMemo as useMemo9, useRef as useRef13, useState as useState15 } from "react";
 
 // src/books/tree.mjs
 var LEAVES = /* @__PURE__ */ new Set(["h", "p", "pre"]);
@@ -9972,12 +10303,12 @@ function noteFor(blocks, leafIndex2) {
   search(blocks, 0, []);
   return found;
 }
-function renderBlocks(blocks, h35, options = {}) {
+function renderBlocks(blocks, h36, options = {}) {
   const { onInternal, onExternal, onNote, noteOpen, hidden, after } = options;
-  const Image = options.Image ?? ((props) => h35(
+  const Image = options.Image ?? ((props) => h36(
     "span",
     { className: "bk-img", "data-skip": "", "data-sha": props.sha },
-    h35("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
+    h36("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
   ));
   const activate = (run2) => ({ onClick: (event) => {
     event.preventDefault();
@@ -9997,16 +10328,16 @@ function renderBlocks(blocks, h35, options = {}) {
         continue;
       }
       const t = kind(item);
-      if (t === "br") out2.push(h35("br", null));
+      if (t === "br") out2.push(h36("br", null));
       else if (MARKS[t]) {
         const props = common(item);
         let name = t === "em" ? "bk-em" : t === "code" ? "bk-code" : t === "span" && own(item, "role") === "math" ? "bk-math" : "";
         name = withFx(name, item, INLINE_FX);
         if (name) props.className = name;
-        out2.push(h35(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
+        out2.push(h36(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
       } else if (t === "a") {
         const target = linkTarget(own(item, "href")), children2 = inlines(kids(item), depth + 1, leaf2), props = common(item);
-        if (target?.kind === "external") out2.push(h35("a", {
+        if (target?.kind === "external") out2.push(h36("a", {
           ...props,
           className: "bk-link bk-link--out",
           role: "link",
@@ -10015,7 +10346,7 @@ function renderBlocks(blocks, h35, options = {}) {
           "data-url": target.url,
           ...onExternal ? activate(() => onExternal(target.url)) : {}
         }, ...children2));
-        else if (target?.kind === "internal") out2.push(h35("a", {
+        else if (target?.kind === "internal") out2.push(h36("a", {
           ...props,
           className: "bk-link",
           role: "link",
@@ -10023,12 +10354,12 @@ function renderBlocks(blocks, h35, options = {}) {
           "data-internal": "",
           ...onInternal ? activate(() => onInternal({ spine: target.spine, id: target.id })) : {}
         }, ...children2));
-        else out2.push(h35("span", props, ...children2));
+        else out2.push(h36("span", props, ...children2));
       } else if (t === "nref") {
         const to = internalTarget(own(item, "to")), raw = own(item, "x");
         const marker = typeof raw === "string" ? raw.replace(CONTROL, "").slice(0, 16) : "";
         const usable = Boolean(to && onNote);
-        out2.push(h35(
+        out2.push(h36(
           "button",
           {
             type: "button",
@@ -10039,13 +10370,13 @@ function renderBlocks(blocks, h35, options = {}) {
             "aria-expanded": usable ? Boolean(noteOpen?.(leaf2, to)) : void 0,
             onClick: usable ? (event) => onNote(to, leaf2, event.currentTarget) : void 0
           },
-          h35("sup", null, marker || "*")
+          h36("sup", null, marker || "*")
         ));
       } else if (t === "img") {
         const sha = own(item, "src");
         if (typeof sha !== "string" || !SHA2.test(sha)) continue;
         const alt = typeof own(item, "alt") === "string" ? item.alt.replace(CONTROL, " ").slice(0, 500) : "";
-        out2.push(h35(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
+        out2.push(h36(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
       }
     }
     return out2;
@@ -10059,11 +10390,11 @@ function renderBlocks(blocks, h35, options = {}) {
     const content = inlines(kids(node), 0, i);
     if (node.t === "h") {
       const level = within(own(node, "l"), 1, 6) ?? 2;
-      out2.push(h35(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
-    } else if (node.t === "pre") out2.push(h35("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
+      out2.push(h36(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
+    } else if (node.t === "pre") out2.push(h36("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
     else {
       const opening = options.openings?.get?.(i), open2 = opening ? opening.lead ? " bk-open bk-open--lead" : " bk-open" : "";
-      out2.push(h35("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
+      out2.push(h36("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
     }
     const extra = after?.(i);
     if (Array.isArray(extra)) out2.push(...extra.filter(Boolean));
@@ -10078,42 +10409,42 @@ function renderBlocks(blocks, h35, options = {}) {
     const t = kind(node);
     if (!t || depth > MAX_DEPTH2) return;
     if (LEAVES.has(t)) return leaf(node, out2);
-    if (t === "hr") return void out2.push(h35("hr", { className: "bk-hr" }));
+    if (t === "hr") return void out2.push(h36("hr", { className: "bk-hr" }));
     if (t === "hs") {
       const label = typeof own(node, "x") === "string" ? node.x.replace(CONTROL, " ").trim().slice(0, 300) : "";
       const level = within(own(node, "l"), 1, 6) ?? 2;
       const align = ALIGN[own(node, "align")];
-      if (label) out2.push(h35(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
+      if (label) out2.push(h36(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
       return;
     }
-    if (t === "quote") return void out2.push(h35("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
+    if (t === "quote") return void out2.push(h36("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
     if (t === "note") {
       if (hidden && leafIndices(node).some((i) => hidden.has(i))) return;
-      return void out2.push(h35("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
+      return void out2.push(h36("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
     }
     if (t === "list") {
       const ordered = own(node, "ord") === true, start = ordered ? within(own(node, "start"), -999999, 999999) : null, items = [];
-      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h35("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h36("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, items);
-      return void out2.push(h35(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
+      return void out2.push(h36(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
     }
     if (t === "table") {
       const caption = [], rows = [];
       for (const kid of kids(node)) {
         const k = kind(kid);
-        if (k === "caption") caption.push(h35("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
-        else if (k === "tr") rows.push(h35("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h35(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
+        if (k === "caption") caption.push(h36("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+        else if (k === "tr") rows.push(h36("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h36(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
       }
       if (!rows.length && !caption.length) return;
-      return void out2.push(h35("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h35("table", common(node), ...caption, h35("tbody", null, ...rows))));
+      return void out2.push(h36("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h36("table", common(node), ...caption, h36("tbody", null, ...rows))));
     }
     if (t === "figure") {
       const parts = [];
-      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h35("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h36("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, parts);
-      return void out2.push(h35("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
+      return void out2.push(h36("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
     }
-    if (t === "caption") return void out2.push(h35("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
+    if (t === "caption") return void out2.push(h36("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
     if (t === "li" || t === "tr" || t === "td") for (const kid of kids(node)) block(kid, depth + 1, out2);
   }
   const out = [];
@@ -10444,7 +10775,7 @@ function markFor(article, range2, reduce, name = PAINT.find) {
 }
 var hitsAt = (items, cp) => items.filter((item) => item.start <= cp && cp < item.end).sort((a, b) => a.end - a.start - (b.end - b.start));
 var DATE = new Intl.DateTimeFormat(void 0, { year: "numeric", month: "short", day: "numeric" });
-var noteDate = (seconds2) => typeof seconds2 === "number" && Number.isFinite(seconds2) ? DATE.format(new Date(seconds2 * 1e3)) : "";
+var noteDate = (seconds3) => typeof seconds3 === "number" && Number.isFinite(seconds3) ? DATE.format(new Date(seconds3 * 1e3)) : "";
 function groupNotes(items) {
   const placed = [], lost = [];
   for (const item of Array.isArray(items) ? items : []) (item.anchorState === "orphaned" || item.spineIdx === null ? lost : placed).push(item);
@@ -10558,17 +10889,17 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
   const [active, setActive] = useState15(-1), [open2, setOpen] = useState15(true), [cursor, setCursor] = useState15(null), [failed, setFailed] = useState15(false);
   const field = useRef13(null), asked = useRef13(0), list = useRef13(null);
   const option = useMemo9(() => goTo && onGo ? goTo(text) : null, [text]), lead = option ? 1 : 0, rows = lead + items.length;
-  useEffect13(() => {
+  useEffect14(() => {
     field.current?.focus();
     field.current?.select();
   }, []);
-  useEffect13(() => {
+  useEffect14(() => {
     if (option) {
       setOpen(true);
       setActive(-1);
     }
   }, [option?.label]);
-  useEffect13(() => {
+  useEffect14(() => {
     const q = text.trim(), mine = ++asked.current;
     if (q.length < MIN_QUERY) {
       setOut(q ? { searched: "too_short" } : null);
@@ -10606,7 +10937,7 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
       setCursor(answer?.nextCursor ?? null);
     }, () => setFailed(true));
   };
-  useEffect13(() => {
+  useEffect14(() => {
     if (active >= 0) list.current?.querySelector(`[data-hit="${active}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [active, open2]);
   const choose = (n) => {
@@ -10745,7 +11076,7 @@ function BookGroups({ groups, open: open2 }) {
 }
 function useBookSearch(api, q, limit = 20, starred = false) {
   const [state, setState] = useState15({ phase: "loading", groups: [], next: null }), [extra, setExtra] = useState15(0);
-  useEffect13(() => {
+  useEffect14(() => {
     let live = true;
     setState({ phase: "loading", groups: [], next: null });
     api.get("/books/search", { q, limit, ...starred && { starred: true } }).then((out) => {
@@ -10808,7 +11139,35 @@ function BookResults({ q, from, starred = false, limit = 20, compact = false }) 
 }
 
 // src/site-grid.mjs
-import { createElement as h20, useEffect as useEffect14, useLayoutEffect as useLayoutEffect7, useMemo as useMemo10, useRef as useRef15, useState as useState17 } from "react";
+import { createElement as h21, useEffect as useEffect16, useLayoutEffect as useLayoutEffect8, useMemo as useMemo10, useRef as useRef15, useState as useState18 } from "react";
+
+// src/use-kept.mjs
+import { createElement as h20, useEffect as useEffect15, useLayoutEffect as useLayoutEffect7, useState as useState17 } from "react";
+var NONE = { url: null, draw: true };
+var ASKING = { url: null, draw: false };
+function useKept(item, box, painted, quick = false) {
+  const app = useApp(), key = keptPictures.keyOf(item, ownerKey(app?.api?.owner?.()));
+  const [state, setState] = useState17(key ? ASKING : NONE);
+  useLayoutEffect7(() => {
+    if (!key || !box.current) {
+      setState(NONE);
+      return void 0;
+    }
+    let here = true;
+    const size = { width: box.current.clientWidth, height: box.current.clientHeight }, now = keptPictures.peek(key), url = keptPictures.fits(now, size) ? now.url : null;
+    setState(url ? { url, draw: false } : ASKING);
+    keptPictures.ready(item, key, size).then((picture) => {
+      if (here) setState(picture ? { url: picture.url, draw: false } : { url, draw: true });
+    });
+    return () => {
+      here = false;
+    };
+  }, [key]);
+  useEffect15(() => key && painted && state.draw ? keptPictures.keep(key, box.current, (picture) => setState({ url: picture.url, draw: false }), quick) : void 0, [key, painted, state.draw]);
+  return { draw: state.draw, picture: state.url ? h20("img", { className: "wb-kept", src: state.url, alt: "", draggable: false, "data-kept": item.id }) : null };
+}
+
+// src/site-grid.mjs
 var MAX_LIVE = 6;
 var NEAR = "320px 0px";
 function createThumbPool({ max = MAX_LIVE, root = null, margin = NEAR } = {}) {
@@ -10874,10 +11233,11 @@ function SiteThumb({ pool, item, className = "" }) {
   const app = useApp(), drive = useMemo10(() => createDriveApi(app.api), [app.api]);
   const box = useRef15(null), page = useRef15(null);
   const folders = Boolean(app.caps?.has(CAP.driveSites));
-  const [folder, setFolder] = useState17(folders ? void 0 : null);
-  const [live, setLive] = useState17(false), [text, setText] = useState17(null), [loaded, setLoaded] = useState17(false);
-  useEffect14(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useLayoutEffect7(() => {
+  const [folder, setFolder] = useState18(folders ? void 0 : null);
+  const [near, setLive] = useState18(false), [text, setText] = useState18(null), [loaded, setLoaded] = useState18(false);
+  const kept = useKept(item, box, loaded), live = near && kept.draw;
+  useEffect16(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useLayoutEffect8(() => {
     const el = box.current;
     if (!el) return;
     const fit = () => el.style.setProperty("--wb-thumb-scale", String(Math.max(thumbScale(el.clientWidth), el.clientHeight / THUMB_HEIGHT || 0)));
@@ -10887,7 +11247,7 @@ function SiteThumb({ pool, item, className = "" }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect14(() => {
+  useEffect16(() => {
     if (!live || text !== null) return;
     const cached = drive.peekFile?.(item.id);
     if (typeof cached?.text === "string") {
@@ -10904,10 +11264,10 @@ function SiteThumb({ pool, item, className = "" }) {
       alive = false;
     };
   }, [live, item.id, item.headVersion]);
-  useEffect14(() => {
+  useEffect16(() => {
     if (!live) setLoaded(false);
   }, [live]);
-  useEffect14(() => {
+  useEffect16(() => {
     if (!live || folder !== void 0) return;
     let alive = true;
     drive.site(item.id).then((out) => {
@@ -10920,9 +11280,9 @@ function SiteThumb({ pool, item, className = "" }) {
     };
   }, [live, folder]);
   const ready = live && text !== null && folder !== void 0;
-  useLayoutEffect7(() => ready && folder ? serveSite(() => page.current, { drive, fileId: item.id }) : void 0, [ready, folder, item.headVersion]);
+  useLayoutEffect8(() => ready && folder ? serveSite(() => page.current, { drive, fileId: item.id }) : void 0, [ready, folder, item.headVersion]);
   const color = pageColor(text);
-  const frame = ready && text.trim() ? h20(SiteFrame, {
+  const frame = ready && text.trim() ? h21(SiteFrame, {
     ...siteFrameProps(text, `Preview of ${item.title}`, folder ? { path: SITE_HOME, search: "", hash: "", readOnly: true } : null),
     frameRef: page,
     style: color ? { background: color } : void 0,
@@ -10936,53 +11296,54 @@ function SiteThumb({ pool, item, className = "" }) {
     "data-site-thumb-frame": item.id,
     onLoad: () => setLoaded(true)
   }) : null;
-  return h20(
+  return h21(
     "div",
     { ref: box, className: `wb-site-thumb ${className}`.trim(), "data-site-thumb": item.id, "data-live": live ? "" : void 0, "data-loaded": frame && loaded ? "" : void 0 },
-    h20("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.site()),
+    h21("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.site()),
+    kept.picture,
     frame
   );
 }
-function SiteGrid({ items, onOpen, onPrefetch, onStar, menuFor, canStar, canMenu }) {
+function SiteGrid({ items, when = (item) => item.updatedAt ? fmtDate(item.updatedAt) : null, onOpen, onPrefetch, onStar, menuFor, canStar, canMenu }) {
   const list = useRef15(null);
-  const [pool, setPool] = useState17(null);
-  useLayoutEffect7(() => {
+  const [pool, setPool] = useState18(null);
+  useLayoutEffect8(() => {
     const next = createThumbPool({ root: list.current?.closest(".wb__scroll") ?? null });
     setPool(next);
     return () => next.stop();
   }, []);
-  return h20("ul", { ref: list, className: "wb-site-grid", "data-layout": "sites" }, items.map((item) => h20(
+  return h21("ul", { ref: list, className: "wb-site-grid", "data-layout": "sites" }, items.map((item) => h21(
     "li",
     { key: item.id, className: "wb-site-card", "data-drive-item": item.id, "data-item-kind": "site" },
-    h20(
+    h21(
       "button",
       { type: "button", className: "wb-site-card__open", onPointerDown: () => onPrefetch?.(item), onClick: () => onOpen(item) },
-      pool && h20(SiteThumb, { pool, item }),
-      h20(
+      pool && h21(SiteThumb, { pool, item }),
+      h21(
         "span",
         { className: "wb-site-card__text" },
-        h20("span", { className: "wb-site-card__title" }, item.title),
-        h20("span", { className: "wb-site-card__meta" }, [item.updatedAt ? fmtDate(item.updatedAt) : null, bytesLabel(item.sizeBytes)].filter(Boolean).join(" \xB7 "))
+        h21("span", { className: "wb-site-card__title" }, item.title),
+        h21("span", { className: "wb-site-card__meta" }, [when(item), bytesLabel(item.sizeBytes)].filter(Boolean).join(" \xB7 "))
       )
     ),
-    (canStar || canMenu) && h20(
+    (canStar || canMenu) && h21(
       "div",
       { className: "wb-site-card__tools" },
-      canStar && h20(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => onStar(item) }),
-      canMenu && h20(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+      canStar && h21(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => onStar(item) }),
+      canMenu && h21(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
     )
   )));
 }
 
 // src/card-thumb.mjs
-import { createElement as h21, useEffect as useEffect15, useRef as useRef16, useState as useState18 } from "react";
+import { createElement as h22, useEffect as useEffect17, useRef as useRef16, useState as useState19 } from "react";
 var MAX_CARDS = 24;
 var FOLDER_PICTURES = 4;
 var previewItem = (item) => item?.id ? { id: item.id, kind: item.kind === "canvas" && item.publication ? "publication" : item.kind } : null;
 function FolderThumb({ pool, folder, load }) {
-  const box = useRef16(null), [live, setLive] = useState18(false), [items, setItems] = useState18(null);
-  useEffect15(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect15(() => {
+  const box = useRef16(null), [live, setLive] = useState19(false), [items, setItems] = useState19(null);
+  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect17(() => {
     if (!live || !folder.itemCount) return void 0;
     let here = true;
     load(folder.id).then((out) => {
@@ -10995,10 +11356,10 @@ function FolderThumb({ pool, folder, load }) {
     };
   }, [live, folder.id, folder.itemCount]);
   const some = items?.length ? items : null;
-  return h21(
+  return h22(
     "div",
     { ref: box, className: "wb-site-thumb wb-folder-card__thumb", "data-folder-thumb": folder.id, "data-count": some ? some.length : 0 },
-    some ? some.map((item) => h21(ItemThumb, { key: item.id, pool: STILL, item })) : h21("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.folder())
+    some ? some.map((item) => h22(ItemThumb, { key: item.id, pool: STILL, item })) : h22("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.folder())
   );
 }
 var STILL = { watch(_, set) {
@@ -11006,28 +11367,28 @@ var STILL = { watch(_, set) {
   return () => set(false);
 } };
 function ItemThumb({ pool, item }) {
-  if (isSite(item)) return h21(SiteThumb, { pool, item, className: "wb-drive-card__thumb" });
-  if (item.kind === "book") return h21(BookThumb, { item });
-  if (isVideo(item)) return h21(VideoThumb, { pool, item });
-  return h21(CardThumb, { pool, item });
+  if (isSite(item)) return h22(SiteThumb, { pool, item, className: "wb-drive-card__thumb" });
+  if (item.kind === "book") return h22(BookThumb, { item });
+  if (isVideo(item)) return h22(VideoThumb, { pool, item });
+  return h22(CardThumb, { pool, item });
 }
 function BookThumb({ item }) {
   const { kind: kind4, url, position } = useBookPicture(item);
-  if (kind4 === "own" || kind4 === "type") return h21("div", { className: "wb-site-thumb wb-drive-card__thumb", "data-cover": "" }, h21(Cover, { book: item }));
-  return h21(
+  if (kind4 === "own" || kind4 === "type") return h22("div", { className: "wb-site-thumb wb-drive-card__thumb", "data-cover": "" }, h22(Cover, { book: item }));
+  return h22(
     "div",
     { className: "wb-site-thumb wb-drive-card__thumb", "data-book-painting": url ? "shown" : "loading" },
-    url && h21("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }),
+    url && h22("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }),
     // Its title as on the spine (without a subtitle), set into the painting like the Paintings card's.
-    url && h21("strong", { className: "wb-book-title", dir: "auto", "aria-hidden": "true" }, h21("span", null, spineTitle(item.title)))
+    url && h22("strong", { className: "wb-book-title", dir: "auto", "aria-hidden": "true" }, h22("span", null, spineTitle(item.title)))
   );
 }
 var stills = /* @__PURE__ */ new Map();
 function VideoThumb({ pool, item }) {
   const app = useApp(), box = useRef16(null), key = `${item.id}:${item.headVersion}`;
-  const [live, setLive] = useState18(false), [about2, setAbout] = useState18(() => stills.get(key) ?? null);
-  useEffect15(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect15(() => {
+  const [live, setLive] = useState19(false), [about2, setAbout] = useState19(() => stills.get(key) ?? null);
+  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect17(() => {
     if (stills.has(key)) {
       setAbout(stills.get(key));
       return void 0;
@@ -11045,40 +11406,46 @@ function VideoThumb({ pool, item }) {
     };
   }, [live, key]);
   const still2 = about2 && !about2.empty && about2.poster;
-  return h21(
+  return h22(
     "div",
     { ref: box, className: "wb-site-thumb wb-drive-card__thumb", "data-film": still2 ? "shown" : "" },
-    still2 ? h21("img", { src: `data:image/jpeg;base64,${about2.poster}`, alt: "", draggable: false }) : h21("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.film()),
-    still2 && h21("span", { className: "wb-film-length" }, clock(about2.duration))
+    still2 ? h22("img", { src: `data:image/jpeg;base64,${about2.poster}`, alt: "", draggable: false }) : h22("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.film()),
+    still2 && h22("span", { className: "wb-film-length" }, clock(about2.duration))
   );
 }
 function CardThumb({ pool, item }) {
-  const box = useRef16(null), holder = useRef16(null), [live, setLive] = useState18(false), [ready, setReady] = useState18(0);
-  useEffect15(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect15(() => {
+  const box = useRef16(null), holder = useRef16(null), [near, setLive] = useState19(false), [ready, setReady] = useState19(0), [painted, setPainted] = useState19(false);
+  const kept = useKept(item, box, painted, item.kind !== "canvas"), live = near && kept.draw;
+  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect17(() => {
     const again = () => setReady((n) => n + 1);
     window.addEventListener("hermes:catalogue-ready", again);
     return () => window.removeEventListener("hermes:catalogue-ready", again);
   }, []);
-  useEffect15(() => {
+  useEffect17(() => {
     if (!live || !holder.current) return void 0;
     let stop = null;
+    const seen = new MutationObserver(() => setPainted("painted" in (holder.current?.dataset ?? {})));
+    seen.observe(holder.current, { attributes: true, attributeFilter: ["data-painted"] });
     try {
       stop = globalThis.hermesCatalogue?.mountPreview?.(holder.current, previewItem(item)) ?? null;
     } catch {
     }
     return () => {
+      seen.disconnect();
+      setPainted(false);
       try {
         stop?.();
       } catch {
       }
     };
   }, [live, item.id, item.kind, item.headVersion, item.updatedAt, ready]);
-  return h21(
+  return h22(
     "div",
     { ref: box, className: "wb-site-thumb wb-drive-card__thumb", "data-card-thumb": item.id },
-    h21("span", { className: "wb-site-thumb__glyph wb-drive-card__glyph", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
-    h21("div", { ref: holder, className: "wb-drive-card__picture", "aria-hidden": "true", inert: true })
+    h22("span", { className: "wb-site-thumb__glyph wb-drive-card__glyph", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
+    kept.picture,
+    h22("div", { ref: holder, className: "wb-drive-card__picture", "aria-hidden": "true", inert: true })
   );
 }
 
@@ -11086,15 +11453,10 @@ function CardThumb({ pool, item }) {
 var DRAG_MIME = "application/x-hermes-drive-item";
 var activeDrag = null;
 var VIEW_TABS = [
-  { id: "all", label: "All files" },
+  { id: "all", label: "All Artifacts" },
   { id: "recent", label: "Recent" },
   { id: "starred", label: "Starred" },
   { id: "trash", label: "Trash" }
-];
-var SORT_OPTIONS = [
-  { id: "modified", label: "Modified" },
-  { id: "name", label: "Name" },
-  { id: "type", label: "Type" }
 ];
 var readSoFar = (item) => {
   const text = item.kind === "book" && item.progress > 0 ? progressText(item.progress) : null;
@@ -11148,14 +11510,14 @@ function flattenFolders(folders = []) {
 }
 function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, initialPinned = null, onChanged }) {
   const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [instructions, setInstructions] = useState19(initialInstructions ?? "");
-  const [draft, setDraft] = useState19(initialInstructions ?? "");
-  const [pinned, setPinned] = useState19(Array.isArray(initialPinned) ? initialPinned : []);
-  const [editing, setEditing] = useState19(false);
-  const [saving, setSaving] = useState19(false);
-  const [notice, setNotice] = useState19(null);
-  const [loaded, setLoaded] = useState19(initialInstructions !== null && Array.isArray(initialPinned));
-  useEffect16(() => {
+  const [instructions, setInstructions] = useState20(initialInstructions ?? "");
+  const [draft, setDraft] = useState20(initialInstructions ?? "");
+  const [pinned, setPinned] = useState20(Array.isArray(initialPinned) ? initialPinned : []);
+  const [editing, setEditing] = useState20(false);
+  const [saving, setSaving] = useState20(false);
+  const [notice, setNotice] = useState20(null);
+  const [loaded, setLoaded] = useState20(initialInstructions !== null && Array.isArray(initialPinned));
+  useEffect18(() => {
     if (initialInstructions !== null) {
       setInstructions(initialInstructions);
       if (!editing) setDraft(initialInstructions);
@@ -11163,7 +11525,7 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
     if (Array.isArray(initialPinned)) setPinned(initialPinned);
     if (initialInstructions !== null && Array.isArray(initialPinned)) setLoaded(true);
   }, [folderId, initialInstructions, initialPinned]);
-  useEffect16(() => {
+  useEffect18(() => {
     if (!folderId || initialInstructions !== null && Array.isArray(initialPinned)) return;
     if (!app.can("drive.v1") && !app.can("drive.spaces.v1")) return;
     let live = true;
@@ -11241,25 +11603,25 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
   }
   const firstLine = instructions.trim().split("\n")[0] || "";
   const summary = firstLine.length > 140 ? `${firstLine.slice(0, 139)}\u2026` : firstLine;
-  return h22(
+  return h23(
     "section",
     { className: "wb-space-banner", "aria-label": "Folder workspace", "data-space-banner": folderId },
-    h22(
+    h23(
       "div",
       { className: "wb-space-banner__row" },
-      h22("span", { className: "wb-space-banner__label" }, "Instructions"),
-      h22("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
-      !app.readOnly && !editing && h22(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
+      h23("span", { className: "wb-space-banner__label" }, "Instructions"),
+      h23("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
+      !app.readOnly && !editing && h23(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
         setDraft(instructions);
         setEditing(true);
         setNotice(null);
       } })
     ),
-    editing && h22(
+    editing && h23(
       "div",
       { className: "wb-space-banner__editor" },
-      h22("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
-      h22("textarea", {
+      h23("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
+      h23("textarea", {
         id: `wb-space-inst-${folderId}`,
         className: "wb-space-banner__textarea",
         rows: 4,
@@ -11268,34 +11630,34 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
         placeholder: "Describe the background, tone, or rules for chats in this folder\u2026",
         onChange: (event) => setDraft(event.target.value)
       }),
-      h22(
+      h23(
         "div",
         { className: "wb-ask__row" },
-        h22("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
-        h22("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
+        h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
+        h23("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
           setDraft(instructions);
           setEditing(false);
         } }, "Cancel")
       )
     ),
-    h22(
+    h23(
       "div",
       { className: "wb-space-banner__row wb-space-banner__pins" },
-      h22("span", { className: "wb-space-banner__label" }, "Context"),
-      pinned.length > 0 ? h22("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h22(
+      h23("span", { className: "wb-space-banner__label" }, "Context"),
+      pinned.length > 0 ? h23("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h23(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-pin-chip" },
-        h22("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
-        h22("span", { className: "wb-pin-chip__title" }, item.title),
-        !app.readOnly && h22("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
-      ))) : h22("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
+        h23("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
+        h23("span", { className: "wb-pin-chip__title" }, item.title),
+        !app.readOnly && h23("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
+      ))) : h23("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
     ),
-    h22(
+    h23(
       "div",
       { className: "wb-space-banner__row" },
-      h22("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h22("span", { className: "wb-space-banner__label" }, "New chat"), h22("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
+      h23("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h23("span", { className: "wb-space-banner__label" }, "New chat"), h23("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
     ),
-    notice && h22("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
+    notice && h23("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
   );
 }
 function trashedFolders(rows, q = "") {
@@ -11303,8 +11665,8 @@ function trashedFolders(rows, q = "") {
   return (Array.isArray(rows) ? rows : []).filter((row) => (row?.kind === "space" || row?.kind === "folder") && (!word || String(row.title).toLowerCase().includes(word))).map((row) => ({ kind: row.kind, id: row.id, title: row.title, updatedAt: row.trashedAt, trashed: true, breadcrumb: row.breadcrumb ?? [] }));
 }
 function DeleteBookDialog({ book, onClose, onDone }) {
-  const app = useApp(), [busy, setBusy] = useState19(false), [error, setError] = useState19(null), [marks, setMarks] = useState19("");
-  useEffect16(() => {
+  const app = useApp(), [busy, setBusy] = useState20(false), [error, setError] = useState20(null), [marks, setMarks] = useState20("");
+  useEffect18(() => {
     let live = true;
     app.api.get("/books", { view: "trash" }).then((out) => {
       const full = out?.items?.find((row) => row.id === book.id);
@@ -11331,23 +11693,23 @@ function DeleteBookDialog({ book, onClose, onDone }) {
       setError(problem?.message || "Couldn't delete it.");
     }
   }
-  return h22(
+  return h23(
     Dialog,
     { title: `Delete \u201C${book.title}\u201D?`, onClose },
-    h22("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
-    error && h22("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h22(
+    h23("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
+    error && h23("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h23(
       "div",
       { className: "wb-dialog__acts" },
-      h22("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
-      h22("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
+      h23("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
+      h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
     )
   );
 }
 function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
   const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [selected, setSelected] = useState19(item.folderId ?? "");
-  const [busy, setBusy] = useState19(false), [error, setError] = useState19(null);
+  const [selected, setSelected] = useState20(item.folderId ?? "");
+  const [busy, setBusy] = useState20(false), [error, setError] = useState20(null);
   const flat = useMemo11(() => flattenFolders(folders).filter((f) => f.id !== item.id), [folders, item.id]);
   async function submit(event) {
     event.preventDefault();
@@ -11366,23 +11728,23 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
       setBusy(false);
     }
   }
-  return h22(
+  return h23(
     Dialog,
     { title: `Move \u201C${item.title}\u201D`, onClose },
-    h22(
+    h23(
       "form",
       { onSubmit: submit },
-      h22("p", { className: "wb-dialog__text" }, "Choose a folder in Arcadia for this item."),
-      h22(
+      h23("p", { className: "wb-dialog__text" }, "Choose a folder in Artifacts for this item."),
+      h23(
         "ul",
         { className: "wb-pick", role: "radiogroup", "aria-label": "Destination folder" },
-        h22("li", { key: "root" }, h22(
+        h23("li", { key: "root" }, h23(
           "button",
           { type: "button", className: "wb-pick__row", "aria-pressed": selected === "", onClick: () => setSelected("") },
-          h22("span", null, "Arcadia (top level)"),
-          h22("span", { className: "wb-pick__kind" }, "Root")
+          h23("span", null, "Artifacts (top level)"),
+          h23("span", { className: "wb-pick__kind" }, "Root")
         )),
-        flat.map((f) => h22("li", { key: f.id }, h22(
+        flat.map((f) => h23("li", { key: f.id }, h23(
           "button",
           {
             type: "button",
@@ -11391,33 +11753,34 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
             style: { paddingLeft: `${8 + f.depth * 18}px` },
             onClick: () => setSelected(f.id)
           },
-          h22("span", null, f.title),
-          h22("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
+          h23("span", null, f.title),
+          h23("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
         )))
       ),
-      error && h22("p", { className: "wb-dialog__warn", role: "alert" }, error),
-      h22(
+      error && h23("p", { className: "wb-dialog__warn", role: "alert" }, error),
+      h23(
         "div",
         { className: "wb-dialog__acts" },
-        h22("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-        h22("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
+        h23("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+        h23("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
       )
     )
   );
 }
 function DriveHome({ route }) {
   const app = useApp(), { api } = app, drive = useMemo11(() => createDriveApi(api), [api]);
-  const [layout, setLayout] = useState19(() => {
+  const [layout, setLayout] = useState20(() => {
     const saved2 = app.ctx.storage?.get?.("drive.layout", "list");
     return saved2 === "grid" || saved2 === "shelf" ? saved2 : "list";
   });
-  const [sort, setSort] = useState19(() => {
+  const sorts = useMemo11(() => sortsFor(app.caps), [app.caps]);
+  const [sort, setSort] = useState20(() => {
     const saved2 = app.ctx.storage?.get?.("drive.sort", "modified");
-    return SORT_OPTIONS.some((o) => o.id === saved2) ? saved2 : "modified";
+    return sorts.some((o) => o.id === saved2) ? saved2 : "modified";
   });
-  const [searchText, setSearchText] = useState19(route.q ?? "");
-  const [turn2, setTurn] = useState19(0);
-  const [state, setState] = useState19(() => {
+  const [searchText, setSearchText] = useState20(route.q ?? "");
+  const [turn2, setTurn] = useState20(0);
+  const [state, setState] = useState20(() => {
     const cached = drive.peekItems?.({ folder: route.folder, kind: serverKind(route.kind), view: route.driveView, q: route.q, sort });
     if (cached) {
       const items = Array.isArray(cached.items) ? cached.items : [];
@@ -11426,18 +11789,18 @@ function DriveHome({ route }) {
     }
     return { phase: "loading", items: [], folders: [], folder: null, counts: { all: 0, page: 0, canvas: 0, book: 0, file: 0 } };
   });
-  const [tree, setTree] = useState19(() => {
+  const [tree, setTree] = useState20(() => {
     const cached = drive.peekTree?.();
     return cached ? { folders: cached.folders ?? [], starred: cached.starred ?? [] } : { folders: [], starred: [] };
   });
-  const [knownCounts, setKnownCounts] = useState19(null);
-  const [notice, setNotice] = useState19(null);
-  const [uploading, setUploading] = useState19(null);
-  const [dropZone, setDropZone] = useState19(null);
-  const [dialog, setDialog] = useState19(null);
+  const [knownCounts, setKnownCounts] = useState20(null);
+  const [notice, setNotice] = useState20(null);
+  const [uploading, setUploading] = useState20(null);
+  const [dropZone, setDropZone] = useState20(null);
+  const [dialog, setDialog] = useState20(null);
   const fileInput = useRef17(null);
-  const [cardPool, setCardPool] = useState19(null);
-  useLayoutEffect8(() => {
+  const [cardPool, setCardPool] = useState20(null);
+  useLayoutEffect9(() => {
     const pool = createThumbPool({ max: MAX_CARDS, root: fileInput.current?.closest(".wb__scroll") ?? null });
     setCardPool(pool);
     return () => {
@@ -11445,8 +11808,8 @@ function DriveHome({ route }) {
       setCardPool(null);
     };
   }, []);
-  useEffect16(() => setSearchText(route.q ?? ""), [route.q]);
-  useEffect16(() => {
+  useEffect18(() => setSearchText(route.q ?? ""), [route.q]);
+  useEffect18(() => {
     if (route.createNew && !app.readOnly) {
       setDialog({ type: "create", kind: route.folder ? "folder" : "space" });
       app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: route.kind, q: route.q }), { force: true });
@@ -11458,7 +11821,7 @@ function DriveHome({ route }) {
   }, [drive]);
   const quiet = useRef17(false), calm = useRef17(false);
   calm.current = state.phase === "ready" && !dialog && !uploading;
-  useEffect16(() => {
+  useEffect18(() => {
     const page = fileInput.current?.closest(".wb__scroll") ?? null;
     const look2 = () => {
       if (!calm.current || activeDrag || document.hidden || page?.checkVisibility?.({ visibilityProperty: true }) === false) return;
@@ -11478,7 +11841,7 @@ function DriveHome({ route }) {
       window.removeEventListener("focus", look2);
     };
   }, []);
-  useEffect16(() => {
+  useEffect18(() => {
     let live = true;
     drive.tree().then((out) => {
       if (live && out) setTree({ folders: out.folders ?? [], starred: out.starred ?? [] });
@@ -11488,7 +11851,7 @@ function DriveHome({ route }) {
       live = false;
     };
   }, [drive, turn2]);
-  useEffect16(() => {
+  useEffect18(() => {
     let live = true;
     const quietly = quiet.current;
     quiet.current = false;
@@ -11568,6 +11931,7 @@ function DriveHome({ route }) {
       return;
     }
     if (item.kind === "canvas") {
+      if (app.can(CAP.driveDates) && !app.readOnly) void drive.opened(item);
       if (item.publication) {
         if (typeof globalThis.hermesCatalogue?.openPublication === "function") {
           globalThis.hermesCatalogue.openPublication(item.id, item.title);
@@ -11865,7 +12229,7 @@ function DriveHome({ route }) {
     if (what === "trash" && node.id === route.folder) app.go(buildDriveRoute({ folder: node.breadcrumb?.at(-1)?.id }), { force: true });
   });
   const newMenuItems = [
-    ...canDraftInChat(app.host) ? [{ label: "New site with Hermes", icon: "site", onSelect: () => void draftInChat(app.host, "Make a site in my Arcadia: ", { mode: "inline" }) }] : [],
+    ...canDraftInChat(app.host) ? [{ label: "New site with Hermes", icon: "site", onSelect: () => void draftInChat(app.host, "Make a site in my Artifacts: ", { mode: "inline" }) }] : [],
     { label: "New Doc", icon: "doc", onSelect: () => setDialog({ type: "create", kind: "page" }) },
     { label: route.folder ? "New Folder" : "New Space / Folder", icon: "folder", onSelect: () => setDialog({ type: "create", kind: route.folder ? "folder" : "space" }) },
     { label: "Upload file / PDF / EPUB", icon: "upload", onSelect: () => fileInput.current?.click() },
@@ -11903,24 +12267,28 @@ function DriveHome({ route }) {
     event.preventDefault();
     app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: route.kind, q: searchText.trim() }));
   };
+  const when = (item) => {
+    const { word, at } = dateShown(item, route.driveView === "trash" ? "modified" : sort);
+    return at ? `${word} ${fmtDate(at)}`.trim() : null;
+  };
   const renderItemMeta = (item) => {
     const parts = [itemKindLabel(item), readSoFar(item)].filter(Boolean);
     if (typeof item.sizeBytes === "number" && item.sizeBytes > 0) parts.push(bytesLabel(item.sizeBytes));
     if (item.headVersion) parts.push(`v${item.headVersion}`);
-    if (item.updatedAt) parts.push(fmtDate(item.updatedAt));
+    if (when(item)) parts.push(when(item));
     return parts.join(" \xB7 ");
   };
-  const cardMeta = (item) => [item.pinnedContext ? "Pinned" : null, itemKindLabel(item), readSoFar(item), item.updatedAt ? fmtDate(item.updatedAt) : null, item.sizeBytes > 0 ? bytesLabel(item.sizeBytes) : null].filter(Boolean).join(" \xB7 ");
+  const cardMeta = (item) => [item.pinnedContext ? "Pinned" : null, itemKindLabel(item), readSoFar(item), when(item), item.sizeBytes > 0 ? bytesLabel(item.sizeBytes) : null].filter(Boolean).join(" \xB7 ");
   const showFolders = route.driveView !== "trash" && state.folders.length > 0 && !route.q;
   const searchBooks = Boolean(route.q) && !route.folder && route.driveView !== "trash" && (route.kind === "all" || route.kind === "book") && app.can("books.read.v1");
-  const headingTitle = crumbs.length ? crumbs.at(-1).title : "Arcadia";
+  const headingTitle = crumbs.length ? crumbs.at(-1).title : "Artifacts";
   const top = !route.folder && !route.q;
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = (id) => drive.items({ folder: id, kind: "all", view: "all", q: "", sort: "modified" });
-  return h22(
+  return h23(
     "div",
     { className: "wb__inner wb-drive", "data-hero": top ? "" : void 0, "data-folder-page": inFolder ? "" : void 0, "data-drive-view": route.driveView, "data-drop-target": dropZone === "root" ? "over" : void 0, ...dropHandlersFor("root", route.folder) },
-    h22("input", {
+    h23("input", {
       ref: fileInput,
       type: "file",
       multiple: true,
@@ -11935,85 +12303,86 @@ function DriveHome({ route }) {
       }
     }),
     // Breadcrumbs (when inside a folder, each crumb is also an internal drop target)
-    crumbs.length > 0 && h22(
+    crumbs.length > 0 && h23(
       "nav",
       { "aria-label": "Breadcrumb", className: "wb-drive__crumbs" },
-      h22(
+      h23(
         "ol",
         { className: "wb-crumbs" },
-        h22(
+        h23(
           "li",
           { key: "drive-root", "data-drop-target": dropZone === "crumb-root" ? "over" : void 0, ...dropHandlersFor("crumb-root", null) },
-          h22("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Arcadia")
+          h23("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Artifacts")
         ),
-        crumbs.slice(0, -1).map((crumb) => h22(
+        crumbs.slice(0, -1).map((crumb) => h23(
           "li",
           { key: crumb.id, "data-drop-target": dropZone === `crumb-${crumb.id}` ? "over" : void 0, ...dropHandlersFor(`crumb-${crumb.id}`, crumb.id) },
-          h22("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
+          h23("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
         )),
-        h22("li", { key: "here", "aria-current": "page" }, h22("span", null, crumbs.at(-1).title))
+        h23("li", { key: "here", "aria-current": "page" }, h23("span", null, crumbs.at(-1).title))
       )
     ),
     // Top title + toolbar row (no redundant top-level tab bar above the pills)
-    top && h22(DriveHero, { name: headingTitle, note: "Private to this profile" }),
-    inFolder && h22(FolderHero, { name: headingTitle, note: "Private to this profile" }),
-    h22(
+    top && h23(DriveHero, { name: headingTitle, note: "Private to this profile" }),
+    inFolder && h23(FolderHero, { name: headingTitle, note: "Private to this profile" }),
+    h23(
       "div",
       { className: "wb__top wb-drive__top" },
-      !top && !inFolder && h22(
+      !top && !inFolder && h23(
         "div",
         { className: "wb-drive__heading" },
-        h22("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
-        h22("p", { className: "wb__note" }, "Private to this profile")
+        h23("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
+        h23("p", { className: "wb__note" }, "Private to this profile")
       ),
-      h22(
+      h23(
         "div",
         { className: "wb__tools wb-drive__tools" },
-        h22(
+        h23(
           "form",
           { role: "search", className: "wb__find", onSubmit: submitSearch },
-          h22("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
-          h22("input", {
+          h23("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
+          h23("input", {
             className: "wb__search",
             type: "search",
-            "aria-label": "Search Arcadia",
-            placeholder: route.folder ? "Search this folder" : "Search Arcadia",
+            "aria-label": "Search Artifacts",
+            placeholder: route.folder ? "Search this folder" : "Search Artifacts",
             maxLength: 200,
             value: searchText,
             onChange: (event) => setSearchText(event.target.value)
           })
         ),
-        h22(
+        h23(
           "label",
           { className: "wb-drive__sort" },
-          h22("span", { className: "wb-sr" }, "Sort by"),
-          h22(
+          h23("span", { className: "wb-sr" }, "Sort by"),
+          h23(
             "select",
             { className: "wb-drive__select", "aria-label": "Sort by", value: sort, onChange: (event) => pickSort(event.target.value) },
-            SORT_OPTIONS.map((opt) => h22("option", { key: opt.id, value: opt.id }, opt.label))
+            h23("button", { type: "button" }, h23("selectedcontent")),
+            sorts.map((opt) => h23("option", { key: opt.id, value: opt.id }, opt.label))
           )
         ),
         // Sites always show as cards with their pages on them, so the list and grid choice is not offered there.
-        !sitesView && h22(
+        !sitesView && h23(
           "div",
           { className: "wb-drive__layout", role: "group", "aria-label": "Layout" },
-          h22(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
-          h22(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
+          h23(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
+          h23(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
           // The bookcase is for books: it is offered on the Books filter, and a saved choice of it shows as a list elsewhere.
-          route.kind === "book" && h22(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
+          route.kind === "book" && h23(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
         ),
-        !app.readOnly && h22(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
-        inFolder && !app.readOnly && h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
+        !app.readOnly && h23(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
+        inFolder && !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
       )
     ),
-    // Arcadia view + Type filter pills
-    h22(
+    // Artifacts view + Type filter pills
+    h23(
       "div",
-      { className: "wb-pills", role: "toolbar", "aria-label": "Filter Arcadia", "data-drive-pills": "" },
-      !route.folder && h22(
+      { className: "wb-pills", role: "toolbar", "aria-label": "Filter Artifacts", "data-drive-pills": "" },
+      !route.folder && h23(
         "div",
         { className: "wb-pills__views", role: "group", "aria-label": "View" },
-        VIEW_TABS.map((t) => h22("button", {
+        VIEW_TABS.map((t) => h23("button", {
           key: t.id,
           type: "button",
           className: "wb-pill",
@@ -12022,11 +12391,11 @@ function DriveHome({ route }) {
           onClick: () => app.go(buildDriveRoute({ view: t.id, kind: route.kind, q: route.q }))
         }, t.label))
       ),
-      !route.folder && route.driveView !== "trash" && h22("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
+      !route.folder && route.driveView !== "trash" && h23("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
       route.driveView !== "trash" && KIND_PILLS.map((pill) => {
         const count2 = countForPill(pill.id);
         if (pill.quiet && !(count2 > 0) && route.kind !== pill.id) return null;
-        return h22(
+        return h23(
           "button",
           {
             key: pill.id,
@@ -12038,13 +12407,13 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: route.folder, kind: serverKind(pill.id), view: route.driveView, q: route.q, sort }),
             onClick: () => app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: pill.id, q: route.q }))
           },
-          h22("span", null, pill.label),
-          count2 !== null && h22("span", { className: "wb-pill__count" }, String(count2))
+          h23("span", null, pill.label),
+          count2 !== null && h23("span", { className: "wb-pill__count" }, String(count2))
         );
       })
     ),
     // Space workspace banner when inside a folder
-    route.folder && h22(SpaceWorkspaceBanner, {
+    route.folder && h23(SpaceWorkspaceBanner, {
       folderId: route.folder,
       title: currentFolderNode?.title ?? headingTitle,
       initialInstructions: state.folder ? state.folder.instructions ?? "" : null,
@@ -12052,36 +12421,36 @@ function DriveHome({ route }) {
       onChanged: reload
     }),
     // Upload / Drop / Notice feedback
-    uploading && h22(
+    uploading && h23(
       "div",
       { className: "wb-banner", role: "status", "data-drive-uploading": "" },
-      h22("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
+      h23("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
     ),
-    dropZone === "root" && h22(
+    dropZone === "root" && h23(
       "div",
       { className: "wb-banner", role: "status" },
-      h22("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
+      h23("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
     ),
-    notice && h22("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
+    notice && h23("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
     // Loading / Error
-    state.phase === "loading" && h22("p", { className: "wb-state", role: "status" }, "Loading Arcadia\u2026"),
-    state.phase === "error" && h22(
+    state.phase === "loading" && h23("p", { className: "wb-state", role: "status" }, "Loading Artifacts\u2026"),
+    state.phase === "error" && h23(
       "p",
       { className: "wb-state", role: "alert" },
-      h22("span", null, state.error?.message || "Couldn't load Arcadia."),
-      h22("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
+      h23("span", null, state.error?.message || "Couldn't load Artifacts."),
+      h23("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
     ),
     // Folders section
-    state.phase === "ready" && showFolders && h22(
+    state.phase === "ready" && showFolders && h23(
       "section",
       { className: "wb-sec", "aria-label": "Folders", "data-drive-folders": "" },
-      h22(
+      h23(
         "div",
         { className: "wb-sec__head" },
-        h22("h2", { className: "wb-sec__title" }, "Folders"),
-        h22("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
+        h23("h2", { className: "wb-sec__title" }, "Folders"),
+        h23("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
       ),
-      h22("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h22(
+      h23("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h23(
         "li",
         {
           key: f.id,
@@ -12090,7 +12459,7 @@ function DriveHome({ route }) {
           "data-drop-target": dropZone === `folder-${f.id}` ? "over" : void 0,
           ...dropHandlersFor(`folder-${f.id}`, f.id)
         },
-        h22(
+        h23(
           "button",
           {
             type: "button",
@@ -12098,88 +12467,88 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: f.id, kind: "all", view: "all", q: "", sort }),
             onClick: () => app.go(buildDriveRoute({ folder: f.id }))
           },
-          h22(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
-          h22(
+          h23(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
+          h23(
             "span",
             { className: "wb-site-card__text wb-folder-card__body" },
-            h22("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
-            h22(
+            h23("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
+            h23(
               "span",
               { className: "wb-site-card__meta wb-folder-card__meta" },
               [plural(f.itemCount ?? 0, "item"), f.hasInstructions ? "Instructions" : null, f.pinnedContextCount ? `${f.pinnedContextCount} pinned` : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        !app.readOnly && h22("div", { className: "wb-site-card__tools" }, h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
+        !app.readOnly && h23("div", { className: "wb-site-card__tools" }, h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
       )))
     ),
     // Items section (List or Grid)
-    state.phase === "ready" && !(searchBooks && route.kind === "book") && h22(
+    state.phase === "ready" && !(searchBooks && route.kind === "book") && h23(
       "section",
       { className: "wb-sec", "aria-label": "Items", "data-drive-items": "" },
-      h22(
+      h23(
         "div",
         { className: "wb-sec__head" },
-        h22("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
-        h22("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
+        h23("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
+        h23("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
       ),
-      shown.length === 0 && sitesView && !route.q ? h22("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Arcadia, for example by asking a chat to build one.") : shown.length === 0 ? h22(
+      shown.length === 0 && sitesView && !route.q ? h23("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.") : shown.length === 0 ? h23(
         "p",
         { className: "wb-state", role: "status", "data-drive-empty": "" },
-        h22("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
-        !app.readOnly && route.driveView !== "trash" && h22("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
-      ) : sitesView ? h22(SiteGrid, { items: shown, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h22(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h22("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h22(
+        h23("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
+        !app.readOnly && route.driveView !== "trash" && h23("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
+      ) : sitesView ? h23(SiteGrid, { items: shown, when, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h23(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h23("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h23(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-site-card wb-drive-card", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h22(
+        h23(
           "button",
           { type: "button", className: "wb-site-card__open wb-drive-card__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) },
-          h22(ItemThumb, { pool: cardPool, item }),
-          h22(
+          h23(ItemThumb, { pool: cardPool, item }),
+          h23(
             "span",
             { className: "wb-site-card__text" },
-            h22("span", { className: "wb-site-card__title" }, item.title),
-            h22("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
+            h23("span", { className: "wb-site-card__title" }, item.title),
+            h23("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
           )
         ),
-        !app.readOnly && h22(
+        !app.readOnly && h23(
           "div",
           { className: "wb-site-card__tools" },
-          route.driveView !== "trash" && h22(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          route.driveView !== "trash" && h23(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
-      ))) : h22("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h22(
+      ))) : h23("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h23(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-row wb-drive-row", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h22(
+        h23(
           "div",
           { className: "wb-row__main wb-drive-row__main" },
-          h22("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h22(ItemThumb, { pool: cardPool, item })),
-          h22(
+          h23("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h23(ItemThumb, { pool: cardPool, item })),
+          h23(
             "div",
             { className: "wb-drive-row__text" },
-            h22("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
-            (item.authors?.length || item.pinnedContext) && h22(
+            h23("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
+            (item.authors?.length || item.pinnedContext) && h23(
               "span",
               { className: "wb-row__sub" },
               [Array.isArray(item.authors) ? item.authors.join(", ") : item.authors, item.pinnedContext ? "Pinned to Space context" : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        h22("span", { className: "wb-row__meta" }, renderItemMeta(item)),
-        h22(
+        h23("span", { className: "wb-row__meta" }, renderItemMeta(item)),
+        h23(
           "span",
           { className: "wb-row__tools" },
-          !app.readOnly && route.driveView !== "trash" && h22(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          !app.readOnly && h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          !app.readOnly && route.driveView !== "trash" && h23(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
       )))
     ),
     // Inside the books: a group for each, with the passages, each opening the book at its place.
-    searchBooks && state.phase === "ready" && h22(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
+    searchBooks && state.phase === "ready" && h23(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
     // Dialogs
     folderActs.element,
-    dialog?.type === "restore" && h22(RestoreDialog, {
+    dialog?.type === "restore" && h23(RestoreDialog, {
       node: dialog.item,
       reason: dialog.reason,
       onClose: () => setDialog(null),
@@ -12189,7 +12558,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "delete-book" && h22(DeleteBookDialog, {
+    dialog?.type === "delete-book" && h23(DeleteBookDialog, {
       book: dialog.item,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -12198,7 +12567,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "create" && h22(CreateDialog, {
+    dialog?.type === "create" && h23(CreateDialog, {
       kind: dialog.kind,
       parent: dialog.kind === "space" ? null : currentFolderNode,
       onClose: () => setDialog(null),
@@ -12211,7 +12580,7 @@ function DriveHome({ route }) {
         }
       }
     }),
-    dialog?.type === "move" && h22(MoveToFolderDialog, {
+    dialog?.type === "move" && h23(MoveToFolderDialog, {
       item: dialog.item,
       folders: tree.folders,
       onClose: () => setDialog(null),
@@ -12221,7 +12590,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "trash-node" && h22(TrashDialog, {
+    dialog?.type === "trash-node" && h23(TrashDialog, {
       node: dialog.node,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -12240,7 +12609,7 @@ var paneOf = (key) => `plugin-workspace:${PANEL_PREFIX}${key}`;
 var BROWSER_TAB = '[data-tree-tab^="preview-tile:"]';
 var CHAT_DOCUMENT = '[data-tree-tab^="plugin-workspace:pm-artifact-catalogue:canvas:"]';
 var known = (kind4, id) => kind4 === "file" ? isFileId(id) : kind4 === "page" && isNodeId(id) && id.startsWith("pg_");
-function createDrivePanel({ host: host5, owner, render, lead, doc = globalThis.document, win = globalThis.window }) {
+function createDrivePanel({ host: host5, owner, render, lead, onFront = null, doc = globalThis.document, win = globalThis.window }) {
   const open2 = /* @__PURE__ */ new Map();
   let disposed = false, watch = null, frame = 0, browser = false;
   const tabEl = (pane) => [...doc?.querySelectorAll?.("[data-tree-tab]") ?? []].find((el) => el.getAttribute("data-tree-tab") === pane) ?? null;
@@ -12314,6 +12683,7 @@ function createDrivePanel({ host: host5, owner, render, lead, doc = globalThis.d
         if (name && name !== had.title) had.title = name;
         if (typeof host5.revealPane === "function") host5.revealPane(had.paneId);
         else show(had);
+        onFront?.({ kind: kind4, id });
         return true;
       }
       had?.close?.();
@@ -12427,13 +12797,13 @@ function createHoverPictures({ api, drive, files, storage }) {
 
 // src/page.mjs
 import { writeClipboardText as writeClipboardText3 } from "@hermes/plugin-sdk";
-import { createElement as h23, forwardRef, useCallback as useCallback11, useEffect as useEffect17, useLayoutEffect as useLayoutEffect9, useMemo as useMemo12, useRef as useRef18, useState as useState20 } from "react";
+import { createElement as h24, forwardRef, useCallback as useCallback11, useEffect as useEffect19, useLayoutEffect as useLayoutEffect10, useMemo as useMemo12, useRef as useRef18, useState as useState21 } from "react";
 
 // src/autosave.mjs
 var same4 = (a, b) => a.title === b.title && a.markdown === b.markdown && JSON.stringify(a.refs) === JSON.stringify(b.refs);
 var tidy = (content) => ({ title: String(content.title ?? ""), markdown: String(content.markdown ?? "").replace(/\r\n?/g, "\n"), refs: [...content.refs ?? []].sort((x, y) => x.refId < y.refId ? -1 : x.refId > y.refId ? 1 : 0) });
 function createAutosave({ transport, slot, head, content, newOperationId: newOperationId2, onChange = () => {
-}, timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) }, draftDelay = 300, commitDelay = 1e3 }) {
+}, timers = { set: (fn, ms2) => setTimeout(fn, ms2), clear: (id) => clearTimeout(id) }, draftDelay = 300, commitDelay = 1e3 }) {
   let current = tidy(content), saved2 = current, generation = 0, draftAcked = 0, everSaved = false, stopped = false, reopened = false;
   let draftTimer = null, commitTimer = null, draftBusy = null, draftAgain = false, commitBusy = null, committing = null, pending = null, problem = null;
   const emit2 = () => {
@@ -12617,8 +12987,8 @@ var GrowingText = forwardRef(function GrowingText2(props, outer2) {
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
   };
-  useLayoutEffect9(fit, [props.value]);
-  useEffect17(() => {
+  useLayoutEffect10(fit, [props.value]);
+  useEffect19(() => {
     const box = inner.current;
     if (!box || typeof ResizeObserver !== "function") return;
     let width = box.clientWidth;
@@ -12631,16 +13001,16 @@ var GrowingText = forwardRef(function GrowingText2(props, outer2) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
-  return h23("textarea", { ...props, rows: 1, ref: (node) => {
+  return h24("textarea", { ...props, rows: 1, ref: (node) => {
     inner.current = node;
     if (typeof outer2 === "function") outer2(node);
     else if (outer2) outer2.current = node;
   } });
 });
 function RefCard({ refRow, label, from }) {
-  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState20("checking"), [turn2, setTurn] = useState20(0);
+  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState21("checking"), [turn2, setTurn] = useState21(0);
   const name = refRow.displayAlias || label || "Document";
-  useEffect17(() => {
+  useEffect19(() => {
     let live = true;
     setState("checking");
     app.api.canvasRevision(refRow.canvasId, number).then(
@@ -12656,28 +13026,28 @@ function RefCard({ refRow, label, from }) {
     };
   }, [refRow.canvasId, number, turn2]);
   const open2 = () => app.go(`/artifact-view?id=${encodeURIComponent(refRow.canvasId)}&rev=${number}&from=${encodeURIComponent(from)}`);
-  return h23(
+  return h24(
     "span",
     { className: "wb-ref", "data-ref": refRow.refId, "data-ref-state": state },
-    h23("span", { className: "wb-ref__label" }, "Related document:"),
-    h23("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
-    state === "ok" ? h23("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h23("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
-    state === "unknown" && h23("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
+    h24("span", { className: "wb-ref__label" }, "Related document:"),
+    h24("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
+    state === "ok" ? h24("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h24("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
+    state === "unknown" && h24("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
   );
 }
 function Read({ revision, from }) {
   const app = useApp();
-  const body = useMemo12(() => renderMarkdown(parseMarkdown(revision.markdown), h23, {
+  const body = useMemo12(() => renderMarkdown(parseMarkdown(revision.markdown), h24, {
     refs: revision.refs,
     onExternal: (href) => {
       void app.ctx.os?.openExternal?.(href);
     },
-    renderRef: (refRow, label, key) => h23(RefCard, { key, refRow, label, from })
+    renderRef: (refRow, label, key) => h24(RefCard, { key, refRow, label, from })
   }), [revision.revisionId, revision.markdown, from]);
-  return revision.markdown.trim() ? h23("div", { className: "wb-md", "data-page-text": "" }, body) : h23("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
+  return revision.markdown.trim() ? h24("div", { className: "wb-md", "data-page-text": "" }, body) : h24("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
 }
 function ArtifactPicker({ onClose, onInsert }) {
-  const app = useApp(), { api } = app, [chosen, setChosen] = useState20(null), [number, setNumber] = useState20(1), [busy, setBusy] = useState20(false), [error, setError] = useState20(null);
+  const app = useApp(), { api } = app, [chosen, setChosen] = useState21(null), [number, setNumber] = useState21(1), [busy, setBusy] = useState21(false), [error, setError] = useState21(null);
   const list = useList(async () => api.get("/canvas"), []);
   const item = list.items.find((row) => row.id === chosen) ?? null;
   async function insert() {
@@ -12697,61 +13067,61 @@ function ArtifactPicker({ onClose, onInsert }) {
       setError(problem?.status === 404 ? "That document version is unavailable, so it was not linked." : problem?.message || "Couldn't check that version.");
     }
   }
-  return h23(
+  return h24(
     Dialog,
     { title: "Link a document", onClose },
-    h23("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
-    list.items.length > 0 && h23(
+    h24("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
+    list.items.length > 0 && h24(
       "fieldset",
       { style: { border: 0, margin: 0, padding: 0 } },
-      h23("legend", { className: "wb-field__label" }, "Saved documents"),
-      h23("ul", { className: "wb-pick" }, list.items.map((row) => h23("li", { key: row.id }, h23(
+      h24("legend", { className: "wb-field__label" }, "Saved documents"),
+      h24("ul", { className: "wb-pick" }, list.items.map((row) => h24("li", { key: row.id }, h24(
         "label",
         { className: "wb-pick__row" },
-        h23("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
+        h24("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
           setChosen(row.id);
           setNumber(row.latest);
           setError(null);
         } }),
-        h23("span", null, row.title),
-        h23("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
+        h24("span", null, row.title),
+        h24("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
       ))))
     ),
-    h23(ListState, { list, empty: "No saved documents.", noun: "documents" }),
-    item && h23(
+    h24(ListState, { list, empty: "No saved documents.", noun: "documents" }),
+    item && h24(
       "label",
       { className: "wb-field", style: { marginTop: 16 } },
-      h23("span", { className: "wb-field__label" }, "Version"),
-      h23(
+      h24("span", { className: "wb-field__label" }, "Version"),
+      h24(
         "select",
         { className: "wb-field__input", value: number, onChange: (event) => {
           setNumber(Number(event.target.value));
           setError(null);
         } },
-        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h23("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
+        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h24("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
       )
     ),
-    item && h23("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
-    error && h23("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h23(
+    item && h24("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
+    error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h24(
       "div",
       { className: "wb-dialog__acts" },
-      h23("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-      h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
+      h24("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+      h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
     )
   );
 }
 function Compare2({ title, mine, theirs, theirsLabel, onClose }) {
-  return h23(
+  return h24(
     Dialog,
     { title, onClose, wide: true },
-    h23(
+    h24(
       "div",
       { className: "wb-compare" },
-      h23("div", null, h23("h3", null, "Your draft"), h23("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
-      h23("div", null, h23("h3", null, theirsLabel), h23("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
+      h24("div", null, h24("h3", null, "Your draft"), h24("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
+      h24("div", null, h24("h3", null, theirsLabel), h24("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
     ),
-    h23("div", { className: "wb-dialog__acts" }, h23("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
+    h24("div", { className: "wb-dialog__acts" }, h24("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
   );
 }
 function History({ pageId, viewing, turn: turn2, onClose, lead }) {
@@ -12766,13 +13136,13 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
     const said = row.reason === "proposal" && typeof row.provenance?.instruction === "string" ? row.provenance.instruction.replace(/\s+/g, " ").trim() : "";
     return said.length > 140 ? `${said.slice(0, 139)}\u2026` : said;
   };
-  return h23(
+  return h24(
     "aside",
     { className: "wb-side", "aria-label": "History", "data-side": "history" },
-    h23("div", { className: "wb-side__head" }, h23("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h23(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
-    list.items.length > 0 && h23("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
+    h24("div", { className: "wb-side__head" }, h24("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h24(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
+    list.items.length > 0 && h24("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
       const current = row.revisionId === head, shown = viewing ? row.revisionId === viewing : current;
-      return h23("li", { key: row.revisionId }, h23(
+      return h24("li", { key: row.revisionId }, h24(
         "button",
         {
           type: "button",
@@ -12781,33 +13151,33 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
           "data-seq": row.sequence,
           onClick: () => app.go(buildRoute({ page: pageId, rev: current ? null : row.revisionId }))
         },
-        h23("span", null, `Version ${row.sequence}`),
-        current && h23("span", { className: "wb-tag" }, "Current"),
-        shown && !current && h23("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
-        h23("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
-        asked(row) && h23("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
+        h24("span", null, `Version ${row.sequence}`),
+        current && h24("span", { className: "wb-tag" }, "Current"),
+        shown && !current && h24("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
+        h24("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
+        asked(row) && h24("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
       ));
     })),
-    h23(ListState, { list, empty: "No versions." })
+    h24(ListState, { list, empty: "No versions." })
   );
 }
 var HINT = "Markdown. The title and the text are saved together as one version.";
 var STATUS = { clean: "Editing. Changes save as you type.", dirty: "Unsaved changes", saving: "Saving\u2026", draft_kept: "Draft kept", saved: "Saved", needs_title: "Add a title to save." };
 function PageView({ pageId, rev }) {
   const app = useApp(), { api } = app;
-  const [load, setLoad] = useState20({ phase: "loading" }), [turn2, setTurn] = useState20(0), [old, setOld] = useState20(null);
-  const [side, setSide] = useState20(null), [historyTurn, setHistoryTurn] = useState20(0), [showDiff, setShowDiff] = useState20(false);
-  const [edit, setEdit] = useState20(null), [snap, setSnap] = useState20(null), [form, setForm] = useState20(null);
-  const [drafts, setDrafts] = useState20([]), [railDialog, setRailDialog] = useState20(null), [dialog, setDialog] = useState20(null), [notice, setNotice] = useState20(null), [busy, setBusy] = useState20(false);
+  const [load, setLoad] = useState21({ phase: "loading" }), [turn2, setTurn] = useState21(0), [old, setOld] = useState21(null);
+  const [side, setSide] = useState21(null), [historyTurn, setHistoryTurn] = useState21(0), [showDiff, setShowDiff] = useState21(false);
+  const [edit, setEdit] = useState21(null), [snap, setSnap] = useState21(null), [form, setForm] = useState21(null);
+  const [drafts, setDrafts] = useState21([]), [railDialog, setRailDialog] = useState21(null), [dialog, setDialog] = useState21(null), [notice, setNotice] = useState21(null), [busy, setBusy] = useState21(false);
   const askButton = useRef18(null), proposeButton = useRef18(null), proposeMemory = useRef18(null), historyButton = useRef18(null), editButton = useRef18(null), sideLead = useRef18(null), area = useRef18(null), titleField = useRef18(null), select = useRef18(null), opened = useRef18(null), wantTitle = useRef18(false), editRef = useRef18(null), formRef = useRef18(null);
   editRef.current = edit;
   formRef.current = form;
   const here = buildRoute({ page: pageId, rev: rev && rev !== "invalid" ? rev : null });
   const reread = useCallback11(() => setTurn((n) => n + 1), []);
-  useEffect17(() => onNews(() => {
+  useEffect19(() => onNews(() => {
     if (!editRef.current && !document.hidden) reread();
   }), [reread]);
-  useEffect17(() => {
+  useEffect19(() => {
     let live = true;
     api.node(pageId).then(
       (node2) => {
@@ -12823,7 +13193,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, turn2]);
-  useEffect17(() => {
+  useEffect19(() => {
     setShowDiff(false);
     if (!rev) {
       setOld(null);
@@ -12850,7 +13220,7 @@ function PageView({ pageId, rev }) {
     };
   }, [pageId, rev, turn2]);
   const node = load.phase === "ready" ? load.node : null, head = node?.revision ?? null;
-  useEffect17(() => {
+  useEffect19(() => {
     if (!node || node.trashed) return;
     let live = true;
     api.get(`/pages/${pageId}/drafts`).then((out) => {
@@ -12863,7 +13233,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, node?.head]);
-  useEffect17(() => {
+  useEffect19(() => {
     if (!node || node.trashed || rev || app.readOnly || opened.current === pageId) return;
     opened.current = pageId;
     api.post(`/view/${pageId}/opened`).catch(() => {
@@ -12938,7 +13308,7 @@ function PageView({ pageId, rev }) {
     }
     return new Promise((resolve) => setDialog({ type: "leave", resolve }));
   }, [endEdit]);
-  useEffect17(() => () => {
+  useEffect19(() => () => {
     const current = editRef.current;
     app.setLeaveGuard(null);
     if (current) current.machine.flush().then((status2) => {
@@ -12947,31 +13317,31 @@ function PageView({ pageId, rev }) {
       });
     }, () => current.machine.stop());
   }, [pageId]);
-  useEffect17(() => {
+  useEffect19(() => {
     if (node && !rev && app.takeIntent(pageId)) {
       wantTitle.current = true;
       void startEdit();
     }
   }, [node?.id]);
-  useEffect17(() => {
+  useEffect19(() => {
     if (!edit) return;
     const field = wantTitle.current ? titleField.current : area.current;
     wantTitle.current = false;
     field?.focus();
     if (field === titleField.current) field?.select();
   }, [Boolean(edit)]);
-  useEffect17(() => {
+  useEffect19(() => {
     if (snap && node && snap.head !== node.head && snap.status === "saved") api.node(pageId).then((next) => setLoad({ phase: "ready", node: next }), () => {
     });
   }, [snap?.head, snap?.status]);
-  useEffect17(() => {
+  useEffect19(() => {
     if (rev && editRef.current) void leave();
   }, [rev]);
   const change = (next) => {
     setForm(next);
     editRef.current?.machine.edit({ ...next, refs: usedRefs(next.markdown, next.refs) });
   };
-  useLayoutEffect9(() => {
+  useLayoutEffect10(() => {
     if (select.current && area.current) {
       area.current.focus();
       area.current.setSelectionRange(select.current[0], select.current[1]);
@@ -13069,7 +13439,7 @@ ${value.slice(to)}`;
       setSubTurn((n) => n + 1);
     }
   });
-  const [subTurn, setSubTurn] = useState20(0);
+  const [subTurn, setSubTurn] = useState21(0);
   const subpages = useList((cursor) => api.get("/nodes", { parent: pageId, cursor, limit: 30 }), [pageId, subTurn, node?.childCount ?? 0]);
   const closeSide = () => {
     const opener = side === "ask" ? askButton : side === "propose" ? proposeButton : historyButton;
@@ -13080,16 +13450,16 @@ ${value.slice(to)}`;
     setSide((current) => current === which ? null : which);
     if (which === "history") queueMicrotask(() => sideLead.current?.focus());
   };
-  if (load.phase === "loading") return h23("div", { className: "wb__inner" }, h23("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
-  if (!node) return h23(
+  if (load.phase === "loading") return h24("div", { className: "wb__inner" }, h24("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
+  if (!node) return h24(
     "div",
     { className: "wb__inner" },
-    h23(Crumbs, {}),
-    h23(
+    h24(Crumbs, {}),
+    h24(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
-      h23("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
-      load.phase === "error" && h23("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
+      h24("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
+      load.phase === "error" && h24("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
     )
   );
   const past = rev ? old : null, shown = past?.phase === "ready" ? past.revision : head;
@@ -13104,7 +13474,7 @@ ${row.markdown}` : "" };
   const status = snap?.status, conflict = status === "conflict", failed = status === "failed";
   const mineText = form ? asText(form) : "";
   const canLink = app.caps.has("canvas.exact-read.v1");
-  const tool = (label, kind4, icon, title) => h23(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
+  const tool = (label, kind4, icon, title) => h24(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
   const key = (event) => {
     if (event.key === "Escape" && side && !event.defaultPrevented) {
       event.preventDefault();
@@ -13115,102 +13485,102 @@ ${row.markdown}` : "" };
       void edit.machine.flush();
     }
   };
-  const draftBanner = (draft) => h23(
+  const draftBanner = (draft) => h24(
     "div",
     { className: "wb-banner", key: draft.slot, role: "group", "aria-label": "Unsaved draft", "data-draft": draft.slot },
-    h23("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
-    !draft.behind && !app.readOnly && h23("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
-    h23("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
-    h23("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
-    draft.behind && !app.readOnly && h23("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
+    h24("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
+    !draft.behind && !app.readOnly && h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
+    h24("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
+    h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
+    draft.behind && !app.readOnly && h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
     })) }, "Save as another doc"),
-    !app.readOnly && h23("button", { type: "button", className: "wb-btn", onClick: () => {
+    !app.readOnly && h24("button", { type: "button", className: "wb-btn", onClick: () => {
       api.del(`/pages/${pageId}/drafts/${draft.slot}`).then(() => setDrafts((rows) => rows.filter((row) => row.slot !== draft.slot)), () => {
       });
     } }, "Discard draft")
   );
   let body;
   if (edit && form) {
-    body = h23(
+    body = h24(
       "div",
       { className: "wb-edit", "data-editor": "" },
-      h23("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
-      h23("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
-      h23(
+      h24("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
+      h24("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
+      h24(
         "div",
         { className: "wb-edit__bar", role: "toolbar", "aria-label": "Insert" },
         tool("Heading", "heading", "heading", "Heading: start this line with ##"),
         tool("List", "list", "list", "List: a bullet before each selected line"),
         tool("Link", "link", "link"),
         tool("Code", "code", "code", "Code block"),
-        canLink && h23(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
-        h23("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
+        canLink && h24(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
+        h24("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
       ),
-      h23("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
-      h23(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
-      h23("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
+      h24("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
+      h24(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
+      h24("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
     );
   } else if (rev && past?.phase !== "ready") {
-    body = h23(
+    body = h24(
       "p",
       { className: "wb-state wb-state--big", role: past?.phase === "missing" ? "alert" : "status" },
-      h23("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
-      past?.phase === "missing" && h23("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
+      h24("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
+      past?.phase === "missing" && h24("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
     );
   } else if (rev && showDiff) {
     const rows = diffLines(asText(shown), asText(head)), sum = diffSummary(rows);
-    body = h23(
+    body = h24(
       "div",
       null,
-      h23("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
-      h23("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h23(
+      h24("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
+      h24("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h24(
         "div",
         { key: i, className: "wb-diff__line", "data-op": row.op },
-        h23("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
-        h23("span", null, row.op === "same" ? null : h23("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
+        h24("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
+        h24("span", null, row.op === "same" ? null : h24("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
       )))
     );
-  } else body = h23(Read, { revision: shown, from: here });
-  return h23(
+  } else body = h24(Read, { revision: shown, from: here });
+  return h24(
     "div",
     { className: "wb__inner", onKeyDown: key },
-    h23(Crumbs, { trail: node.breadcrumb, current: node.title }),
-    h23(
+    h24(Crumbs, { trail: node.breadcrumb, current: node.title }),
+    h24(
       "div",
       { className: "wb-page", "data-side": side ?? void 0 },
-      h23(
+      h24(
         "div",
         { className: "wb-page__main" },
-        h23(
+        h24(
           "div",
           { className: "wb-head" },
-          h23(
+          h24(
             "div",
             { className: "wb-head__text" },
             // While editing, the title field below is the visible title; the heading stays for structure.
-            h23("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
-            h23(
+            h24("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
+            h24(
               "div",
               { className: "wb-status", style: edit ? { marginTop: 0 } : void 0, role: "status", "aria-live": "polite", "data-save-status": status ?? "read" },
               edit ? [
-                h23("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
-                failed && h23("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
-                failed && h23("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
+                h24("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
+                failed && h24("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
+                failed && h24("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
               ] : rev ? `Version ${shown.sequence} \xB7 Read only` : `Private \xB7 Edited ${fmtDate(node.modifiedAt, true)} \xB7 Version ${head.sequence}`
             )
           ),
-          h23(
+          h24(
             "div",
             { className: "wb-head__acts" },
-            !node.trashed && !rev && !app.readOnly && h23(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave() : void startEdit() }),
-            app.caps.has("context.ask.v1") && !node.trashed && h23(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
-            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h23(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
-            h23(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
-            !node.trashed && !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
+            !node.trashed && !rev && !app.readOnly && h24(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave() : void startEdit() }),
+            app.caps.has("context.ask.v1") && !node.trashed && h24(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
+            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h24(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
+            h24(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
+            !node.trashed && !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
               ...acts.items(node),
               { label: "New subpage", icon: "add", onSelect: () => acts.create("page", node) },
-              app.can("drive.v1") && { label: "Star in Arcadia", icon: "star", onSelect: () => {
-                void createDriveApi(api).star({ kind: "page", id: pageId, starred: true }).then(() => setNotice({ tone: "status", text: "Starred in Arcadia." }), () => setNotice({ tone: "alert", text: "Couldn't star this doc." }));
+              app.can("drive.v1") && { label: "Star in Artifacts", icon: "star", onSelect: () => {
+                void createDriveApi(api).star({ kind: "page", id: pageId, starred: true }).then(() => setNotice({ tone: "status", text: "Starred in Artifacts." }), () => setNotice({ tone: "alert", text: "Couldn't star this doc." }));
               } },
               app.can("drive.v1") && { label: "Pin to Space context", icon: "pin", onSelect: () => {
                 void createDriveApi(api).contextPin({ kind: "page", id: pageId, pinned: true }).then(() => setNotice({ tone: "status", text: "Pinned to Space context." }), () => setNotice({ tone: "alert", text: "Couldn't pin to Space context." }));
@@ -13223,41 +13593,41 @@ ${row.markdown}` : "" };
             ].filter(Boolean) }, ICONS.more())
           )
         ),
-        notice && h23("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
-        node.trashed && h23("div", { className: "wb-banner", role: "status" }, h23("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h23("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
-        conflict && h23(
+        notice && h24("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
+        node.trashed && h24("div", { className: "wb-banner", role: "status" }, h24("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h24("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
+        conflict && h24(
           "div",
           { className: "wb-banner", role: "alert", "data-conflict": "" },
-          h23("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
-          h23("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
-          h23("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-          h23("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
-          h23("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
+          h24("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
+          h24("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
+          h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+          h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
+          h24("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
         ),
         !edit && !rev && drafts.map(draftBanner),
-        rev && past?.phase === "ready" && h23(
+        rev && past?.phase === "ready" && h24(
           "div",
           { className: "wb-banner", role: "group", "aria-label": "Older version", "data-viewing": shown.sequence },
-          h23("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
-          !past.revision.current && h23("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
-          h23("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
-          !past.revision.current && !node.trashed && !app.readOnly && h23("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
+          h24("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
+          !past.revision.current && h24("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
+          h24("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
+          !past.revision.current && !node.trashed && !app.readOnly && h24("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
         ),
-        h23("div", { className: "wb-page__body" }, body),
-        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h23(
+        h24("div", { className: "wb-page__body" }, body),
+        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h24(
           "section",
           { className: "wb-sec", "aria-label": "Subpages" },
-          h23("div", { className: "wb-sec__head" }, h23("h2", { className: "wb-sec__title" }, "Subpages")),
-          subpages.items.length > 0 && h23("ul", { className: "wb-list" }, subpages.items.map((child) => h23(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
-          h23(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
+          h24("div", { className: "wb-sec__head" }, h24("h2", { className: "wb-sec__title" }, "Subpages")),
+          subpages.items.length > 0 && h24("ul", { className: "wb-list" }, subpages.items.map((child) => h24(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
+          h24(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
         )
       ),
-      side === "history" && h23(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
-      side === "ask" && h23("aside", { className: "wb-side", "data-side": "ask" }, h23(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
+      side === "history" && h24(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
+      side === "ask" && h24("aside", { className: "wb-side", "data-side": "ask" }, h24(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
         void app.ctx.os?.openExternal?.(href);
       } })),
       // One side rail at a time: Ask, Propose change and History share this slot and are never mounted together.
-      side === "propose" && !node.trashed && h23("aside", { className: "wb-side", "data-side": "propose" }, h23(ProposeRail, {
+      side === "propose" && !node.trashed && h24("aside", { className: "wb-side", "data-side": "propose" }, h24(ProposeRail, {
         api,
         pageId,
         head,
@@ -13281,67 +13651,67 @@ ${row.markdown}` : "" };
     ),
     acts.element,
     side === "propose" && railDialog,
-    dialog?.type === "artifact" && h23(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
+    dialog?.type === "artifact" && h24(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
       setDialog(null);
       insert("ref", refRow);
     } }),
-    dialog?.type === "compare" && h23(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
-    dialog?.type === "discard" && h23(
+    dialog?.type === "compare" && h24(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
+    dialog?.type === "discard" && h24(
       Dialog,
       { title: "Discard your draft?", onClose: () => setDialog(null) },
-      h23("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
-      h23(
+      h24("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
+      h24(
         "div",
         { className: "wb-dialog__acts" },
-        h23("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
-        h23("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h23("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
+        h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
+        h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h24("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
           setDialog(null);
           void endEdit();
         } }, "Discard draft")
       )
     ),
-    dialog?.type === "leave" && h23(
+    dialog?.type === "leave" && h24(
       Dialog,
       { title: "Your changes are not saved", onClose: () => {
         dialog.resolve(false);
         setDialog(null);
       } },
-      h23("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
-      h23(
+      h24("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
+      h24(
         "div",
         { className: "wb-dialog__acts" },
-        h23("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
+        h24("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
           dialog.resolve(false);
           setDialog(null);
         } }, "Stay"),
-        h23("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h23("button", { type: "button", className: "wb-btn", onClick: () => {
+        h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h24("button", { type: "button", className: "wb-btn", onClick: () => {
           const done = dialog.resolve;
           setDialog(null);
           void endEdit(false).then(() => done(true));
         } }, "Leave without saving")
       )
     ),
-    dialog?.type === "restore" && past?.phase === "ready" && h23(
+    dialog?.type === "restore" && past?.phase === "ready" && h24(
       Dialog,
       { title: `Restore version ${shown.sequence}?`, onClose: () => setDialog(null) },
-      h23("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
-      h23(
+      h24("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
+      h24(
         "div",
         { className: "wb-dialog__acts" },
-        h23("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
-        h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
+        h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
+        h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
       )
     )
   );
 }
 
 // src/panel-tab.mjs
-import { createElement as h24, useMemo as useMemo13, useState as useState21 } from "react";
-var panelLead = (tab) => h24("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h24("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
+import { createElement as h25, useMemo as useMemo13, useState as useState22 } from "react";
+var panelLead = (tab) => h25("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h25("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
 function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
-  const [place, setPlace] = useState21({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState21(null);
+  const [place, setPlace] = useState22({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState22(null);
   const extra = useMemo13(() => ({ guard }) => ({
     place: "panel",
     panel,
@@ -13373,14 +13743,14 @@ function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
       panel.close(tab.kind, tab.fileId);
     }
   }), [edit]);
-  return h24(SiteTab, {
+  return h25(SiteTab, {
     ctx,
     api,
     host: host5,
     tab,
     extra,
     label: tab.kind === "page" ? "Doc" : "File",
-    view: () => tab.kind === "page" ? h24(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h24(DriveFileView, { fileId: tab.fileId })
+    view: () => tab.kind === "page" ? h25(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h25(DriveFileView, { fileId: tab.fileId })
   });
 }
 
@@ -13390,7 +13760,7 @@ var siteTabId = (fileId) => `${SITE_TAB_PREFIX}${fileId}`;
 var siteTabPaneId = (fileId) => `plugin-workspace:${siteTabId(fileId)}`;
 var SITE_TAB_TITLE = "Site";
 var canSiteTab = (host5) => typeof host5?.openWorkspace === "function";
-function createSiteTabs({ host: host5, owner, render }) {
+function createSiteTabs({ host: host5, owner, render, onFront = null }) {
   const open2 = /* @__PURE__ */ new Map();
   let disposed = false;
   const show = (entry) => {
@@ -13417,6 +13787,7 @@ function createSiteTabs({ host: host5, owner, render }) {
           show(had);
         } else if (typeof host5.revealPane === "function") host5.revealPane(had.paneId);
         else show(had);
+        onFront?.({ kind: "file", id: file });
         return true;
       }
       if (had) {
@@ -13453,7 +13824,7 @@ function createSiteTabs({ host: host5, owner, render }) {
 }
 
 // src/site-card.mjs
-import { createElement as h25, useEffect as useEffect18, useState as useState22 } from "react";
+import { createElement as h26, useEffect as useEffect20, useState as useState23 } from "react";
 
 // src/site-card-state.mjs
 var LINE = /^::(site|video)\{id="(fl_[A-Za-z0-9_-]{4,64})" version="([1-9][0-9]{0,5})"(?: title="[^"\n{}]{0,200}")?\}$/;
@@ -13484,12 +13855,12 @@ button.wb-reply-site:focus-visible{outline:1.5px solid var(--ui-accent,var(--ink
 .wb-reply-site__meta{font-size:.875em;line-height:1.35;opacity:.6}
 div.wb-reply-site{border-color:transparent;min-width:0;padding-inline:0}`;
 function SiteCard({ api, drive, siteTabs, panel, host: host5, source }) {
-  const card = parseSiteCard(source), [file, setFile] = useState22(void 0), [turn2, setTurn] = useState22(0);
-  useEffect18(() => api.onOwnerChange(() => {
+  const card = parseSiteCard(source), [file, setFile] = useState23(void 0), [turn2, setTurn] = useState23(0);
+  useEffect20(() => api.onOwnerChange(() => {
     setFile(void 0);
     setTurn((n) => n + 1);
   }), [api]);
-  useEffect18(() => {
+  useEffect20(() => {
     if (!card || !api.ownerOk()) return;
     let live = true;
     drive.getFile(card.id).then((out) => {
@@ -13503,21 +13874,21 @@ function SiteCard({ api, drive, siteTabs, panel, host: host5, source }) {
   }, [card?.id, turn2]);
   const view = siteCardView(card, file, !api.ownerOk());
   const body = [
-    h25("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h25("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" })),
-    h25("span", { key: "t", className: "wb-reply-site__text" }, view.title && h25("span", { className: "wb-reply-site__title" }, view.title), h25("span", { className: "wb-reply-site__meta" }, view.line))
+    h26("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h26("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" })),
+    h26("span", { key: "t", className: "wb-reply-site__text" }, view.title && h26("span", { className: "wb-reply-site__title" }, view.title), h26("span", { className: "wb-reply-site__meta" }, view.line))
   ];
-  if (!view.open) return h25("div", { className: "wb-reply-site", "data-site-card": "plain" }, body);
+  if (!view.open) return h26("div", { className: "wb-reply-site", "data-site-card": "plain" }, body);
   const open2 = () => {
     if (panel?.open?.({ kind: "file", id: card.id, title: view.title })) return;
     if (!card.film && siteTabs?.supported?.()) siteTabs.open({ file: card.id, title: view.title });
     else host5.navigate(buildDriveRoute({ file: card.id }));
   };
-  return h25("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
+  return h26("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
 }
 function registerSiteCard(ctx, deps) {
   try {
-    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h25(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
-    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h25(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h26(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h26(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
   } catch {
     return false;
   }
@@ -13532,25 +13903,56 @@ function registerSiteCard(ctx, deps) {
 
 // src/nav-row.mjs
 var NAV_AREA = "sidebar.nav";
+var PREFS_AREA = "sidebarNav.prefs";
 var WAIT2 = 2500;
-function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2 }) {
-  let withdraw = null, timer2 = null;
+function watchShell(tell, doc) {
+  const Observer = globalThis.MutationObserver;
+  if (!Observer || !doc?.documentElement) return () => {
+  };
+  const seen = new Observer(tell);
+  seen.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-shell"] });
+  return () => seen.disconnect();
+}
+function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2, doc = globalThis.document, watch = watchShell }) {
+  let withdraw = null, show = null, unwatch = null, timer2 = null;
   const there = () => Boolean(globalThis.hermesCatalogue);
+  const add = (row) => {
+    try {
+      return ctx.register(row) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const gone = (undo) => {
+    try {
+      undo?.();
+    } catch {
+    }
+  };
+  const one = () => {
+    const twice = Boolean(withdraw) && doc?.documentElement?.dataset?.shell !== "portal";
+    if (twice && !show) show = add({ id: "nav-one", area: PREFS_AREA, data: { hide: ["artifacts"] } });
+    else if (!twice && show) {
+      gone(show);
+      show = null;
+    }
+  };
   const drop = () => {
     clearTimeout(timer2);
     timer2 = null;
-    try {
-      withdraw?.();
-    } catch {
-    }
+    gone(unwatch);
+    unwatch = null;
+    gone(withdraw);
     withdraw = null;
+    one();
   };
   const offer = () => {
     timer2 = null;
     if (withdraw || there()) return;
-    try {
-      withdraw = ctx.register({ id: "nav", area: NAV_AREA, data: { codicon: "folder-library", label: "Arcadia", path } });
-    } catch {
+    withdraw = add({ id: "nav", area: NAV_AREA, data: { codicon: "folder-library", label: "Artifacts", path } });
+    if (withdraw) {
+      one();
+      unwatch = watch(one, doc);
     }
   };
   const ready = () => {
@@ -13565,18 +13967,28 @@ function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2 }) {
 }
 
 // src/browser-library.mjs
-import { createElement as h26, useEffect as useEffect19, useRef as useRef19 } from "react";
+import { createElement as h27, useEffect as useEffect21, useRef as useRef19 } from "react";
 var BROWSER_LIBRARY_AREA = "browser.library";
 var SHOWN = 60;
 var FRESH = 4e3;
-function LibraryPicture({ item, pictures }) {
+function LibraryPicture({ item, pictures, from = () => null, look: look2 = () => "" }) {
   const box = useRef19(null);
-  useEffect19(() => {
+  useEffect21(() => {
     const holder = box.current;
     let turn2 = 0, on = false, stop = null, watch = null;
     const size = () => ({ width: holder.clientWidth, stage: holder.clientHeight });
     const painted = () => "painted" in holder.dataset || Boolean(holder.querySelector("[data-painted]"));
+    let unkeep = null;
+    const still2 = (picture) => {
+      const img = Object.assign(holder.ownerDocument.createElement("img"), { src: picture.url, alt: "", draggable: false });
+      img.dataset.kept = item.id;
+      img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:0 0";
+      holder.append(img);
+      return () => img.remove();
+    };
     const clear = () => {
+      unkeep?.();
+      unkeep = null;
       turn2 += 1;
       watch?.disconnect();
       watch = null;
@@ -13587,8 +13999,35 @@ function LibraryPicture({ item, pictures }) {
       stop = null;
     };
     const start = async () => {
-      const mine = turn2 += 1, own3 = await pictures({ kind: item.kind, id: item.id }).catch(() => null);
+      const mine = turn2 += 1, thing = { ...item, look: look2(item) }, key = keptPictures.keyOf(thing, from()), box2 = size();
+      const kept = key ? await keptPictures.ready(thing, key, { width: box2.width, height: box2.stage }) : null;
       if (mine !== turn2) return;
+      if (kept) {
+        stop = still2(kept);
+        holder.dataset.painted = "";
+        return;
+      }
+      const own3 = await pictures({ kind: item.kind, id: item.id }).catch(() => null);
+      if (mine !== turn2) return;
+      if (key) {
+        const drawn = new MutationObserver(() => {
+          if (!("painted" in holder.dataset)) return;
+          drawn.disconnect();
+          unkeep = keptPictures.keep(key, holder, (picture) => {
+            const before = stop;
+            watch?.disconnect();
+            watch = null;
+            stop = still2(picture);
+            try {
+              before?.();
+            } catch {
+            }
+            holder.dataset.painted = "";
+          }, item.kind !== "canvas" && !isSite(item));
+        });
+        drawn.observe(holder, { attributes: true, attributeFilter: ["data-painted"] });
+        unkeep = () => drawn.disconnect();
+      }
       if (own3) {
         const made = own3.mount(holder, size(), (ok) => {
           if (ok && mine === turn2) holder.dataset.painted = "";
@@ -13625,16 +14064,19 @@ function LibraryPicture({ item, pictures }) {
       delete holder.dataset.painted;
     };
   }, [item.id, item.headVersion, item.updatedAt]);
-  return h26(
+  return h27(
     "span",
     { "data-library-picture": item.id, style: { position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" } },
-    h26("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h26("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
-    h26("span", { ref: box, style: { position: "absolute", inset: 0 } })
+    h27("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h27("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
+    h27("span", { ref: box, style: { position: "absolute", inset: 0 } })
   );
 }
+var ms = (seconds3) => typeof seconds3 === "number" && seconds3 > 0 ? Math.round(seconds3 * 1e3) : void 0;
+var datesOf = (item) => "openedAt" in item && "createdAt" in item ? { created: ms(item.createdAt), updated: ms(item.updatedAt), opened: ms(item.openedAt) } : void 0;
 function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBeside, showBook }) {
   let withdraw = null, said = "", read = 0, busy = null, again = false, gone = false, drawn = /* @__PURE__ */ new Map();
   const open2 = (item) => {
+    if (item.kind === "canvas" && datesOf(item)) void drive.opened(item);
     if ((item.kind === "file" || item.kind === "page") && openBeside({ kind: item.kind, id: item.id, title: item.title })) return true;
     if (item.kind === "file") host5.navigate(buildDriveRoute({ file: item.id }));
     else if (item.kind === "page") host5.navigate(buildRoute({ page: item.id }));
@@ -13643,6 +14085,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
     else host5.navigate(item.publication ? "/artifact-library" : `/artifact-view?id=${encodeURIComponent(item.id)}&from=${encodeURIComponent("/drive")}`);
     return false;
   };
+  const from = () => ownerKey(api.owner?.()), look2 = (item) => item.kind === "book" ? String(readChosen(ctx.storage)[item.id] ?? "") : "";
   const drop = () => {
     try {
       withdraw?.();
@@ -13668,21 +14111,22 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
     read = Date.now();
     if (gone || epoch !== api.epoch()) return;
     if (out) {
-      const items = libraryOrder(out[0]?.items, out[1]?.starred), key = JSON.stringify(items.map((item) => [item.kind, item.id, item.title, item.headVersion, item.updatedAt]));
+      const items = libraryOrder(out[0]?.items, out[1]?.starred), key = JSON.stringify(items.map((item) => [item.kind, item.id, item.title, item.headVersion, item.updatedAt, item.createdAt, item.openedAt]));
       if (key !== said) {
         said = key;
         const kept = new Map(items.slice(0, SHOWN).map((item) => {
           const id = `${item.kind}:${item.id}:${item.headVersion ?? ""}:${item.updatedAt ?? ""}`;
-          return [id, drawn.get(id) ?? (() => h26(LibraryPicture, { item, pictures }))];
+          return [id, drawn.get(id) ?? (() => h27(LibraryPicture, { item, pictures, from, look: look2 }))];
         }));
         drawn = kept;
         const faces = [...kept.values()];
         const data = {
           title,
           refresh,
+          order: "Starred first",
           groups: KIND_PILLS.filter((pill) => pill.id !== "all" && (!pill.quiet || pill.id === DOCS_KIND || items.some((item) => pillOf(item) === pill.id))).map(({ id, label }) => ({ id, label })),
-          more: { label: "Open Arcadia", run: () => host5.navigate(buildDriveRoute({})) },
-          items: items.map((item, at) => ({ id: `${item.kind}:${item.id}`, title: item.title, detail: itemKindLabel(item), group: pillOf(item), open: () => open2(item), ...at < SHOWN ? { picture: faces[at] } : {} }))
+          more: { label: "Open Artifacts", run: () => host5.navigate(buildDriveRoute({})) },
+          items: items.map((item, at) => ({ id: `${item.kind}:${item.id}`, title: item.title, detail: itemKindLabel(item), group: pillOf(item), dates: datesOf(item), open: () => open2(item), ...at < SHOWN ? { picture: faces[at] } : {} }))
         };
         try {
           withdraw = ctx.register({ id: "browser-library", area: BROWSER_LIBRARY_AREA, title, data });
@@ -13698,23 +14142,27 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
   function refresh() {
     if (Date.now() - read > FRESH) void load();
   }
-  const changed = () => void load();
+  const changed = () => void load(), opened = () => {
+    read = 0;
+  };
   const stopOwner = api.onOwnerChange(() => {
     drop();
     void load();
   });
   window.addEventListener("hermes:drive-changed", changed);
+  window.addEventListener(OPENED_EVENT, opened);
   void load();
   return () => {
     gone = true;
     stopOwner?.();
     window.removeEventListener("hermes:drive-changed", changed);
+    window.removeEventListener(OPENED_EVENT, opened);
     drop();
   };
 }
 
 // src/books/reader.mjs
-import { createElement as h33, memo as memo4, useCallback as useCallback12, useEffect as useEffect24, useLayoutEffect as useLayoutEffect13, useMemo as useMemo18, useRef as useRef25, useState as useState26, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { createElement as h34, memo as memo4, useCallback as useCallback12, useEffect as useEffect26, useLayoutEffect as useLayoutEffect14, useMemo as useMemo18, useRef as useRef25, useState as useState27, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { writeClipboardText as writeClipboardText4 } from "@hermes/plugin-sdk";
 
 // src/books/sharing.mjs
@@ -13871,8 +14319,8 @@ async function sendToPage(api, { target, book, groups, operationId, retryId }) {
     }
   } catch (problem) {
     if (problem?.code === "stale_base") return { ok: false, message: "The doc changed while sending. Nothing was added; try again." };
-    if (problem?.unreachable) return { ok: false, message: "Arcadia isn\u2019t available on this connection. Nothing was sent." };
-    if (problem?.code === "busy") return { ok: false, message: "Arcadia is busy. Try again in a moment." };
+    if (problem?.unreachable) return { ok: false, message: "Artifacts isn\u2019t available on this connection. Nothing was sent." };
+    if (problem?.code === "busy") return { ok: false, message: "Artifacts is busy. Try again in a moment." };
     return { ok: false, message: problem?.code === "invalid_input" && problem?.message ? problem.message : "Couldn\u2019t send the highlights to the doc." };
   }
   return { ok: false, message: "Couldn\u2019t send the highlights to the doc." };
@@ -13897,7 +14345,7 @@ The answer: ${said.text}`) + (said.cut ? `
 `, cut: { passage: passage.cut, answer: Boolean(asked && said.cut) } };
 }
 var canChat = (host5) => typeof host5?.newChat === "function" && typeof host5?.composer?.insertText === "function";
-var pause3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var pause3 = (ms2) => new Promise((resolve) => setTimeout(resolve, ms2));
 async function continueBookInChat(host5, spec, { attempts = 25, wait = 120, sleep = pause3 } = {}) {
   if (!canChat(host5)) return { ok: false, reason: "unsupported" };
   if (!ownerOk(host5)) return { ok: false, reason: "owner" };
@@ -13925,14 +14373,14 @@ async function continueBookInChat(host5, spec, { attempts = 25, wait = 120, slee
 }
 
 // src/books/send.mjs
-import { createElement as h27, useEffect as useEffect20, useMemo as useMemo14, useRef as useRef20, useState as useState23 } from "react";
+import { createElement as h28, useEffect as useEffect22, useMemo as useMemo14, useRef as useRef20, useState as useState24 } from "react";
 var RECENT = 30;
 var SHOWN2 = 8;
 var count = (groups) => groups.reduce((n, group) => n + group.items.length, 0);
 function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
-  const [pages, setPages] = useState23({ phase: "loading", items: [] }), [q, setQ] = useState23(""), [busy, setBusy] = useState23(false), [problem, setProblem] = useState23(null);
+  const [pages, setPages] = useState24({ phase: "loading", items: [] }), [q, setQ] = useState24(""), [busy, setBusy] = useState24(false), [problem, setProblem] = useState24(null);
   const box = useRef20(null), field = useRef20(null), ops = useRef20({}), total = count(groups);
-  useEffect20(() => {
+  useEffect22(() => {
     let live = true;
     api.get("/pages", { order: "edited", limit: RECENT }).then(
       (out) => {
@@ -13978,19 +14426,19 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
       close();
     }
   };
-  return h27(
+  return h28(
     "div",
     { className: "bk-pick", role: "dialog", "aria-label": "Send to a doc", "data-page-picker": "", ref: box, onKeyDown: keys },
-    h27(
+    h28(
       "div",
       { className: "bk-pick__head" },
-      h27("h2", { className: "bk-pick__title" }, "Send to a doc"),
-      h27(IconButton, { icon: "close", label: "Close", onClick: close })
+      h28("h2", { className: "bk-pick__title" }, "Send to a doc"),
+      h28(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    h27("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
-    h27("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
-    h27("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
-    h27("input", {
+    h28("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
+    h28("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
+    h28("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
+    h28("input", {
       id: "bk-pick-q",
       ref: field,
       className: "bk-pick__field",
@@ -14007,26 +14455,26 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
         }
       }
     }),
-    pages.phase === "loading" ? h27("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h27("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h27("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h27("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h27(
+    pages.phase === "loading" ? h28("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h28("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h28("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h28("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h28(
       "li",
       { key: page.id },
-      h27("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h27("span", { dir: "auto" }, page.title || "Untitled"))
+      h28("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h28("span", { dir: "auto" }, page.title || "Untitled"))
     ))),
-    busy && h27("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
-    problem && h27("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
+    busy && h28("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
+    problem && h28("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
   );
 }
 
 // src/books/marks.mjs
-import { createElement as h29, useEffect as useEffect21, useLayoutEffect as useLayoutEffect10, useMemo as useMemo15, useRef as useRef21, useState as useState24 } from "react";
+import { createElement as h30, useEffect as useEffect23, useLayoutEffect as useLayoutEffect11, useMemo as useMemo15, useRef as useRef21, useState as useState25 } from "react";
 
 // src/books/palette.mjs
-import { createElement as h28 } from "react";
+import { createElement as h29 } from "react";
 function ColorDots({ value = null, onPick, name = (color) => color.label, label = "Highlight colour", className = "", disabled = false, ids = null }) {
-  return h28(
+  return h29(
     "div",
     { className: `bk-dots ${className}`.trim(), role: "group", "aria-label": label, "data-dots": "" },
-    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h28("button", {
+    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h29("button", {
       key: color.id,
       type: "button",
       className: "bk-dot",
@@ -14036,42 +14484,42 @@ function ColorDots({ value = null, onPick, name = (color) => color.label, label 
       "aria-pressed": value === color.id,
       disabled,
       onClick: (event) => onPick(color.id, event)
-    }, h28("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
+    }, h29("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
   );
 }
-var ColorMark = ({ color }) => h28("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
+var ColorMark = ({ color }) => h29("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
 
 // src/books/marks.mjs
 var askedLine = (ask) => ask.status === "failed" ? `No answer: ${ask.error || "couldn't get an answer."}` : ask.status === "stopped" ? "Stopped before an answer came back." : "No answer was saved.";
 function AskedItem({ ask, fold }) {
-  const [open2, setOpen] = useState24(false), [long, setLong] = useState24(false), body = useRef21(null);
-  const answer = useMemo15(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h29, {}) : null, [ask.answer, ask.status]);
-  useLayoutEffect10(() => {
+  const [open2, setOpen] = useState25(false), [long, setLong] = useState25(false), body = useRef21(null);
+  const answer = useMemo15(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h30, {}) : null, [ask.answer, ask.status]);
+  useLayoutEffect11(() => {
     const node = body.current;
     if (node && fold && !open2) setLong(node.scrollHeight > node.clientHeight + 1);
   }, [answer, open2]);
-  return h29(
+  return h30(
     "li",
     { className: "bk-asked__item", "data-asked": ask.id, "data-status": ask.status },
-    h29("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
-    answer ? h29("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h29("p", { className: "bk-asked__none" }, askedLine(ask)),
-    fold && answer && (long || open2) ? h29("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
+    h30("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
+    answer ? h30("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h30("p", { className: "bk-asked__none" }, askedLine(ask)),
+    fold && answer && (long || open2) ? h30("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
   );
 }
 function AskedList({ asks, fold = false }) {
   const rows = Array.isArray(asks) ? asks : [];
-  return rows.length ? h29("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h29(AskedItem, { key: ask.id, ask, fold }))) : null;
+  return rows.length ? h30("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h30(AskedItem, { key: ask.id, ask, fold }))) : null;
 }
 function Marks({ article, page, ranges, items, version, onOpen, dir, frame = null, geometry = null }) {
-  const [spots, setSpots] = useState24([]), [tick, setTick] = useState24(0);
-  useEffect21(() => {
+  const [spots, setSpots] = useState25([]), [tick, setTick] = useState25(0);
+  useEffect23(() => {
     if (!article || typeof ResizeObserver !== "function") return;
     const watch = new ResizeObserver(() => setTick((n) => n + 1));
     watch.observe(article);
     if (page) watch.observe(page);
     return () => watch.disconnect();
   }, [article, page]);
-  useLayoutEffect10(() => {
+  useLayoutEffect11(() => {
     if (!article || !page) {
       setSpots([]);
       return;
@@ -14096,7 +14544,7 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
     const side = dir === "rtl" ? Math.max(0, column.left - box.left - 30) : Math.min(box.width - 26, column.right - box.left + 8);
     setSpots(out.map((spot) => ({ ...spot, left: Math.round(spot.left ?? side) })));
   }, [article, page, ranges, version, tick, frame, geometry]);
-  return h29("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h29(IconButton, {
+  return h30("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h30(IconButton, {
     key: spot.id,
     icon: "note",
     className: `bk-mark${spot.note ? "" : " bk-mark--quiet"}`,
@@ -14107,7 +14555,7 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
   })));
 }
 function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy, onDelete, onClose, onAsk, onSend = null, onChat = null, reveal = null, onColor = null }) {
-  const [text, setText] = useState24(item.note ?? ""), [state, setState] = useState24("idle");
+  const [text, setText] = useState25(item.note ?? ""), [state, setState] = useState25("idle");
   const box = useRef21(null), field = useRef21(null), timer2 = useRef21(null), last2 = useRef21(item.note ?? ""), latest = useRef21(text);
   latest.current = text;
   const over = cps(text) > NOTE_LIMIT;
@@ -14125,7 +14573,7 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       setState("error");
     }
   }
-  useEffect21(() => {
+  useEffect23(() => {
     if (focusNote && write) field.current?.focus({ preventScroll: true });
     else box.current?.focus({ preventScroll: true });
     if (reveal) reveal(box.current);
@@ -14153,9 +14601,9 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       field2.style.height = `${field2.scrollHeight}px`;
     }
   };
-  useLayoutEffect10(() => size(field.current), [text]);
+  useLayoutEffect11(() => size(field.current), [text]);
   const status = over ? `${cps(text).toLocaleString()} / ${NOTE_LIMIT.toLocaleString()} characters. A note can be at most ${NOTE_LIMIT.toLocaleString()}.` : state === "saving" ? "Saving\u2026" : state === "saved" ? "Saved." : state === "error" ? "The note wasn't saved. It will be tried again when you type." : "";
-  return h29(
+  return h30(
     "aside",
     {
       className: "bk-hlcard",
@@ -14173,11 +14621,11 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
         }
       }
     },
-    h29(
+    h30(
       "div",
       { className: "bk-hlcard__acts" },
       // Its colour (books.colors.v1): a dot changes it.
-      write && onColor ? h29(ColorDots, {
+      write && onColor ? h30(ColorDots, {
         value: cleanColor(item.color),
         label: "Colour",
         className: "bk-hlcard__dots",
@@ -14186,24 +14634,24 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
           if (color !== cleanColor(item.color)) onColor(item, color);
         }
       }) : null,
-      canAsk && h29(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
-      onChat && h29(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
+      canAsk && h30(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
+      onChat && h30(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
         void save();
         onChat(item);
       } }),
-      onSend && h29(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
+      onSend && h30(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
         void save();
         onSend(item, event.currentTarget);
       } }),
-      h29(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
-      write && h29(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
+      h30(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
+      write && h30(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
         clearTimeout(timer2.current);
         timer2.current = null;
         onDelete(item);
       } }),
-      h29(IconButton, { icon: "close", label: "Close", onClick: close })
+      h30(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    write ? h29("textarea", {
+    write ? h30("textarea", {
       ref: field,
       className: "bk-hlcard__note",
       rows: 1,
@@ -14214,14 +14662,14 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       "aria-invalid": over || void 0,
       onChange: (event) => change(event.target.value),
       onBlur: () => void save()
-    }) : item.note ? h29("p", { className: "bk-hlcard__text" }, item.note) : h29("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
-    h29("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
-    h29(AskedList, { asks: item.asks, fold: true })
+    }) : item.note ? h30("p", { className: "bk-hlcard__text" }, item.note) : h30("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
+    h30("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
+    h30(AskedList, { asks: item.asks, fold: true })
   );
 }
 function NotesList({ api, bookId, version, write, canAsk = false, where = null, onJump, onAsk, onDelete, onItems = null, onSend = null, colors = false, quoteOf = null }) {
-  const [state, setState] = useState24({ phase: "loading", items: [] }), [turn2, setTurn] = useState24(0), [only, setOnly] = useState24(null);
-  useEffect21(() => {
+  const [state, setState] = useState25({ phase: "loading", items: [] }), [turn2, setTurn] = useState25(0), [only, setOnly] = useState25(null);
+  useEffect23(() => {
     let live = true;
     api.get(`/books/${bookId}/highlights`).then(
       (out) => {
@@ -14235,47 +14683,47 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
       live = false;
     };
   }, [bookId, version, turn2]);
-  useEffect21(() => {
+  useEffect23(() => {
     onItems?.(state.items);
   }, [state.items]);
-  if (state.phase === "loading" && !state.items.length) return h29("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
-  if (state.phase === "error" && !state.items.length) return h29("p", { className: "bk-state", role: "alert" }, h29("span", null, "Couldn't open the highlights."), h29("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
-  if (!state.items.length) return h29("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
+  if (state.phase === "loading" && !state.items.length) return h30("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
+  if (state.phase === "error" && !state.items.length) return h30("p", { className: "bk-state", role: "alert" }, h30("span", null, "Couldn't open the highlights."), h30("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
+  if (!state.items.length) return h30("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
   const used = colors ? new Set(state.items.map((item) => cleanColor(item.color))) : /* @__PURE__ */ new Set();
   const shown = only && used.has(only) ? state.items.filter((item) => cleanColor(item.color) === only) : state.items;
   const { chapters, lost } = groupNotes(shown);
-  const row = (item, jump) => h29(
+  const row = (item, jump) => h30(
     "li",
     { key: item.id, className: "bk-notes__item", "data-note-row": item.id },
-    h29(
+    h30(
       "div",
       { className: "bk-notes__main" },
-      jump ? h29(
+      jump ? h30(
         "button",
         { type: "button", className: "bk-notes__open", onClick: () => onJump(item) },
-        h29("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
-        item.note ? h29("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h29("span", { className: "bk-notes__date" }, colors ? h29(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
-      ) : h29(
+        h30("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
+        item.note ? h30("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h30("span", { className: "bk-notes__date" }, colors ? h30(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
+      ) : h30(
         "div",
         { className: "bk-notes__open bk-notes__open--lost" },
-        h29("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
-        item.note ? h29("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h29("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
+        h30("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
+        item.note ? h30("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h30("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
       ),
-      h29(AskedList, { asks: item.asks })
+      h30(AskedList, { asks: item.asks })
     ),
-    jump && canAsk ? h29(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
-    !jump && write ? h29(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
+    jump && canAsk ? h30(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
+    !jump && write ? h30(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
   );
-  return h29(
+  return h30(
     "div",
     { className: "bk-notes", "data-notes": "" },
-    used.size > 1 ? h29(
+    used.size > 1 ? h30(
       "div",
       { className: "bk-notes__filter", "data-notes-filter": "" },
-      h29("span", { className: "bk-notes__filterlabel" }, "Show"),
-      h29(ColorDots, {
+      h30("span", { className: "bk-notes__filterlabel" }, "Show"),
+      h30(ColorDots, {
         value: only && used.has(only) ? only : null,
         label: "Show highlights of one colour",
         ids: used,
@@ -14283,14 +14731,14 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
         onPick: (color) => setOnly((old) => old === color ? null : color)
       })
     ) : null,
-    ...chapters.map((group) => h29(
+    ...chapters.map((group) => h30(
       "section",
       { key: `c${group.spineIdx}`, className: "bk-notes__group", "aria-label": group.title },
-      h29(
+      h30(
         "div",
         { className: "bk-notes__chead" },
-        h29("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
-        onSend ? h29(IconButton, {
+        h30("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
+        onSend ? h30(IconButton, {
           icon: "toPage",
           label: `Send highlights from ${group.title} to a doc`,
           className: "bk-notes__send",
@@ -14298,20 +14746,20 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
           onClick: (event) => onSend(group.items, group.title, event.currentTarget)
         }) : null
       ),
-      h29("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
+      h30("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
     )),
-    lost.length ? h29(
+    lost.length ? h30(
       "section",
       { key: "lost", className: "bk-notes__group bk-notes__group--lost", "aria-label": "Not found in this edition", "data-notes-lost": "" },
-      h29("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
-      h29("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
-      h29("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
+      h30("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
+      h30("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
+      h30("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
     ) : null
   );
 }
 
 // src/books/asking.mjs
-import { createElement as h30, useMemo as useMemo16, useRef as useRef22 } from "react";
+import { createElement as h31, useMemo as useMemo16, useRef as useRef22 } from "react";
 var CAN_ASK = "books.ask.v1";
 var CONTEXT_BEFORE = 12e3;
 var CONTEXT_AFTER = 6e3;
@@ -14368,10 +14816,10 @@ function AskSide({ api, book, asking, top, onClose, onSaved, openExternal, onCha
   }), []);
   const shown = useMemo16(() => ({ quote: typeof asking.shown === "string" && asking.shown.trim() ? asking.shown : passage.quote, note: passageNote(cps(passage.quote)) }), []);
   const capabilities = useMemo16(() => () => api.get("/capabilities").then((out) => negotiate(out).caps), [api]);
-  return h30(
+  return h31(
     "aside",
     { className: "bk-drawer bk-askside", id: "bk-ask", "aria-label": "Ask about this passage", "data-ask-side": "", style: { top: `${top}px` } },
-    h30(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
+    h31(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
   );
 }
 
@@ -14530,11 +14978,11 @@ function progressWords(fraction) {
 }
 
 // src/books/foot.mjs
-import { createElement as h31 } from "react";
+import { createElement as h32 } from "react";
 function ProgressLine({ fraction }) {
   if (typeof fraction !== "number" || !Number.isFinite(fraction)) return null;
   const words2 = progressWords(fraction), share = Math.min(1, Math.max(0, fraction));
-  return h31(
+  return h32(
     "div",
     {
       className: "bk-bookline",
@@ -14547,21 +14995,21 @@ function ProgressLine({ fraction }) {
       title: words2,
       "data-book-progress": bookPercent(fraction)
     },
-    h31("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
+    h32("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
   );
 }
 function PageFoot({ style, dir, pages, fraction, running = null }) {
-  return h31(
+  return h32(
     "div",
     { className: "bk-pagefoot", style, "data-page-foot": "", dir },
-    h31("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
-    h31("span", { className: "bk-pagefoot__where" }, pages),
-    h31(ProgressLine, { fraction })
+    h32("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
+    h32("span", { className: "bk-pagefoot__where" }, pages),
+    h32(ProgressLine, { fraction })
   );
 }
 
 // src/books/selection.mjs
-import { createElement as h32, useEffect as useEffect22, useLayoutEffect as useLayoutEffect11, useRef as useRef23, useState as useState25 } from "react";
+import { createElement as h33, useEffect as useEffect24, useLayoutEffect as useLayoutEffect12, useRef as useRef23, useState as useState26 } from "react";
 
 // src/books/toolbar.mjs
 var CLEAR = 8;
@@ -14656,10 +15104,10 @@ var keysSaid = (actions) => {
   return said.length ? `Press ${said.length > 1 ? `${said.slice(0, -1).join(", ")}${said.length > 2 ? "," : ""} or ${said.at(-1)}` : said[0]}.` : "";
 };
 function SelectionBar({ article, page, view, head, write, actions, onAction, announce, paged = false, spread = 0, colors = null }) {
-  const [state, setState] = useState25(null), bar = useRef23(null), latest = useRef23(null), [left, setLeft] = useState25(null), handlers = useRef23(null);
+  const [state, setState] = useState26(null), bar = useRef23(null), latest = useRef23(null), [left, setLeft] = useState26(null), handlers = useRef23(null);
   latest.current = state;
   handlers.current = { ...handlers.current, actions, onAction, announce, colors };
-  useEffect22(() => {
+  useEffect24(() => {
     if (!article) return;
     const doc = article.ownerDocument;
     let frame = 0, down = false, shown = false;
@@ -14737,10 +15185,10 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       doc.removeEventListener("keydown", keys, true);
     };
   }, [article, page, view, head, write, paged]);
-  useEffect22(() => {
+  useEffect24(() => {
     if (paged) handlers.current.later?.();
   }, [spread]);
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     if (!state || !bar.current || !page) {
       setLeft(null);
       return;
@@ -14749,7 +15197,7 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
     setLeft(Math.round(Math.max(8, Math.min(room - width - 8, state.place.x - width / 2))));
   }, [state]);
   const glides = useRef23(false);
-  useEffect22(() => {
+  useEffect24(() => {
     if (left === null) {
       glides.current = false;
       return void 0;
@@ -14761,12 +15209,12 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
   }, [left === null]);
   if (!state) return null;
   const style = { top: `${Math.round(state.place.top)}px`, left: left === null ? `${Math.round(state.place.x)}px` : `${left}px`, visibility: left === null ? "hidden" : "visible" };
-  if (state.kind !== "passage") return h32(
+  if (state.kind !== "passage") return h33(
     "div",
     { ref: bar, className: "bk-selbar bk-selbar--note", style, "data-selbar": state.kind, "data-place": state.place.where },
-    h32("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
+    h33("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
   );
-  return h32(
+  return h33(
     "div",
     {
       ref: bar,
@@ -14781,8 +15229,8 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       onPointerDown: (event) => event.preventDefault()
     },
     // keep the selection when a button is pressed
-    colors && write ? h32(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
-    ...shownActions(actions, colors && write).map((action) => h32("button", {
+    colors && write ? h33(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
+    ...shownActions(actions, colors && write).map((action) => h33("button", {
       key: action.id,
       type: "button",
       className: "bk-icon",
@@ -15271,7 +15719,7 @@ function landing(index2, go, fromBlock = null) {
 }
 
 // src/books/versing.mjs
-import { useEffect as useEffect23, useLayoutEffect as useLayoutEffect12, useMemo as useMemo17, useRef as useRef24 } from "react";
+import { useEffect as useEffect25, useLayoutEffect as useLayoutEffect13, useMemo as useMemo17, useRef as useRef24 } from "react";
 
 // src/books/chapters.mjs
 var cache2 = /* @__PURE__ */ new Map();
@@ -15581,7 +16029,7 @@ function firstVisibleVerse(all, box, paged, rtl = false) {
 function useVerseNumbers({ article, verses, view, paged, spread, scroller, reveal }) {
   const latest = useRef24(null);
   latest.current = { verses, view, paged, reveal };
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     if (!article || !verses.has) return;
     const byStart = new Map(verses.index.verses.map((v) => [v.start, v]));
     let fresh = false;
@@ -15609,10 +16057,10 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
     for (const el of article.querySelectorAll('[data-verse][tabindex="0"]')) if (el !== first) el.tabIndex = -1;
     if (first && first.tabIndex !== 0) first.tabIndex = 0;
   };
-  useEffect23(() => {
+  useEffect25(() => {
     roving();
   }, [spread, paged, verses]);
-  useEffect23(() => {
+  useEffect25(() => {
     const box = scroller?.current;
     if (paged || !box || !verses.has) return;
     let frame = 0;
@@ -15628,7 +16076,7 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
       box.removeEventListener("scroll", later);
     };
   }, [paged, verses, scroller?.current]);
-  useEffect23(() => {
+  useEffect25(() => {
     if (!article || !verses.has) return;
     const select = (el) => {
       const { verses: verses2 } = latest.current, at = Number(el.dataset.verseAt);
@@ -15683,7 +16131,7 @@ function useVerseHead({ article, verses, paged, geometry, spread, spreads, place
       onHead?.(label);
     }
   };
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     if (!paged || !article || !geometry || !placed) return;
     if (!verses.has) {
       tell(null);
@@ -15693,7 +16141,7 @@ function useVerseHead({ article, verses, paged, geometry, spread, spreads, place
     const end = spread + 1 < spreads ? firstOffsetIn(article, spread + 1, geometry).offset : verses.index.length;
     tell(verses.reference(start, Math.max(end, start + 1)));
   }, [paged, article, geometry, spread, spreads, placed, verses]);
-  useEffect23(() => {
+  useEffect25(() => {
     const box = scroller?.current;
     if (paged || !box || !article) return;
     if (!verses.has) {
@@ -15738,8 +16186,8 @@ var DRAWERS = { contents: "Contents", text: "Text", notes: "Highlights and notes
 var CLOSE = { contents: "Close contents", text: "Close text settings", notes: "Close highlights and notes" };
 var OWN_KEYS = ".bk-drawer, .bk-find, .bk-askside, .bk-hlcard, .bk-noteopen, .bk-selbar, [role=toolbar], [role=listbox]";
 var useHash = () => {
-  const [hash, setHash] = useState26(() => window.location.hash);
-  useEffect24(() => {
+  const [hash, setHash] = useState27(() => window.location.hash);
+  useEffect26(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
@@ -15751,7 +16199,7 @@ function useHashLocation(tabs, epoch) {
   const hash = useHash();
   const route = useMemo18(() => parseBooksRoute(hash), [hash]);
   const back = useMemo18(() => tabs?.routeBack(route.book) ?? DRIVE_BOOKS, [tabs, route, epoch]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     tabs?.clearRoute();
   }, [tabs, route]);
   return useMemo18(() => ({ route, token: hash, back: () => back, write: (bookId, at) => {
@@ -15776,7 +16224,7 @@ function usePaneShown(host5, paneId) {
   }, [store]);
   return useSyncExternalStore2(subscribe2, () => store ? store.get() !== false : true);
 }
-var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h33("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h33("span", null, text), children);
+var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h34("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h34("span", null, text), children);
 var reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 async function copyText(text) {
   try {
@@ -15786,8 +16234,8 @@ async function copyText(text) {
   }
 }
 function useSharedStyle(ref) {
-  const [inline, setInline] = useState26(false);
-  useLayoutEffect13(() => {
+  const [inline, setInline] = useState27(false);
+  useLayoutEffect14(() => {
     const node = ref.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
       setInline(true);
@@ -15795,24 +16243,24 @@ function useSharedStyle(ref) {
     }
     return retainStyle(doc);
   }, []);
-  return inline ? h33("style", null, css) : null;
+  return inline ? h34("style", null, css) : null;
 }
 function BooksRoute({ ctx, api, host: host5, tabs = null }) {
-  const [epoch, setEpoch] = useState26(() => api.epoch()), rootRef = useRef25(null);
+  const [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef25(null);
   const location2 = useHashLocation(tabs, epoch);
   const styleEl = useSharedStyle(rootRef);
-  useEffect24(() => api.onOwnerChange(setEpoch), [api]);
-  return h33(
+  useEffect26(() => api.onOwnerChange(setEpoch), [api]);
+  return h34(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5) },
     styleEl,
-    tabs?.supported() ? h33(RouteToTab, { host: host5, tabs, route: location2.route }) : h33(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
+    tabs?.supported() ? h34(RouteToTab, { host: host5, tabs, route: location2.route }) : h34(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
   );
 }
 function RouteToTab({ host: host5, tabs, route }) {
   const spec = route.view === "book" ? { book: route.book, at: route.at, mark: route.mark, q: route.q } : null;
   const leaving = route.view === "book" || route.view === "library";
-  useEffect24(() => {
+  useEffect26(() => {
     if (!leaving) return;
     let done = false;
     const run2 = () => {
@@ -15832,28 +16280,28 @@ function RouteToTab({ host: host5, tabs, route }) {
       if (!done) setTimeout(run2, 0);
     };
   }, [spec ? JSON.stringify(spec) : route.view]);
-  if (leaving) return h33("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  return h33("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (leaving) return h34("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  return h34("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h33("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
 }
 function BookTab({ ctx, api, host: host5, tab }) {
-  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState26(() => api.epoch()), rootRef = useRef25(null);
+  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef25(null);
   const styleEl = useSharedStyle(rootRef);
-  useEffect24(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect26(() => api.onOwnerChange(setEpoch), [api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
-  return h33(
+  return h34(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5), "data-book-tab": tab.bookId },
     styleEl,
-    elsewhere ? h33("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h33(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
+    elsewhere ? h34("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h34(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
   );
 }
 function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
   const route = location2.route;
-  const [state, setState] = useState26({ phase: "checking" }), [attempt, setAttempt] = useState26(0);
-  useEffect24(() => {
+  const [state, setState] = useState27({ phase: "checking" }), [attempt, setAttempt] = useState27(0);
+  useEffect26(() => {
     let live = true;
     setState({ phase: "checking" });
     if (!api.ownerOk()) {
@@ -15870,36 +16318,36 @@ function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
       live = false;
     };
   }, [attempt]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (route.view === "library") host5.navigate(DRIVE_BOOKS);
   }, [route.view]);
-  if (state.phase === "checking") return h33("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  if (state.phase === "down") return h33("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
+  if (state.phase === "checking") return h34("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  if (state.phase === "down") return h34("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
     alert: true,
     "data-unavailable": "",
-    children: h33("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
+    children: h34("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
   }));
-  if (route.view !== "book") return h33("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (route.view !== "book") return h34("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h33("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
-  return h33(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
+  return h34(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
 }
 function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location2, shown = true, write, canAsk, colors = false, down }) {
   const token = location2.token, address = useRef25(location2), seen = useRef25(shown), firstToken = useRef25(token), root = useRef25(null);
   address.current = location2;
   seen.current = shown;
   const onShow = () => seen.current && onScreen(root.current);
-  const [book, setBook] = useState26({ phase: "loading" }), [turn2, setTurn] = useState26(0);
-  const [prefs, setPrefs] = useState26(() => readPrefs(ctx.storage));
-  const [drawer, setDrawer] = useState26(null), [view, setView] = useState26(null), [note] = useState26(() => takeNote(api, bookId));
-  const [finding, setFinding] = useState26(() => Boolean(q)), [findKey, setFindKey] = useState26(0), [place, setPlace] = useState26(null), [version, setVersion] = useState26(0);
-  const [toast, setToast] = useState26(null), [said, setSaid] = useState26(""), [asking, setAsking] = useState26(null), [sending, setSending] = useState26(null), [notesItems, setNotesItems] = useState26([]);
-  const [verseHead, setVerseHead] = useState26(null), [refLabels, setRefLabels] = useState26(() => /* @__PURE__ */ new Map()), [color, setColor] = useState26(() => readColor(ctx.storage));
+  const [book, setBook] = useState27({ phase: "loading" }), [turn2, setTurn] = useState27(0);
+  const [prefs, setPrefs] = useState27(() => readPrefs(ctx.storage));
+  const [drawer, setDrawer] = useState27(null), [view, setView] = useState27(null), [note] = useState27(() => takeNote(api, bookId));
+  const [finding, setFinding] = useState27(() => Boolean(q)), [findKey, setFindKey] = useState27(0), [place, setPlace] = useState27(null), [version, setVersion] = useState27(0);
+  const [toast, setToast] = useState27(null), [said, setSaid] = useState27(""), [asking, setAsking] = useState27(null), [sending, setSending] = useState27(null), [notesItems, setNotesItems] = useState27([]);
+  const [verseHead, setVerseHead] = useState27(null), [refLabels, setRefLabels] = useState27(() => /* @__PURE__ */ new Map()), [color, setColor] = useState27(() => readColor(ctx.storage));
   const scroller = useRef25(null), head = useRef25(null), openers = useRef25({}), written = useRef25(null), reading = useRef25(null), toastTimer = useRef25(null), pager = useRef25(null), lastArea = useRef25(null);
   const paged = prefs.layout === "pages";
-  const room = useMemo18(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState26(false);
-  useLayoutEffect13(() => {
+  const room = useMemo18(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState27(false);
+  useLayoutEffect14(() => {
     if (!shown) return void 0;
     if (!room.enter(bookId)) return () => room.leave(bookId);
     setEntering(true);
@@ -15910,10 +16358,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       room.leave(bookId);
     };
   }, [shown, bookId]);
-  useEffect24(() => () => room.leave(bookId, { closed: true }), [bookId]);
+  useEffect26(() => () => room.leave(bookId, { closed: true }), [bookId]);
   const stashOwner = useMemo18(() => ownerKey(api.owner()), []);
   const saver = useMemo18(() => createPositionSaver({ bookId, storage: ctx.storage, owner: stashOwner, send: (spot) => !write ? Promise.resolve() : ownerKey(api.owner()) !== stashOwner ? Promise.reject(Object.assign(new Error("owner changed"), { code: "owner_changed" })) : api.put(`/books/${bookId}/position`, spot) }), [bookId, write]);
-  useEffect24(() => {
+  useEffect26(() => {
     let live = true;
     setBook({ phase: "loading" });
     api.get(`/books/${bookId}`).then((data2) => {
@@ -15928,14 +16376,14 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     };
   }, [bookId, turn2]);
   const data = book.data;
-  useEffect24(() => {
+  useEffect26(() => {
     if (data && write && !data.trashed) api.post(`/books/${bookId}/opened`).catch(() => {
     });
   }, [data]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (data?.title) address.current.named?.(data.title);
   }, [data]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!data || data.trashed) return;
     if (written.current !== null && written.current === token) return;
     const spine = data.spine, start = { spineIdx: firstReadable(spine), offset: 0 };
@@ -15950,7 +16398,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       if (stash) saver.flush(stash);
     }
   }, [data, token]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (token !== firstToken.current && q) {
       setFinding(true);
       setFindKey((n) => n + 1);
@@ -15976,7 +16424,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     saver.later(settle);
   }, [saver, settle]);
   const now = () => reading.current?.() ?? null;
-  useEffect24(() => {
+  useEffect26(() => {
     const hidden = () => {
       if (document.visibilityState === "hidden") saver.flush(now());
     };
@@ -15993,15 +16441,15 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       window.removeEventListener("beforeunload", unload);
     };
   }, [saver]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!shown) saver.flush(now());
   }, [shown, saver]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!shown) return;
     const focused = document.activeElement;
     if (!focused || focused === document.body || !onScreen(focused)) root.current?.querySelector("article.bk-text")?.focus({ preventScroll: true });
   }, [shown]);
-  useLayoutEffect13(() => () => {
+  useLayoutEffect14(() => () => {
     saver.flush(now());
     saver.dispose();
   }, [saver]);
@@ -16046,7 +16494,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     setToast(next);
     if (next) toastTimer.current = setTimeout(() => setToast(null), next.undo || next.open ? 8e3 : 5e3);
   }, []);
-  useEffect24(() => () => clearTimeout(toastTimer.current), []);
+  useEffect26(() => () => clearTimeout(toastTimer.current), []);
   const sendRef = useRef25(null), chatRef = useRef25(null);
   const onPickColor = useCallback12((next) => setColor(writeColor(ctx.storage, next)), [ctx.storage]);
   const onVerseHead = useCallback12((at2, words2) => setVerseHead((old) => old?.idx === at2 && old.label === words2 ? old : { idx: at2, label: words2 }), []);
@@ -16088,7 +16536,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       setFinding(true);
     }
   };
-  useEffect24(() => {
+  useEffect26(() => {
     if (!paged) return;
     const loose = (event) => {
       if (event.target !== document.body && event.target !== document.documentElement) return;
@@ -16103,7 +16551,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     return () => window.removeEventListener("keydown", loose);
   }, [paged, rtl]);
   const versed = Boolean(verseHead?.label);
-  useEffect24(() => {
+  useEffect26(() => {
     if (drawer !== "notes" || !versed || !data) return;
     let live = true;
     verseLabels(api, data, notesItems, true).then((map) => {
@@ -16114,18 +16562,18 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       live = false;
     };
   }, [drawer, notesItems, versed]);
-  const back = h33(IconButton, { icon: "back", label: "Back to Arcadia", onClick: () => host5.navigate(location2.back()) });
-  if (book.phase !== "ready") return h33(
+  const back = h34(IconButton, { icon: "back", label: "Back to Artifacts", onClick: () => host5.navigate(location2.back()) });
+  if (book.phase !== "ready") return h34(
     "div",
     { className: "bk-page" },
-    h33("div", { className: "bk-head bk-head--bare" }, back),
-    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h33("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
+    h34("div", { className: "bk-head bk-head--bare" }, back),
+    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
   );
-  if (data.trashed) return h33(
+  if (data.trashed) return h34(
     "div",
     { className: "bk-page" },
-    h33("div", { className: "bk-head bk-head--bare" }, back),
-    stateLine("This book is in the Trash.", { children: h33("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
+    h34("div", { className: "bk-head bk-head--bare" }, back),
+    stateLine("This book is in the Trash.", { children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
   );
   const idx = view?.idx ?? null, author = authorsText(data.authors);
   const lang = typeof data.language === "string" && LANG2.test(data.language) ? data.language : void 0;
@@ -16168,7 +16616,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     const from = window.location.hash;
     const out = await continueBookInChat(host5, { book: data, location: location3, quote, question: last2?.question ?? "", answer: last2?.answer ?? "" });
     if (out.ok) return;
-    const words2 = out.reason === "owner" ? "Arcadia isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
+    const words2 = out.reason === "owner" ? "Artifacts isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
     if (address.current.reveal) {
       try {
         address.current.reveal();
@@ -16186,12 +16634,12 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     } else offer({ text: words2 });
   };
   chatRef.current = toChat;
-  const drawerButton = (which, icon, label2) => h33(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
+  const drawerButton = (which, icon, label2) => h34(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
   const narrowed = Boolean(drawer || asking);
-  return h33(
+  return h34(
     "div",
     { className: "bk-reader", ref: root, onKeyDown: keys, "data-drawer": drawer ?? (asking ? "ask" : void 0), "data-layout": paged ? "pages" : "scroll", "data-entering": entering ? "" : void 0 },
-    h33(
+    h34(
       "div",
       { className: "bk__scroll", ref: scroller, onScroll: (event) => {
         if (paged) {
@@ -16204,25 +16652,25 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         head.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4);
         saver.later(settle);
       } },
-      h33(
+      h34(
         "header",
         { className: "bk-head", ref: head },
         back,
-        h33(
+        h34(
           "div",
           { className: "bk-head__text" },
-          h33("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h33("bdi", null, data.title)),
-          h33("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h33("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h33("bdi", null, where) : null)
+          h34("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h34("bdi", null, data.title)),
+          h34("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h34("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h34("bdi", null, where) : null)
         ),
-        h33(
+        h34(
           "div",
           { className: "bk-head__acts" },
-          h33(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
+          h34(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
           drawerButton("notes", "notebook", "Highlights and notes"),
           drawerButton("contents", "contents", "Contents"),
           drawerButton("text", "text", "Text settings")
         ),
-        finding && h33(FindRow, {
+        finding && h34(FindRow, {
           key: findKey,
           api,
           bookId,
@@ -16237,8 +16685,8 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onJump: (hit) => go(hit.spineIdx, { offset: hit.start, mark: { start: hit.matchStart, end: hit.matchEnd }, keepFocus: true })
         })
       ),
-      note && h33("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
-      idx !== null && h33(Chapter, {
+      note && h34("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
+      idx !== null && h34(Chapter, {
         key: idx,
         api,
         ctx,
@@ -16277,13 +16725,13 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         lastArea
       })
     ),
-    drawer && h33(
+    drawer && h34(
       Drawer,
       {
         which: drawer,
         onClose: closeDrawer,
         top: head.current?.offsetHeight ?? 0,
-        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h33(IconButton, {
+        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h34(IconButton, {
           icon: "toPage",
           label: "Send all highlights to a doc",
           "data-send-all": "",
@@ -16291,10 +16739,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onClick: (event) => sendHighlights(notesItems, null, event.currentTarget)
         }) : null
       },
-      drawer === "contents" ? h33(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
+      drawer === "contents" ? h34(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
         setDrawer(null);
         go(spineIdx, blockIdx === null || blockIdx === void 0 ? { top: true } : { block: blockIdx });
-      } }) : drawer === "notes" ? h33(NotesList, {
+      } }) : drawer === "notes" ? h34(NotesList, {
         api,
         bookId,
         version,
@@ -16314,9 +16762,9 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           go(item.spineIdx, { offset: item.start, ask: item.id });
         },
         onDelete: (item) => void deleteHighlight(api, bookId, item, { changed, offer, announce })
-      }) : h33(TextSettings, { prefs, setPref })
+      }) : h34(TextSettings, { prefs, setPref })
     ),
-    asking && h33(AskSide, {
+    asking && h34(AskSide, {
       key: asking.n,
       api,
       book: data,
@@ -16329,23 +16777,23 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         void ctx.os?.openExternal?.(url);
       }
     }),
-    sending && h33(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
-    toast && h33(
+    sending && h34(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
+    toast && h34(
       "div",
       { className: "bk-toast", role: "status", "data-toast": "" },
-      h33("span", null, toast.text),
-      toast.undo && h33("button", { type: "button", className: "wb-btn", onClick: () => {
+      h34("span", null, toast.text),
+      toast.undo && h34("button", { type: "button", className: "wb-btn", onClick: () => {
         const run2 = toast.undo;
         offer(null);
         void run2();
       } }, "Undo"),
-      toast.open && h33("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
+      toast.open && h34("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
         const run2 = toast.open;
         offer(null);
         run2();
       } }, "Open Doc")
     ),
-    h33("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
+    h34("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
   );
 }
 async function deleteHighlight(api, bookId, item, { changed, offer, announce, after }) {
@@ -16370,14 +16818,14 @@ async function deleteHighlight(api, bookId, item, { changed, offer, announce, af
 }
 function Drawer({ which, onClose, top, acts = null, children }) {
   const heading = useRef25(null), title = DRAWERS[which];
-  useEffect24(() => {
+  useEffect26(() => {
     heading.current?.focus({ preventScroll: true });
   }, [which]);
-  return h33(
+  return h34(
     "aside",
     { className: "bk-drawer", id: "bk-drawer", "aria-label": title, "data-drawer-panel": title, style: { top: `${top}px` } },
-    h33("div", { className: "bk-drawer__head" }, h33("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h33(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
-    h33("div", { className: "bk-drawer__body" }, children)
+    h34("div", { className: "bk-drawer__head" }, h34("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h34(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
+    h34("div", { className: "bk-drawer__body" }, children)
   );
 }
 function Contents({ book, idx, block, choose }) {
@@ -16385,14 +16833,14 @@ function Contents({ book, idx, block, choose }) {
   const items = useMemo18(() => outline(book), [book]);
   const current = useMemo18(() => entryAt(items, idx, block), [items, idx, block]);
   const tree = useMemo18(() => nestToc(items), [items]);
-  const [open2, setOpen] = useState26(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
+  const [open2, setOpen] = useState27(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
   const nav = useRef25(null);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!current) return;
     const want = ancestorsOf(items, current).map((entry) => entry.ord);
     setOpen((old) => want.every((ord) => old.has(ord)) ? old : /* @__PURE__ */ new Set([...old, ...want]));
   }, [current?.ord]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     const item = nav.current?.querySelector("[aria-current]"), body = nav.current?.closest(".bk-drawer__body");
     if (!item || !body) return;
     const a = item.getBoundingClientRect(), b = body.getBoundingClientRect();
@@ -16407,88 +16855,88 @@ function Contents({ book, idx, block, choose }) {
     return next;
   });
   const numbers = (nodes) => nodes.length > 1 && nodes.every((node) => !node.children.length && BARE4.test(node.entry.label) && typeof node.entry.spineIdx === "number");
-  const list = (nodes, top) => !top && numbers(nodes) ? h33("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h33(
+  const list = (nodes, top) => !top && numbers(nodes) ? h34("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h34(
     "li",
     { key: entry.ord },
-    h33("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
-  ))) : h33("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
+    h34("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
+  ))) : h34("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
     const entry = node.entry, folded = node.children.length > 0 && !open2.has(entry.ord);
-    return h33(
+    return h34(
       "li",
       { key: entry.ord, className: node.children.length ? "bk-toc__branch" : void 0 },
-      h33(
+      h34(
         "div",
         { className: "bk-toc__row" },
-        node.children.length ? h33(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
-        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h33("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h33("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
+        node.children.length ? h34(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
+        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h34("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h34("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
       ),
       node.children.length && !folded ? list(node.children, false) : null
     );
   }));
-  return h33("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h33("p", { className: "bk-state" }, "This book has no contents list."));
+  return h34("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h34("p", { className: "bk-state" }, "This book has no contents list."));
 }
 function TextSettings({ prefs, setPref }) {
-  const choices = (key, label, items) => h33(
+  const choices = (key, label, items) => h34(
     "div",
     { className: "bk-set", role: "group", "aria-label": label },
-    h33("p", { className: "bk-set__label" }, label),
-    h33("div", { className: "bk-set__row" }, ...items.map((item) => h33("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
+    h34("p", { className: "bk-set__label" }, label),
+    h34("div", { className: "bk-set__row" }, ...items.map((item) => h34("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
   );
-  return h33(
+  return h34(
     "div",
     { className: "bk-settings" },
     choices("layout", "Layout", LAYOUTS),
     prefs.layout === "pages" ? choices("spread", "Pages", SPREADS) : null,
-    prefs.layout === "pages" ? h33(
+    prefs.layout === "pages" ? h34(
       "label",
       { className: "bk-check bk-set" },
-      h33("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
-      h33(
+      h34("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
+      h34(
         "span",
         null,
-        h33("span", { className: "bk-check__label" }, "Start sections on a new page"),
-        h33("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
+        h34("span", { className: "bk-check__label" }, "Start sections on a new page"),
+        h34("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
       )
     ) : null,
     choices("size", "Text size", SIZES),
     choices("width", "Line width", WIDTHS),
-    h33(
+    h34(
       "label",
       { className: "bk-check bk-set" },
-      h33("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
-      h33(
+      h34("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
+      h34(
         "span",
         null,
-        h33("span", { className: "bk-check__label" }, "Justify"),
-        h33("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
+        h34("span", { className: "bk-check__label" }, "Justify"),
+        h34("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
       )
     ),
-    h33(
+    h34(
       "label",
       { className: "bk-check bk-set" },
-      h33("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
-      h33(
+      h34("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
+      h34(
         "span",
         null,
-        h33("span", { className: "bk-check__label" }, "Drop capitals"),
-        h33("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
+        h34("span", { className: "bk-check__label" }, "Drop capitals"),
+        h34("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
       )
     ),
-    h33(
+    h34(
       "label",
       { className: "bk-check" },
-      h33("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
-      h33(
+      h34("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
+      h34(
         "span",
         null,
-        h33("span", { className: "bk-check__label" }, "Show the author's italics"),
-        h33("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Arcadia.")
+        h34("span", { className: "bk-check__label" }, "Show the author's italics"),
+        h34("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Artifacts.")
       )
     )
   );
 }
 var Part = memo4(function Part2({ blocks, options, start, end }) {
-  return h33("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h33, options));
+  return h34("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h34, options));
 }, (a, b) => a.blocks === b.blocks && a.options.hidden === b.options.hidden && a.openNote === b.openNote && a.openCard === b.openCard && a.options.Image === b.options.Image && a.options.openings === b.options.openings);
 var clipFrom = (g) => Math.max(0, g.left - Math.floor(g.gap / 2) + 1);
 var clipTo = (g) => Math.min(g.width, g.left + g.articleWidth + Math.floor(g.gap / 2) - 1);
@@ -16542,19 +16990,19 @@ var Chapter = memo4(function Chapter2({
   onHead = null
 }) {
   const spine = book.spine[idx], meta = spine.parts ?? [];
-  const [first] = useState26(() => cachedParts(api, book, idx));
-  const [parts, setParts] = useState26(first.parts), [phase, setPhase] = useState26(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState26(null);
+  const [first] = useState27(() => cachedParts(api, book, idx));
+  const [parts, setParts] = useState27(first.parts), [phase, setPhase] = useState27(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState27(null);
   const partsTotal = Math.max(1, meta.length);
-  const [want, setWant] = useState26(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
-  const [open2, setOpen] = useState26(null), [retry, setRetry] = useState26(0);
-  const [items, setItems] = useState26([]), [active, setActive] = useState26(null), [ranges, setRanges] = useState26(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState26(0);
-  const [article, setArticle] = useState26(null), [page, setPage] = useState26(null);
+  const [want, setWant] = useState27(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
+  const [open2, setOpen] = useState27(null), [retry, setRetry] = useState27(0);
+  const [items, setItems] = useState27([]), [active, setActive] = useState27(null), [ranges, setRanges] = useState27(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState27(0);
+  const [article, setArticle] = useState27(null), [page, setPage] = useState27(null);
   const sentinel = useRef25(null), placedFor = useRef25(null), markers = useRef25(null), digest = useRef25(first.digest), stopMark2 = useRef25(null);
-  const [painter] = useState26(() => ({}));
-  const [box, setBox] = useState26(null), [clip2, setClip] = useState26(null), [area, setArea] = useState26(() => lastArea.current);
-  const [spread, setSpread] = useState26(0), [columns, setColumns] = useState26(1), [reflow, setReflow] = useState26(0);
+  const [painter] = useState27(() => ({}));
+  const [box, setBox] = useState27(null), [clip2, setClip] = useState27(null), [area, setArea] = useState27(() => lastArea.current);
+  const [spread, setSpread] = useState27(0), [columns, setColumns] = useState27(1), [reflow, setReflow] = useState27(0);
   const keptFor = useRef25(null);
-  const anchor = useRef25(null), arrived = useRef25(Boolean(target.turned)), shown = useRef25(0), waiting2 = useRef25(0), [ready, setReady] = useState26(null);
+  const anchor = useRef25(null), arrived = useRef25(Boolean(target.turned)), shown = useRef25(0), waiting2 = useRef25(0), [ready, setReady] = useState27(null);
   shown.current = spread;
   const geometry = useMemo18(
     () => paged && area ? pageGeometry({ ...area, size: sizePx(prefs), em: widthEm(prefs), spread: prefs.spread, narrowed }) : null,
@@ -16568,17 +17016,17 @@ var Chapter = memo4(function Chapter2({
   };
   const Image = useMemo18(() => makeBookImage(api, book.id), [api, book.id]);
   const fetchPart = useCallback12((spineIdx, k) => partOf(api, book.id, spineIdx, k), [api, book.id]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, []);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (article && !target.keepFocus) focusText();
   }, [article]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (paged || target.end) setWant(partsTotal);
     else if (target.offset !== void 0 || target.block !== void 0) setWant((k) => Math.max(k, partFor(meta, target) + 1));
   }, [n, paged]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!spine.available || parts.length >= Math.min(want, Math.max(1, meta.length))) {
       if (spine.available && parts.length) setPhase("ready");
       return;
@@ -16599,7 +17047,7 @@ var Chapter = memo4(function Chapter2({
       live = false;
     };
   }, [want, parts.length, retry]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (phase !== "ready") return;
     const later = setTimeout(() => {
       for (const step of [1, -1]) {
@@ -16609,7 +17057,7 @@ var Chapter = memo4(function Chapter2({
     }, 120);
     return () => clearTimeout(later);
   }, [phase]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!spine.available) return;
     let live = true;
     api.get(`/books/${book.id}/highlights`, { spine: idx }).then((out) => {
@@ -16621,7 +17069,7 @@ var Chapter = memo4(function Chapter2({
     };
   }, [version]);
   const anchors = parts[0]?.anchors ?? {};
-  useEffect24(() => {
+  useEffect26(() => {
     if (target.anchor === void 0 || !parts.length) return;
     const block = Object.prototype.hasOwnProperty.call(anchors, target.anchor) ? anchors[target.anchor] : null;
     if (typeof block === "number") setWant((k) => Math.max(k, partFor(meta, { block }) + 1));
@@ -16748,7 +17196,7 @@ var Chapter = memo4(function Chapter2({
     onAsk({ passage, highlightId: saved2?.id ?? null, turns: saved2?.asks ?? [], context: contextOf(passage.start, passage.end), from, shown: verses.words(passage.quote, passage.start) });
   };
   const askItem = useCallback12((item, from) => askAbout.current(passageOfItem(book, item, chapterTitle(book, idx)), item, from), []);
-  const card = activeItem && cardLeaf !== null ? h33(HighlightCard, {
+  const card = activeItem && cardLeaf !== null ? h34(HighlightCard, {
     key: `hl-${activeItem.id}`,
     item: activeItem,
     write,
@@ -16773,12 +17221,12 @@ var Chapter = memo4(function Chapter2({
     onExternal,
     noteOpen: (leaf, to) => Boolean(open2 && open2.leaf === leaf && open2.to.spine === to.spine && open2.to.id === to.id),
     after: (leaf) => [
-      open2 && open2.leaf === leaf ? h33(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
+      open2 && open2.leaf === leaf ? h34(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
       card && cardLeaf === leaf ? card : null
     ]
   }), [Image, hidden, openings2, onNote, onInternal, onExternal, open2, card, cardLeaf]);
   const asked = asking ? items.find((item) => item.id === asking.highlightId || item.spineHref === asking.passage.spineHref && item.start === asking.passage.start && item.end === asking.passage.end) ?? null : null;
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!article) return;
     const shownItems = asking && !asked ? [...items, { id: "bk-asking", start: asking.passage.start, end: asking.passage.end }] : items;
     const ranges2 = paint(article, shownItems, active?.id ?? (asking ? asked?.id ?? "bk-asking" : null), painter);
@@ -16786,7 +17234,7 @@ var Chapter = memo4(function Chapter2({
     setRanges(ranges2);
     setPainted((k) => k + 1);
   }, [article, parts, items, active?.id, open2, cardLeaf, asking?.n, asked?.id]);
-  useEffect24(() => () => {
+  useEffect26(() => () => {
     unpaint(painter);
     stopMark2.current?.();
   }, []);
@@ -16819,7 +17267,7 @@ var Chapter = memo4(function Chapter2({
     if (parts.length < partFor(meta, { block }) + 1) return void 0;
     return article.querySelector(`[data-i="${block}"]`) ?? [...article.querySelectorAll("[data-leaf]")].filter((node) => Number(node.dataset.i) <= block).at(-1) ?? null;
   };
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (paged || placedFor.current === n || !parts.length || !article) return;
     if (target.top || target.end) {
       placedFor.current = n;
@@ -16854,7 +17302,7 @@ var Chapter = memo4(function Chapter2({
     if (target.quiet) turned(spot);
     else placed(spot);
   }, [paged, parts.length, n, article]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!box) return;
     const read = () => setArea((old) => {
       const width = box.clientWidth, height = box.clientHeight;
@@ -16876,7 +17324,7 @@ var Chapter = memo4(function Chapter2({
       watch.disconnect();
     };
   }, [box]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!paged || !article || typeof MutationObserver !== "function") return;
     let frame = 0;
     const watch = new MutationObserver(() => {
@@ -16892,7 +17340,7 @@ var Chapter = memo4(function Chapter2({
     };
   }, [paged, article]);
   const complete = parts.length >= Math.max(1, meta.length) || phase === "more-error";
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!paged || placedFor.current === n || !article || !geometry || !parts.length || !complete) return;
     const count2 = columnCount(article, sentinel.current, geometry), last2 = Math.max(0, Math.ceil(count2 / geometry.pages) - 1);
     setColumns(count2);
@@ -16935,7 +17383,7 @@ var Chapter = memo4(function Chapter2({
       });
     }
   }, [paged, parts.length, n, article, geometry, complete]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!paged || placedFor.current !== n || !article || !geometry || !anchor.current) return;
     if (asking && keptFor.current !== asking.n) {
       keptFor.current = asking.n;
@@ -16945,11 +17393,11 @@ var Chapter = memo4(function Chapter2({
     setColumns(count2);
     setSpread(Math.min(last2, spreadOfColumn(columnOfOffset(article, anchor.current.offset, geometry), geometry)));
   }, [paged, geometry, reflow, parts.length, open2?.phase, cardLeaf]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!paged || !article) return;
     if (open2?.phase === "ready" || open2?.phase === "failed") reveal(article.querySelector(".bk-noteopen"));
   }, [paged, open2?.phase]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (paged && article && cardLeaf !== null) reveal(article.querySelector(".bk-hlcard"));
   }, [paged, cardLeaf, active?.id]);
   const turnTo = (step) => {
@@ -16971,7 +17419,7 @@ var Chapter = memo4(function Chapter2({
   };
   const turnRef = useRef25(turnTo);
   turnRef.current = turnTo;
-  useEffect24(() => {
+  useEffect26(() => {
     if (!paged) return;
     const mine = { turn: (step) => turnRef.current(step) };
     pager.current = mine;
@@ -16979,7 +17427,7 @@ var Chapter = memo4(function Chapter2({
       if (pager.current === mine) pager.current = null;
     };
   }, [paged]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!paged || !box) return;
     const turner = createWheelTurner();
     const wheel = (event) => {
@@ -16999,7 +17447,7 @@ var Chapter = memo4(function Chapter2({
     const focused = document.activeElement;
     if (article?.contains(focused)) reveal(focused);
   };
-  useEffect24(() => {
+  useEffect26(() => {
     const node = sentinel.current;
     if (paged || !node || phase !== "ready" || parts.length >= meta.length || typeof IntersectionObserver !== "function") return;
     const watch = new IntersectionObserver((entries) => {
@@ -17008,11 +17456,11 @@ var Chapter = memo4(function Chapter2({
     watch.observe(node);
     return () => watch.disconnect();
   }, [paged, phase, parts.length]);
-  useEffect24(() => {
+  useEffect26(() => {
     if (target.open && items.some((item) => item.id === target.open) && placedFor.current === n) setActive({ id: target.open, focusNote: false });
   }, [items, n, parts.length, spread]);
   const askedFor = useRef25(null);
-  useEffect24(() => {
+  useEffect26(() => {
     if (!target.ask || askedFor.current === n || placedFor.current !== n) return;
     const item = items.find((row) => row.id === target.ask);
     if (item) {
@@ -17073,8 +17521,8 @@ var Chapter = memo4(function Chapter2({
   const holds = (k) => Boolean(cardLeaf !== null && (inPart(meta[k], cardLeaf) || meta.length < 2));
   const rtl = dir === "rtl";
   const g = geometry;
-  const [column, setColumn] = useState26(0);
-  useLayoutEffect13(() => {
+  const [column, setColumn] = useState27(0);
+  useLayoutEffect14(() => {
     if (paged || !article) return;
     const read = () => setColumn(article.clientWidth);
     read();
@@ -17096,7 +17544,7 @@ var Chapter = memo4(function Chapter2({
       transform: `translateX(${(rtl ? 1 : -1) * spread * g.spreadPitch}px)`
     } : {}
   };
-  const text = h33(
+  const text = h34(
     "article",
     {
       className: `bk-text${prefs.italics ? " bk--italics" : ""}${prefs.breaks ? "" : " bk--runon"} ${typesetClasses(prefs, g ? g.measure : column, sizePx(prefs))}`,
@@ -17115,10 +17563,10 @@ var Chapter = memo4(function Chapter2({
       "data-placed": paged && ready === n ? "" : void 0
     },
     phase === "loading" && !parts.length && stateLine("Opening the chapter\u2026"),
-    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h33("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
     phase === "unavailable" && stateLine(warning || problem?.code === "chapter_unavailable" && problem.message || "This chapter couldn't be read when the book was imported.", { "data-chapter-unavailable": "" }),
     empty && stateLine("This chapter has no text.", { "data-chapter-empty": "" }),
-    ...parts.map((part, k) => h33(Part, {
+    ...parts.map((part, k) => h34(Part, {
       key: k,
       blocks: part.blocks,
       options,
@@ -17128,10 +17576,10 @@ var Chapter = memo4(function Chapter2({
       openCard: holds(k) ? card : null
     })),
     phase === "more" && stateLine("Loading the rest of the chapter\u2026"),
-    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h33("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
-    h33("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
+    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    h34("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
   );
-  const marks = h33(Marks, {
+  const marks = h34(Marks, {
     article,
     page,
     ranges,
@@ -17142,7 +17590,7 @@ var Chapter = memo4(function Chapter2({
     geometry: g,
     onOpen: (id, from) => setActive((old) => old?.id === id ? null : { id, focusNote: false, from })
   });
-  const selection = h33(SelectionBar, {
+  const selection = h34(SelectionBar, {
     article,
     page,
     view: paged ? clip2 : scroller.current,
@@ -17157,22 +17605,22 @@ var Chapter = memo4(function Chapter2({
   });
   useVerseNumbers({ article, verses, view: paged ? clip2 : scroller.current, paged, spread, scroller, reveal });
   useVerseHead({ article, verses, paged, geometry: g, spread, spreads, placed: !paged || ready === n, scroller, head, onHead: (words2) => onHead?.(idx, words2) });
-  if (!paged) return h33(
+  if (!paged) return h34(
     "div",
     { className: "bk-page", ref: setPage },
     text,
     marks,
     selection,
-    h33(
+    h34(
       "nav",
       { className: "bk-foot", "aria-label": "Chapters", dir },
-      prev !== null ? h33("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h33("span", { dir: "auto" }, chapterTitle(book, prev))) : h33("span", null),
-      next !== null ? h33("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h33("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h33("span", { className: "bk-foot__end" }, "The end of the book.")
+      prev !== null ? h34("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h34("span", { dir: "auto" }, chapterTitle(book, prev))) : h34("span", null),
+      next !== null ? h34("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h34("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h34("span", { className: "bk-foot__end" }, "The end of the book.")
     )
   );
   const atStart = spread === 0 && nextTurnable(book.spine, idx, -1) === null, atLast = spread >= spreads - 1 && nextTurnable(book.spine, idx, 1) === null;
   const clipBox = g ? { top: `${g.padTop}px`, height: `${g.columnHeight}px`, left: `${clipFrom(g)}px`, width: `${clipTo(g) - clipFrom(g)}px` } : { visibility: "hidden" };
-  const chevron2 = (step, side) => h33(IconButton, {
+  const chevron2 = (step, side) => h34(IconButton, {
     icon: step < 0 ? "previous" : "next",
     className: "bk-turn",
     label: step < 0 ? "Previous page" : "Next page",
@@ -17182,28 +17630,28 @@ var Chapter = memo4(function Chapter2({
     onClick: () => turnTo(step)
   });
   const foot = g ? { marginInlineStart: `${g.left}px`, width: `${g.articleWidth}px` } : void 0;
-  return h33(
+  return h34(
     "div",
     { className: "bk-page bk-page--pages", ref: setPage },
-    h33(
+    h34(
       "div",
       { className: "bk-pages", ref: setBox, "data-pages-area": "" },
-      h33("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
+      h34("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
       chevron2(rtl ? 1 : -1, "left"),
       chevron2(rtl ? -1 : 1, "right")
     ),
     marks,
     selection,
     // The page count and the book's progress hairline (foot.mjs); the place is named once, in the header.
-    h33(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
+    h34(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
   );
 });
 function NoteOpen({ note, options, onClose }) {
   const box = useRef25(null);
-  useEffect24(() => {
+  useEffect26(() => {
     if (note.phase === "ready") box.current?.focus({ preventScroll: true });
   }, [note.phase]);
-  return h33(
+  return h34(
     "aside",
     {
       className: "bk-noteopen",
@@ -17221,8 +17669,8 @@ function NoteOpen({ note, options, onClose }) {
         }
       }
     },
-    h33(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
-    note.phase === "loading" ? h33("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h33("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h33, options)
+    h34(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
+    note.phase === "loading" ? h34("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h34("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h34, options)
   );
 }
 
@@ -17425,8 +17873,8 @@ function createBookTabs({ host: host5, storage = null, owner, render, title = as
 // src/index.mjs
 var intent = { current: null };
 function useHashRoute() {
-  const [hash, setHash] = useState27(() => window.location.hash);
-  useEffect25(() => {
+  const [hash, setHash] = useState28(() => window.location.hash);
+  useEffect27(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
@@ -17435,7 +17883,7 @@ function useHashRoute() {
   return useMemo19(() => parseRoute(hash), [hash]);
 }
 function ReadOnly({ api, reason }) {
-  const [state, setState] = useState27(null);
+  const [state, setState] = useState28(null);
   const run2 = async () => {
     setState("busy");
     try {
@@ -17445,31 +17893,31 @@ function ReadOnly({ api, reason }) {
       setState("failed");
     }
   };
-  return h34("div", { className: "wb__inner" }, h34(
+  return h35("div", { className: "wb__inner" }, h35(
     "div",
     { className: "wb-banner", role: "status", "data-read-only": reason ?? "" },
-    h34("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
-    h34("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
+    h35("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
+    h35("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
   ));
 }
 function Unavailable({ onRetry, checking }) {
-  return h34(
+  return h35(
     "div",
     { className: "wb__inner" },
-    h34("h1", { className: "wb__title" }, "Arcadia"),
-    h34(
+    h35("h1", { className: "wb__title" }, "Artifacts"),
+    h35(
       "p",
       { className: "wb-state wb-state--big", role: "alert", "data-unavailable": "" },
-      h34("span", null, `${UNAVAILABLE}.`),
-      h34("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry")
+      h35("span", null, `${UNAVAILABLE}.`),
+      h35("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry")
     )
   );
 }
 function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
-  const [offer, setOffer] = useState27(null), [down, setDown] = useState27(null), [attempt, setAttempt] = useState27(0), [checking, setChecking] = useState27(true);
+  const [offer, setOffer] = useState28(null), [down, setDown] = useState28(null), [attempt, setAttempt] = useState28(0), [checking, setChecking] = useState28(true);
   const caps = offer?.caps ?? null;
   const guard = useRef26(null);
-  useEffect25(() => {
+  useEffect27(() => {
     let live = true;
     setChecking(true);
     if (!api.ownerOk()) {
@@ -17539,25 +17987,25 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
     }
   }), [ctx, api, offer, tabs, siteTabs, panel]);
   let view = null;
-  if (down) view = h34(Unavailable, { checking, onRetry: () => {
+  if (down) view = h35(Unavailable, { checking, onRetry: () => {
     setOffer(null);
     setAttempt((n) => n + 1);
   } });
-  else if (!caps) view = h34("div", { className: "wb__inner" }, h34("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Arcadia\u2026"));
-  else if (route.view === "drive") view = h34(DriveHome, { route });
-  else if (route.view === "drive-file") view = h34(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
-  else if (route.view === "page") view = h34(PageView, { pageId: route.page, rev: route.rev, key: route.page });
-  else if (route.view === "unavailable") view = h34(
+  else if (!caps) view = h35("div", { className: "wb__inner" }, h35("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Artifacts\u2026"));
+  else if (route.view === "drive") view = h35(DriveHome, { route });
+  else if (route.view === "drive-file") view = h35(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
+  else if (route.view === "page") view = h35(PageView, { pageId: route.page, rev: route.rev, key: route.page });
+  else if (route.view === "unavailable") view = h35(
     "div",
     { className: "wb__inner" },
-    h34("h1", { className: "wb__title" }, "Arcadia"),
-    h34("p", { className: "wb-state wb-state--big", role: "alert" }, h34("span", null, "This link is unavailable."), h34("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Arcadia"))
+    h35("h1", { className: "wb__title" }, "Artifacts"),
+    h35("p", { className: "wb-state wb-state--big", role: "alert" }, h35("span", null, "This link is unavailable."), h35("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Artifacts"))
   );
-  return h34(App.Provider, { value: app }, h34("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h34(ReadOnly, { api, reason: offer.reason }), view));
+  return h35(App.Provider, { value: app }, h35("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h35(ReadOnly, { api, reason: offer.reason }), view));
 }
-function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Arcadia" }) {
-  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef26(null), [inlineStyle, setInlineStyle] = useState27(false);
-  useLayoutEffect14(() => {
+function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
+  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState28(() => api.epoch()), rootRef = useRef26(null), [inlineStyle, setInlineStyle] = useState28(false);
+  useLayoutEffect15(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
       setInlineStyle(true);
@@ -17565,8 +18013,8 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Arcadia" }) {
     }
     return retainStyle(doc);
   }, []);
-  useEffect25(() => api.onOwnerChange(setEpoch), [api]);
-  useEffect25(() => {
+  useEffect27(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect27(() => {
     if (moved) {
       try {
         window.location.replace("#" + moved);
@@ -17575,11 +18023,11 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Arcadia" }) {
       }
     }
   }, [moved]);
-  return h34("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h34("style", null, css), !moved && h34(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
+  return h35("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h35("style", null, css), !moved && h35(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
 }
 var index_default = {
   id: "workbench",
-  name: "Arcadia",
+  name: "Artifacts",
   register(ctx) {
     const api = createApi(ctx, host4);
     const driveApi = createDriveApi(api);
@@ -17587,27 +18035,28 @@ var index_default = {
       host: host4,
       storage: ctx.storage,
       owner: () => ownerKey(api.owner()),
-      render: (tab) => h34(BookTab, { ctx, api, host: host4, tab }),
+      render: (tab) => h35(BookTab, { ctx, api, host: host4, tab }),
       title: async (bookId) => (await api.get(`/books/${bookId}`))?.title ?? null
     });
-    const siteTabs = createSiteTabs({ host: host4, owner: () => ownerKey(api.owner()), render: (tab) => h34(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
-    const panel = createDrivePanel({ host: host4, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h34(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
+    const onFront = (item) => void driveApi.opened(item);
+    const siteTabs = createSiteTabs({ host: host4, onFront, owner: () => ownerKey(api.owner()), render: (tab) => h35(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
+    const panel = createDrivePanel({ host: host4, onFront, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h35(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));
     } }) });
     const stopNews = listenForNews(host4), stopNav = offerNavRow(ctx, { path: DRIVE_ROUTE });
     registerSiteCard(ctx, { api, drive: driveApi, siteTabs, panel, host: host4 });
-    ctx.register({ id: "drive", area: "routes", title: "Arcadia", data: { path: DRIVE_ROUTE }, render: () => h34(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Arcadia" }) });
-    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h34(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
-    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h34(BooksRoute, { ctx, api, host: host4, tabs }) });
+    ctx.register({ id: "drive", area: "routes", title: "Artifacts", data: { path: DRIVE_ROUTE }, render: () => h35(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Artifacts" }) });
+    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h35(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
+    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h35(BooksRoute, { ctx, api, host: host4, tabs }) });
     const command = (id, label, path, keywords) => ctx.register({ id, area: PALETTE_AREA, data: { id, label, keywords, run: () => host4.navigate(path) } });
-    command("open-drive", "Open Arcadia", DRIVE_ROUTE, ["meadows", "drive", "files", "documents", "spaces", "library"]);
-    command("new-drive-folder", "New folder in Arcadia", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
-    command("upload-drive-file", "Upload file to Arcadia", DRIVE_ROUTE, ["drive", "upload", "file", "pdf", "epub"]);
+    command("open-drive", "Open Artifacts", DRIVE_ROUTE, ["arcadia", "meadows", "drive", "files", "documents", "spaces", "library"]);
+    command("new-drive-folder", "New folder in Artifacts", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
+    command("upload-drive-file", "Upload file to Artifacts", DRIVE_ROUTE, ["drive", "upload", "file", "pdf", "epub"]);
     command("open-videos", "Videos", buildDriveRoute({ kind: "video" }), ["videos", "video", "films", "film", "movies"]);
     command("open-sites", "Sites", buildDriveRoute({ kind: "site" }), ["sites", "site", "html", "web", "pages", "drive"]);
     command("open-pages", "Open Docs", buildDriveRoute({ kind: "page" }), ["docs", "pages", "notes", "writing"]);
-    command("open-drive-trash", "Open Arcadia Trash", buildDriveRoute({ view: "trash" }), ["drive", "trash", "restore"]);
+    command("open-drive-trash", "Open Artifacts Trash", buildDriveRoute({ view: "trash" }), ["drive", "trash", "restore"]);
     if (canContinueInChat(host4)) {
       for (const entry of allWorkRefResolvers(api)) {
         try {
@@ -17654,7 +18103,7 @@ var index_default = {
       const actions = chatActions ? chatSaveActions(api, caps) : [];
       if (!actions.length) return;
       try {
-        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h34(SaveHost, { api }) })];
+        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h35(SaveHost, { api }) })];
       } catch {
         dropSaves();
       }
@@ -17670,14 +18119,19 @@ var index_default = {
         return /* @__PURE__ */ new Set();
       }
     };
-    const SharedAskRail = (props) => h34(AskRail, { ...props, capabilities: offered, api });
-    const SharedUniversalProposeRail = (props) => h34(UniversalProposeRail, { ...props, capabilities: offered, api });
+    const SharedAskRail = (props) => h35(AskRail, { ...props, capabilities: offered, api });
+    const SharedUniversalProposeRail = (props) => h35(UniversalProposeRail, { ...props, capabilities: offered, api });
     const showBook = (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));
     };
     const pictures = createHoverPictures({ api, drive: driveApi, files: ctx.files, storage: ctx.storage });
-    const stopLibrary = offerToBrowser(ctx, { api, drive: driveApi, pictures, host: host4, title: "Arcadia", openBeside: (spec) => panel.open(spec), showBook });
+    const stopKept = [
+      keptPictures.onDoubt(() => driveApi.items({ view: "all", kind: "all" })),
+      onNews(() => keptPictures.doubt()),
+      keptPictures.onOld(async (item, at) => isSite(item) && (parseRefresh((await driveApi.siteRead(item.id, REFRESH_FILE))?.text)?.at ?? 0) * 1e3 > at)
+    ];
+    const stopLibrary = offerToBrowser(ctx, { api, drive: driveApi, pictures, host: host4, title: "Artifacts", openBeside: (spec) => panel.open(spec), showBook });
     const handshake = {
       v: 1,
       capabilities: async () => [...await offered()].sort(),
@@ -17725,8 +18179,10 @@ var index_default = {
         getFileContentJson: driveApi.getFileContentJson,
         // A row of the sidebar opens beside the chat. False: there is no room or no such thing, so open its page.
         openBeside: ({ kind: kind4, id, title } = {}) => panel.open({ kind: kind4, id, title }),
+        // What the message box is handed for a row of `items`, or null (chat.mjs).
+        attachRef,
         getPage: (nodeId) => api.node(nodeId),
-        // And a site or a book drawn as Arcadia draws it (hover-picture.mjs).
+        // And a site or a book drawn as Artifacts draws it (hover-picture.mjs).
         picture: pictures,
         updateFile: driveApi.updateFile
       }
@@ -17747,6 +18203,7 @@ var index_default = {
       tabs.dispose();
       siteTabs.dispose();
       stopNews();
+      stopKept.forEach((stop) => stop());
       stopNav();
       stopLibrary();
       panel.dispose();

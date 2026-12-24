@@ -6,7 +6,7 @@ export const BOOKS_ROUTE = '/books';
 export const BOOKS_TAB = '/drive?kind=book';
 export const DRIVE_BOOKS = buildDriveRoute({kind:'book'});
 
-// Only an Arcadia listing can be a return address. Drop one-shot actions such as creating a folder.
+// Only an Artifacts listing can be a return address. Drop one-shot actions such as creating a folder.
 export function bookReturnPath(from) {
   const {view, folder, driveView, kind, q} = parseRoute(from);
   return view === 'drive' ? buildDriveRoute({folder, view:driveView, kind, q}) : DRIVE_BOOKS;

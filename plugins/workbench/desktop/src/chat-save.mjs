@@ -112,11 +112,11 @@ export async function sendOnce(send, {onChecking, sleep = pause, waits = LOST_RE
 export function saveProblemText(problem, what = 'artifact') {
   const code = problem?.code;
   if (code === 'size_limit') return what === 'artifact' ? 'This preview is larger than 512 KiB, so it can’t be saved to Docs.' : 'This text is larger than 256 KiB, so it can’t be saved as a doc.';
-  if (code === 'unsupported_owner' || code === 'owner_changed' || code === 'missing_backend') return what === 'artifact' ? 'Saving to Docs isn’t available on this connection.' : 'Arcadia isn’t available on this connection.';
-  if (code === 'busy') return what === 'artifact' ? 'Docs are busy. Try again in a moment.' : 'Arcadia is busy. Try again in a moment.';
+  if (code === 'unsupported_owner' || code === 'owner_changed' || code === 'missing_backend') return what === 'artifact' ? 'Saving to Docs isn’t available on this connection.' : 'Artifacts isn’t available on this connection.';
+  if (code === 'busy') return what === 'artifact' ? 'Docs are busy. Try again in a moment.' : 'Artifacts is busy. Try again in a moment.';
   if (code === 'offline') return 'Couldn’t confirm the save. Try again; it won’t be saved twice.';
   if (code === 'stale_base') return 'That doc changed since this dialog opened. Close and try again, or save as a new doc.';
-  if (code === 'receipt_mismatch') return 'An earlier try of this save went through with other details. Close this and look in Arcadia.';
+  if (code === 'receipt_mismatch') return 'An earlier try of this save went through with other details. Close this and look in Artifacts.';
   if (code === 'invalid_input' && typeof problem?.message === 'string' && problem.message) return problem.message;
   return 'Couldn’t save it.';
 }

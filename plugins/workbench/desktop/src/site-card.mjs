@@ -1,6 +1,6 @@
 // The card under a reply that made or changed a site: one quiet row that opens it. Hermes ends the reply with the line
 // skills/meadows-sites hands it: ::site{id="fl_…" version="3" title="Reading log"}. The app's transcript.directives area
-// gives that line to `render`; it only points. The title and the version shown are Arcadia's own, never the line's.
+// gives that line to `render`; it only points. The title and the version shown are Artifacts' own, never the line's.
 // It looks like the document card of the documents plugin (canvas card.mjs): a hairline, no fill, no italic.
 import { createElement as h, useEffect, useState } from 'react';
 import { buildDriveRoute } from './route.mjs';

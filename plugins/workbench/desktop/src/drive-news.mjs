@@ -1,4 +1,4 @@
-// Something in Arcadia may just have been saved: Hermes finished a tool or an answer. Whatever is on screen looks again at
+// Something in Artifacts may just have been saved: Hermes finished a tool or an answer. Whatever is on screen looks again at
 // the one thing it shows. Nothing asks in between, so an idle app asks nothing. No React here.
 const GAP = 1200, SETTLE = 350;
 const looks = new Set();

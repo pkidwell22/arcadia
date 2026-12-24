@@ -175,8 +175,8 @@ export async function sendToPage(api, {target, book, groups, operationId, retryI
     }
   } catch (problem) {
     if (problem?.code === 'stale_base') return {ok:false, message:'The doc changed while sending. Nothing was added; try again.'};
-    if (problem?.unreachable) return {ok:false, message:'Arcadia isn’t available on this connection. Nothing was sent.'};
-    if (problem?.code === 'busy') return {ok:false, message:'Arcadia is busy. Try again in a moment.'};
+    if (problem?.unreachable) return {ok:false, message:'Artifacts isn’t available on this connection. Nothing was sent.'};
+    if (problem?.code === 'busy') return {ok:false, message:'Artifacts is busy. Try again in a moment.'};
     return {ok:false, message:problem?.code === 'invalid_input' && problem?.message ? problem.message : 'Couldn’t send the highlights to the doc.'};
   }
   return {ok:false, message:'Couldn’t send the highlights to the doc.'};

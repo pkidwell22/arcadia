@@ -869,10 +869,39 @@ function createPlayer(ctx) {
   const episode = atom(null)
   const position = atom({ time: 0, duration: 0 })
   let lastPersistAt=0
+  // Sounds of the sites in Artifacts (workbench, site-audio.mjs): an id that starts with `site:`. Their places are kept here,
+  // not in the podcast library, and whoever started one is told how it goes.
+  const SOUND_REPORT='hermes:site-sound:v1',isSound=id=>typeof id==='string'&&id.startsWith('site:')
+  const soundPlaces=()=>{const kept=ctx.storage.get('site.places',null);return kept&&typeof kept==='object'&&!Array.isArray(kept)?kept:{}}
+  function keepSoundPlace(id,time,duration,completed){
+    const {[id]:_,...rest}=soundPlaces()
+    // Heard to the end, or hardly begun: next time it starts at the start.
+    if(!completed&&time>=1&&time<duration-1)rest[id]={time,duration,at:Date.now()}
+    ctx.storage.set('site.places',Object.fromEntries(Object.entries(rest).sort((a,b)=>(b[1]?.at||0)-(a[1]?.at||0)).slice(0,100)))
+  }
+  function soundNow(id){
+    if(episode.get()?.id===id&&audio){const now=status.get();return {id,state:['playing','paused','connecting','ended','error'].includes(now)?now:'paused',time:position.get().time,duration:position.get().duration}}
+    const kept=soundPlaces()[id];return {id,state:'idle',time:Number(kept?.time)||0,duration:Number(kept?.duration)||0}
+  }
+  let soundTold=null
+  function reportSound(){
+    const id=isSound(episode.get()?.id)?episode.get().id:null,was=soundTold
+    soundTold=id
+    for(const one of new Set([was,id]))if(one)window.dispatchEvent(new CustomEvent(SOUND_REPORT,{detail:{version:1,...soundNow(one)}}))
+  }
+  for(const store of [episode,position,status])ctx.onDispose(store.listen(reportSound))
+  function sound(detail){
+    const mine=episode.get()?.id===detail.id&&audio,to=Number.isFinite(detail.at)?detail.at:null
+    if(mine&&(detail.do==='seek'||detail.do==='play')&&to!==null)seek(to)
+    if(mine&&(detail.do==='play'&&audio.paused&&status.get()!=='connecting'||detail.do==='pause'&&!audio.paused))toggle()
+    else if(mine&&detail.do==='pause'&&status.get()==='connecting')stop()
+    return {ok:true,...soundNow(detail.id)}
+  }
   function persistProgress(force=false,completed=false){
     const e=episode.get();if(!e||!audio||!Number.isFinite(audio.duration)||audio.duration<=0)return
     if(!force&&Date.now()-lastPersistAt<5000)return
     lastPersistAt=Date.now()
+    if(isSound(e.id)){keepSoundPlace(e.id,audio.currentTime||0,audio.duration,completed||audio.ended);return}
     if(e.id.startsWith('pmf:')){feeds.saveProgress(e.owner,e.id,{time:audio.currentTime||0,duration:audio.duration,completed:completed||audio.ended});return}
     window.dispatchEvent(new CustomEvent('hermes:rss-library:v1',{detail:{version:1,kind:'progress',owner:e.owner,id:e.id,time:audio.currentTime||0,duration:audio.duration,completed:completed||audio.ended}}))
   }
@@ -1177,6 +1206,7 @@ function createPlayer(ctx) {
     // Media route, which would navigate away from the current page.
     // News lives on the Media page only (a reading column does not fit the popover).
     else if (detail.kind === 'library') { if (['stations', 'episodes', 'music'].includes(detail.tab)) libraryTab.set(detail.tab); if (detail.tab === 'news') { host.navigate('/media?tab=podcasts&view=news'); detail.respond({ ok: true }); return } open.set(true); detail.respond({ ok: true }) }
+    else if (detail.kind === 'sound') detail.respond(isSound(detail.id) ? sound(detail) : { ok: false, error: 'Not a site sound.' })
     else if (detail.kind === 'episode') detail.respond({ ok: playEpisode(detail), error: 'Invalid episode or profile changed.' })
   })
   function waveform(columns) {
@@ -3568,7 +3598,7 @@ function SidebarAudio({ player, ctx }) {
   const playing = native ? native.state === 'playing' : active
   const control = (action, value) => { void player.music.control(action, value).catch(() => {}) }
   const title = native ? native.title : episode ? episode.title : station.name
-  const under = failed ? (episode ? 'This episode stopped. Press play to try again.' : 'This station is not answering. Press play to try again.')
+  const under = failed ? (episode ? `This ${episode.id.startsWith('site:') ? 'recording' : 'episode'} stopped. Press play to try again.` : 'This station is not answering. Press play to try again.')
     : native ? native.artist : episode ? null : status === 'elsewhere' ? 'Playing in another window'
     : onAir.title ? jsxs('span', { children: [onAir.artist && (onAir.url ? jsx('a', { href: onAir.url, target: '_blank', rel: 'noopener noreferrer', title: `About ${onAir.artist}`, onClick: event => { event.preventDefault(); void ctx.os.openExternal(onAir.url) }, children: onAir.artist }) : onAir.artist), onAir.artist && ', ', onAir.title] })
     : station.provider || t('liveRadio')

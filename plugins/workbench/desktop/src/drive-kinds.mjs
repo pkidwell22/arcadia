@@ -1,8 +1,8 @@
-// What Arcadia calls an item and which icon it wears, by kind and subtype. No React, so the unit tests import it.
+// What Artifacts calls an item and which icon it wears, by kind and subtype. No React, so the unit tests import it.
 import { DOCS_KIND, SITES_KIND, SITE_LABEL, isDoc, isSite } from './sites.mjs';
 import { VIDEOS_KIND, VIDEO_LABEL, isVideo } from './video-state.mjs';
 
-// The kinds Arcadia can be looked at by, on its own page and in the app's Browser.
+// The kinds Artifacts can be looked at by, on its own page and in the app's Browser.
 // `quiet`: offered only while there is one, or while it is the filter in use.
 export const KIND_PILLS = [
   {id:'all', label:'All'},
@@ -14,6 +14,23 @@ export const KIND_PILLS = [
   {id:'book', label:'Books'},
   {id:'file', label:'Files'}
 ];
+
+// The orders of a list, the newest first in the three that are dates. `cap`: only where the backend knows it.
+export const SORT_OPTIONS = [
+  {id:'modified', label:'Updated'},
+  {id:'created', label:'Created', cap:'drive.dates.v1'},
+  {id:'opened', label:'Opened', cap:'drive.dates.v1'},
+  {id:'name', label:'Name'},
+  {id:'type', label:'Type'}
+];
+export const sortsFor = caps => SORT_OPTIONS.filter(option => !option.cap || caps?.has?.(option.cap));
+
+// The date a row shows: the one the list is in order of. `word` says which when it is not the last change.
+export function dateShown(item, sort) {
+  if (sort === 'created') return {word:'Created', at:item?.createdAt ?? null};
+  if (sort === 'opened') return {word:'Opened', at:item?.openedAt ?? null};
+  return {word:'', at:item?.updatedAt ?? null};
+}
 
 // Which of them an item is under.
 export function pillOf(item) {

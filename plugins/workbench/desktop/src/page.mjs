@@ -377,7 +377,7 @@ export function PageView({pageId, rev}) {
             !node.trashed && !app.readOnly && h(Menu,{className:'bk-icon', ariaLabel:`More actions for ${node.title}`, align:'end', items:[
               ...acts.items(node),
               {label:'New subpage', icon:'add', onSelect:() => acts.create('page',node)},
-              app.can('drive.v1') && {label:'Star in Arcadia', icon:'star', onSelect:() => { void createDriveApi(api).star({kind:'page', id:pageId, starred:true}).then(() => setNotice({tone:'status', text:'Starred in Arcadia.'}),() => setNotice({tone:'alert', text:"Couldn't star this doc."})) }},
+              app.can('drive.v1') && {label:'Star in Artifacts', icon:'star', onSelect:() => { void createDriveApi(api).star({kind:'page', id:pageId, starred:true}).then(() => setNotice({tone:'status', text:'Starred in Artifacts.'}),() => setNotice({tone:'alert', text:"Couldn't star this doc."})) }},
               app.can('drive.v1') && {label:'Pin to Space context', icon:'pin', onSelect:() => { void createDriveApi(api).contextPin({kind:'page', id:pageId, pinned:true}).then(() => setNotice({tone:'status', text:'Pinned to Space context.'}),() => setNotice({tone:'alert', text:"Couldn't pin to Space context."})) }},
               canContinueInChat(app.host) && {label:'Open in chat', icon:'toChat', onSelect:() => { void continueInChat(app.host,{subject}).then(out => { if (!out.ok) setNotice({tone:'alert', text:"Couldn't attach this doc to a new chat."}) }) }}
             ].filter(Boolean)},ICONS.more()))),

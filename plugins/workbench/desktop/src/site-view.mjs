@@ -1,4 +1,4 @@
-// A site: an HTML file in Arcadia, opened as the page it is (/drive?file=<fl_> for an HTML file, or its own tab).
+// A site: an HTML file in Artifacts, opened as the page it is (/drive?file=<fl_> for an HTML file, or its own tab).
 // Mostly the site: one slim bar (back, the title, renamed in place, Preview / Code, the width it is shown at, and the
 // actions), and the page filling everything under it edge to edge. Code is the file's text beside a live preview that
 // follows the typing. History lists the file's versions, shows one in the frame and restores it as a new version.
@@ -8,9 +8,11 @@ import { ownerKey, ownerOk } from './api.mjs';
 import { CAP, negotiate } from './caps.mjs';
 import { canContinueInChat, canDraftInChat, continueInChat, draftInChat, sayInChat } from './chat.mjs';
 import { createDriveApi } from './drive-api.mjs';
+import { useOpened } from './use-opened.mjs';
 import { onNews } from './drive-news.mjs';
 import { ICONS, IconButton } from './icons.mjs';
 import { buildDriveRoute, routeForNode } from './route.mjs';
+import { createSiteAudio } from './site-audio.mjs';
 import { SITE_HOME, ownPlace, pageColor, serveSite } from './site-broker.mjs';
 import { LivePanel, NOTHING } from './site-live.mjs';
 import { loadIndex } from './books/covers.mjs';
@@ -24,7 +26,7 @@ import { App, Dialog, fmtDate, useApp } from './ui.mjs';
 
 const VIEWPORT_KEY = 'sites.viewport';
 export const PREVIEW_DELAY = 300;
-export const editRequest = (title, name) => `Change my site “${title}” in Arcadia (${name}): `;
+export const editRequest = (title, name) => `Change my site “${title}” in Artifacts (${name}): `;
 
 // The file, its text and its versions: from the cache at once when there is one, then from the backend.
 function useSiteFile(drive, fileId, seed, app) {
@@ -35,7 +37,7 @@ function useSiteFile(drive, fileId, seed, app) {
     return cached?.file ? {phase:'ready', file:cached.file, text:typeof cached.text === 'string' ? cached.text : '', revisions:Array.isArray(cached.revisions) ? cached.revisions : []} : {phase:'loading'};
   });
   const seeded = useRef(seed?.phase === 'ready');
-  // The Arcadia file view that hands this over may still be finishing its own read; its newer answer is taken.
+  // The Artifacts file view that hands this over may still be finishing its own read; its newer answer is taken.
   useEffect(() => { if (seed?.phase === 'ready') setLoad(seed) },[seed]);
   useEffect(() => {
     if (seeded.current) { seeded.current = false; return }
@@ -179,6 +181,7 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
   const pointButton = useRef(null), historyButton = useRef(null), panelLead = useRef(null), editor = useRef(null);
 
   const file = load.phase === 'ready' ? load.file : null;
+  useOpened(app,drive,file);
   const headText = load.phase === 'ready' ? load.text : '';
   const headVersion = file?.headVersion ?? 1;
   const title = file ? (file.title || file.filename || 'Untitled site') : 'Site';
@@ -236,6 +239,7 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
     if (!folder) return;
     return broker.current = serveSite(() => frameRef.current,{drive, fileId, actions:{
       go:page => void goTo.current(page), back:() => setTrail(list => list.slice(0,-1)),
+      audio:createSiteAudio({drive, fileId, owner:() => JSON.stringify([app.host.state?.connectionId?.get() || 'local',app.host.state?.profile?.get()])}),
       ask:text => say(app.host,text), ...(live.asks.length ? {live:true} : {}), ...(folder.covers ? bookCovers : {}),
       open:url => { if (live.asks.length && !ownPlace(url)) setLeaving(url); else void app.ctx?.os?.openExternal?.(url) }}});
   },[drive,fileId,folder,frameId,live]);
@@ -519,7 +523,7 @@ export function SiteTab({ctx, api, host, tab, extra = null, view = null, label =
   useEffect(() => api.onOwnerChange(setEpoch),[api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
   return h('section',{ref:root, className:'wb', 'aria-label':label, 'data-owner-ok':ownerOk(host), 'data-site-tab-pane':tab.fileId ?? tab.pageId},inline && h('style',null,css),
-    elsewhere ? h('p',{className:'wb-site__state'},`This ${label.toLowerCase()} is in the Arcadia of another connection.`)
+    elsewhere ? h('p',{className:'wb-site__state'},`This ${label.toLowerCase()} is in the Artifacts of another connection.`)
       : h(SiteTabGate,{key:epoch, ctx, api, host, fileId:tab.fileId, extra, view, label}));
 }
 

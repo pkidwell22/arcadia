@@ -59,7 +59,7 @@ export function parseRoute(hash) {
   if (view !== null) return {view:'unavailable'};
   return {view:'home'};
 }
-// The Spaces screens are gone; Arcadia shows what they did. Where an old address of one goes now, or null for one that stays.
+// The Spaces screens are gone; Artifacts shows what they did. Where an old address of one goes now, or null for one that stays.
 export function movedTo(route) {
   switch (route?.view) {
     case 'home': return DRIVE_ROUTE;

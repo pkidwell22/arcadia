@@ -1,6 +1,7 @@
-// Arcadia API client: thin wrapper over api.mjs for the unified Arcadia, Space workspace, File and Canvas commit routes.
+// Artifacts API client: thin wrapper over api.mjs for the unified Artifacts, Space workspace, File and Canvas commit routes.
 // Also exposed as globalThis.hermesWorkbench.drive so adjacent plugins can place, star, pin and commit items.
-import { ApiError, UNAVAILABLE } from './api.mjs';
+import { ApiError, UNAVAILABLE, ownerKey } from './api.mjs';
+import { keptPictures } from '../../../_shared/kept-pictures.mjs';
 
 const enc = value => encodeURIComponent(String(value ?? ''));
 
@@ -121,6 +122,10 @@ function itemsCacheKey(params = {}) {
   ]);
 }
 
+export const OPENED_EVENT = 'hermes:drive-opened';
+// A doc keeps its own record; a book's is written by its reader.
+const recordOpen = (api, {kind, id}) => (kind === 'page' ? api.post(`/view/${enc(id)}/opened`) : api.post('/drive/opened',{kind, id}));
+
 function emitDriveChanged() {
   clearSessionCache();
   try {
@@ -204,13 +209,17 @@ export function createDriveApi(api) {
     cachedGet(key,persist,fetcher,true).catch(() => {});
   };
   const fetchTree = () => api.get('/drive/tree');
-  const fetchItems = (params = {}) => api.get('/drive/items',{
-    folder:params.folder ?? undefined,
-    kind:params.kind && params.kind !== 'all' ? params.kind : undefined,
-    view:params.view && params.view !== 'all' ? params.view : undefined,
-    q:params.q || undefined,
-    sort:params.sort || undefined
-  });
+  const fetchItems = async (params = {}) => {
+    const query = {
+      folder:params.folder ?? undefined,
+      kind:params.kind && params.kind !== 'all' ? params.kind : undefined,
+      view:params.view && params.view !== 'all' ? params.view : undefined,
+      q:params.q || undefined,
+      sort:params.sort || undefined
+    }, out = await api.get('/drive/items',query);
+    keptPictures.note(out?.items,ownerKey(api.owner?.()),!query.folder && !query.kind && !query.view && !query.q);
+    return out;
+  };
   const fetchFile = fileId => api.get(`/drive/files/${enc(fileId)}`);
 
   return {
@@ -235,6 +244,11 @@ export function createDriveApi(api) {
     star:(first, second, third) => {
       const args = first && typeof first === 'object' ? first : {kind:first, id:second, starred:third};
       return afterWrite(api.post('/drive/star',{kind:args.kind, id:args.id, starred:Boolean(args.starred)}));
+    },
+    // A thing is on screen: a note of when, not a change, so no list is read again for it. A failure is nobody's concern.
+    opened:async ({kind, id}) => {
+      try { await recordOpen(api,{kind, id}) } catch { return }
+      try { globalThis.window?.dispatchEvent?.(new CustomEvent(OPENED_EVENT)) } catch { /* no window */ }
     },
     contextPin:(first, second, third) => {
       const args = first && typeof first === 'object' ? first : {kind:first, id:second, pinned:third};

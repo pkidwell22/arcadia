@@ -1,6 +1,6 @@
-// Unified Arcadia workspace: folders, Docs, Interactive Canvas, Decks, Sheets, Books and uploaded Files.
+// Unified Artifacts workspace: folders, Docs, Interactive Canvas, Decks, Sheets, Books and uploaded Files.
 // Includes the Space workspace banner (instructions, pinned AI context, New chat in this folder), drag-and-drop
-// external uploads (EPUBs to Books, everything else to Arcadia files) and drag-and-drop internal moves.
+// external uploads (EPUBs to Books, everything else to artifacts) and drag-and-drop internal moves.
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNodeActions } from './node-actions.mjs';
 import { CAP } from './caps.mjs';
@@ -17,7 +17,7 @@ import { ICONS, IconButton } from './icons.mjs';
 import { SiteGrid, createThumbPool } from './site-grid.mjs';
 import { DOCS_KIND, SITES_KIND, filterByKind, isSite, serverKind, splitCounts } from './sites.mjs';
 import { FolderThumb, ItemThumb, MAX_CARDS } from './card-thumb.mjs';
-import { KIND_PILLS, itemIconName, itemKindLabel } from './drive-kinds.mjs';
+import { KIND_PILLS, dateShown, itemIconName, itemKindLabel, sortsFor } from './drive-kinds.mjs';
 export { itemIconName, itemKindLabel };
 import { buildDriveRoute, buildRoute } from './route.mjs';
 import { onNews } from './drive-news.mjs';
@@ -28,16 +28,10 @@ const DRAG_MIME = 'application/x-hermes-drive-item';
 let activeDrag = null;
 
 const VIEW_TABS = [
-  {id:'all', label:'All files'},
+  {id:'all', label:'All Artifacts'},
   {id:'recent', label:'Recent'},
   {id:'starred', label:'Starred'},
   {id:'trash', label:'Trash'}
-];
-
-const SORT_OPTIONS = [
-  {id:'modified', label:'Modified'},
-  {id:'name', label:'Name'},
-  {id:'type', label:'Type'}
 ];
 
 // How far a book has been read; nothing for one not started.
@@ -211,7 +205,7 @@ export function trashedFolders(rows, q = '') {
 // A book is the one thing that can be deleted for good, and only from the Trash.
 function DeleteBookDialog({book, onClose, onDone}) {
   const app = useApp(), [busy,setBusy] = useState(false), [error,setError] = useState(null), [marks,setMarks] = useState('');
-  // Arcadia's list does not say how many highlights go with it; the library's does.
+  // Artifacts' list does not say how many highlights go with it; the library's does.
   useEffect(() => { let live = true; app.api.get('/books',{view:'trash'}).then(out => { const full = out?.items?.find(row => row.id === book.id); if (live && full) setMarks(withMarks(full)) },() => {}); return () => { live = false } },[]);
   async function remove() {
     if (busy) return;
@@ -249,10 +243,10 @@ function MoveToFolderDialog({item, folders, onClose, onMoved}) {
   }
   return h(Dialog,{title:`Move “${item.title}”`, onClose},
     h('form',{onSubmit:submit},
-      h('p',{className:'wb-dialog__text'},'Choose a folder in Arcadia for this item.'),
+      h('p',{className:'wb-dialog__text'},'Choose a folder in Artifacts for this item.'),
       h('ul',{className:'wb-pick', role:'radiogroup', 'aria-label':'Destination folder'},
         h('li',{key:'root'},h('button',{type:'button', className:'wb-pick__row', 'aria-pressed':selected === '', onClick:() => setSelected('')},
-          h('span',null,'Arcadia (top level)'),h('span',{className:'wb-pick__kind'},'Root'))),
+          h('span',null,'Artifacts (top level)'),h('span',{className:'wb-pick__kind'},'Root'))),
         flat.map(f => h('li',{key:f.id},h('button',{type:'button', className:'wb-pick__row', 'aria-pressed':selected === f.id,
           style:{paddingLeft:`${8 + f.depth * 18}px`}, onClick:() => setSelected(f.id)},
           h('span',null,f.title),h('span',{className:'wb-pick__kind'},f.kind === 'space' ? 'Space' : 'Folder'))))),
@@ -262,13 +256,14 @@ function MoveToFolderDialog({item, folders, onClose, onMoved}) {
         h('button',{type:'submit', className:'wb-btn wb-btn--go', disabled:busy},busy ? 'Moving…' : 'Move here'))));
 }
 
-// ---- Arcadia Home --------------------------------------------------------------------------------------------
+// ---- Artifacts Home --------------------------------------------------------------------------------------------
 export function DriveHome({route}) {
   const app = useApp(), {api} = app, drive = useMemo(() => createDriveApi(api),[api]);
   const [layout,setLayout] = useState(() => { const saved = app.ctx.storage?.get?.('drive.layout','list'); return saved === 'grid' || saved === 'shelf' ? saved : 'list' });
+  const sorts = useMemo(() => sortsFor(app.caps),[app.caps]);
   const [sort,setSort] = useState(() => {
     const saved = app.ctx.storage?.get?.('drive.sort','modified');
-    return SORT_OPTIONS.some(o => o.id === saved) ? saved : 'modified';
+    return sorts.some(o => o.id === saved) ? saved : 'modified';
   });
   const [searchText,setSearchText] = useState(route.q ?? '');
   const [turn,setTurn] = useState(0);
@@ -351,7 +346,7 @@ export function DriveHome({route}) {
     } else if (!quietly) {
       setState(prev => ({...prev, phase:'loading', error:null}));
     }
-    // Arcadia's Trash leaves folders out; the store's own Trash has them.
+    // Artifacts' Trash leaves folders out; the store's own Trash has them.
     const goneFolders = route.driveView === 'trash' && route.kind === 'all' ? api.get('/trash').then(out => trashedFolders(out?.items,route.q),() => []) : Promise.resolve([]);
     Promise.all([drive.items(query),goneFolders]).then(([out,gone]) => {
       if (!live) return;
@@ -405,6 +400,7 @@ export function DriveHome({route}) {
     if (item.kind === 'space' || item.kind === 'folder') { if (!item.trashed) app.go(buildDriveRoute({folder:item.id})); return }
     if (item.kind === 'page') { app.go(buildRoute({page:item.id})); return }
     if (item.kind === 'canvas') {
+      if (app.can(CAP.driveDates) && !app.readOnly) void drive.opened(item);
       if (item.publication) {
         if (typeof globalThis.hermesCatalogue?.openPublication === 'function') {
           globalThis.hermesCatalogue.openPublication(item.id, item.title);
@@ -425,7 +421,7 @@ export function DriveHome({route}) {
     setNotice(null);
     try {
       // A document has a star of its own in the documents plugin, which the sidebar also lists. That one first:
-      // the sidebar draws again when Arcadia's changes.
+      // the sidebar draws again when Artifacts' changes.
       if (item.kind === 'canvas' && await globalThis.hermesCatalogue?.setStarred?.(item.id,!item.starred) === false) throw new Error("Couldn't update star.");
       await drive.star({kind:item.kind, id:item.id, starred:!item.starred});
       reload();
@@ -683,7 +679,7 @@ export function DriveHome({route}) {
   });
 
   const newMenuItems = [
-    ...(canDraftInChat(app.host) ? [{label:'New site with Hermes', icon:'site', onSelect:() => void draftInChat(app.host,'Make a site in my Arcadia: ',{mode:'inline'})}] : []),
+    ...(canDraftInChat(app.host) ? [{label:'New site with Hermes', icon:'site', onSelect:() => void draftInChat(app.host,'Make a site in my Artifacts: ',{mode:'inline'})}] : []),
     {label:'New Doc', icon:'doc', onSelect:() => setDialog({type:'create', kind:'page'})},
     {label:route.folder ? 'New Folder' : 'New Space / Folder', icon:'folder', onSelect:() => setDialog({type:'create', kind:route.folder ? 'folder' : 'space'})},
     {label:'Upload file / PDF / EPUB', icon:'upload', onSelect:() => fileInput.current?.click()},
@@ -726,21 +722,23 @@ export function DriveHome({route}) {
     app.go(buildDriveRoute({folder:route.folder, view:route.driveView, kind:route.kind, q:searchText.trim()}));
   };
 
+  // In the Trash it is the day a thing was put there, whatever the order.
+  const when = item => { const {word, at} = dateShown(item,route.driveView === 'trash' ? 'modified' : sort); return at ? `${word} ${fmtDate(at)}`.trim() : null };
   const renderItemMeta = item => {
     const parts = [itemKindLabel(item),readSoFar(item)].filter(Boolean);
     if (typeof item.sizeBytes === 'number' && item.sizeBytes > 0) parts.push(bytesLabel(item.sizeBytes));
     if (item.headVersion) parts.push(`v${item.headVersion}`);
-    if (item.updatedAt) parts.push(fmtDate(item.updatedAt));
+    if (when(item)) parts.push(when(item));
     return parts.join(' · ');
   };
   // Under a card there is less room: what it is and when it changed come first, and the version is left to the list.
-  const cardMeta = item => [item.pinnedContext ? 'Pinned' : null, itemKindLabel(item), readSoFar(item), item.updatedAt ? fmtDate(item.updatedAt) : null, item.sizeBytes > 0 ? bytesLabel(item.sizeBytes) : null].filter(Boolean).join(' · ');
+  const cardMeta = item => [item.pinnedContext ? 'Pinned' : null, itemKindLabel(item), readSoFar(item), when(item), item.sizeBytes > 0 ? bytesLabel(item.sizeBytes) : null].filter(Boolean).join(' · ');
 
   const showFolders = route.driveView !== 'trash' && state.folders.length > 0 && !route.q;
   const searchBooks = Boolean(route.q) && !route.folder && route.driveView !== 'trash' && (route.kind === 'all' || route.kind === 'book') && app.can('books.read.v1');
-  const headingTitle = crumbs.length ? crumbs.at(-1).title : 'Arcadia';
+  const headingTitle = crumbs.length ? crumbs.at(-1).title : 'Artifacts';
 
-  const top = !route.folder && !route.q;   // Arcadia itself, not a folder or a search
+  const top = !route.folder && !route.q;   // Artifacts itself, not a folder or a search
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = id => drive.items({folder:id, kind:'all', view:'all', q:'', sort:'modified'});
   return h('div',{className:'wb__inner wb-drive', 'data-hero':top ? '' : undefined, 'data-folder-page':inFolder ? '' : undefined, 'data-drive-view':route.driveView, 'data-drop-target':dropZone === 'root' ? 'over' : undefined, ...dropHandlersFor('root',route.folder)},
@@ -751,7 +749,7 @@ export function DriveHome({route}) {
     crumbs.length > 0 && h('nav',{'aria-label':'Breadcrumb', className:'wb-drive__crumbs'},
       h('ol',{className:'wb-crumbs'},
         h('li',{key:'drive-root', 'data-drop-target':dropZone === 'crumb-root' ? 'over' : undefined, ...dropHandlersFor('crumb-root',null)},
-          h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:null, kind:serverKind(route.kind), view:route.driveView, q:'', sort}), onClick:() => app.go(buildDriveRoute({view:route.driveView, kind:route.kind}))},'Arcadia')),
+          h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:null, kind:serverKind(route.kind), view:route.driveView, q:'', sort}), onClick:() => app.go(buildDriveRoute({view:route.driveView, kind:route.kind}))},'Artifacts')),
         crumbs.slice(0,-1).map(crumb => h('li',{key:crumb.id, 'data-drop-target':dropZone === `crumb-${crumb.id}` ? 'over' : undefined, ...dropHandlersFor(`crumb-${crumb.id}`,crumb.id)},
           h('button',{type:'button', onPointerDown:() => drive.prefetchItems?.({folder:crumb.id, kind:'all', view:'all', q:'', sort}), onClick:() => app.go(buildDriveRoute({folder:crumb.id}))},crumb.title))),
         h('li',{key:'here', 'aria-current':'page'},h('span',null,crumbs.at(-1).title)))),
@@ -766,12 +764,13 @@ export function DriveHome({route}) {
       h('div',{className:'wb__tools wb-drive__tools'},
         h('form',{role:'search', className:'wb__find', onSubmit:submitSearch},
           h('span',{className:'wb__findicon', 'aria-hidden':'true'},ICONS.search()),
-          h('input',{className:'wb__search', type:'search', 'aria-label':'Search Arcadia', placeholder:route.folder ? 'Search this folder' : 'Search Arcadia', maxLength:200,
+          h('input',{className:'wb__search', type:'search', 'aria-label':'Search Artifacts', placeholder:route.folder ? 'Search this folder' : 'Search Artifacts', maxLength:200,
             value:searchText, onChange:event => setSearchText(event.target.value)})),
         h('label',{className:'wb-drive__sort'},
           h('span',{className:'wb-sr'},'Sort by'),
           h('select',{className:'wb-drive__select', 'aria-label':'Sort by', value:sort, onChange:event => pickSort(event.target.value)},
-            SORT_OPTIONS.map(opt => h('option',{key:opt.id, value:opt.id},opt.label)))),
+            h('button',{type:'button'},h('selectedcontent')),
+            sorts.map(opt => h('option',{key:opt.id, value:opt.id},opt.label)))),
         // Sites always show as cards with their pages on them, so the list and grid choice is not offered there.
         !sitesView && h('div',{className:'wb-drive__layout', role:'group', 'aria-label':'Layout'},
           h(IconButton,{icon:'list', label:'List view', 'aria-pressed':layout === 'list', onClick:() => pickLayout('list')}),
@@ -781,8 +780,8 @@ export function DriveHome({route}) {
         !app.readOnly && h(Menu,{className:'wb-btn wb-btn--go wb-drive__new', label:'+ New', ariaLabel:'New item', align:'end', items:newMenuItems}),
         inFolder && !app.readOnly && h(Menu,{className:'bk-icon', ariaLabel:`More actions for ${headingTitle}`, align:'end', items:folderActs.items({id:route.folder, kind:currentFolderNode?.kind})},ICONS.more()))),
 
-    // Arcadia view + Type filter pills
-    h('div',{className:'wb-pills', role:'toolbar', 'aria-label':'Filter Arcadia', 'data-drive-pills':''},
+    // Artifacts view + Type filter pills
+    h('div',{className:'wb-pills', role:'toolbar', 'aria-label':'Filter Artifacts', 'data-drive-pills':''},
       !route.folder && h('div',{className:'wb-pills__views', role:'group', 'aria-label':'View'},
         VIEW_TABS.map(t => h('button',{key:t.id, type:'button', className:'wb-pill',
           'aria-pressed':route.driveView === t.id,
@@ -816,9 +815,9 @@ export function DriveHome({route}) {
     notice && h('p',{className:'wb-state', role:notice.tone === 'alert' ? 'alert' : 'status', 'data-drive-notice':''},notice.text),
 
     // Loading / Error
-    state.phase === 'loading' && h('p',{className:'wb-state', role:'status'},'Loading Arcadia…'),
+    state.phase === 'loading' && h('p',{className:'wb-state', role:'status'},'Loading Artifacts…'),
     state.phase === 'error' && h('p',{className:'wb-state', role:'alert'},
-      h('span',null,state.error?.message || "Couldn't load Arcadia."),
+      h('span',null,state.error?.message || "Couldn't load Artifacts."),
       h('button',{type:'button', className:'wb-btn', onClick:reload},'Retry')),
 
     // Folders section
@@ -844,13 +843,13 @@ export function DriveHome({route}) {
         h('h2',{className:'wb-sec__title'},route.q ? `Results for “${route.q}”` : route.driveView === 'trash' ? 'Trash' : route.driveView === 'starred' ? 'Starred' : route.driveView === 'recent' ? 'Recent' : sitesView ? 'Sites' : 'Files'),
         h('span',{className:'wb-sec__meta'},plural(shown.length,sitesView ? 'site' : 'item'))),
       shown.length === 0 && sitesView && !route.q
-        ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':'sites'},'Sites are HTML pages saved to Arcadia, for example by asking a chat to build one.')
+        ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':'sites'},'Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.')
       : shown.length === 0
         ? h('p',{className:'wb-state', role:'status', 'data-drive-empty':''},
             h('span',null,route.q ? `Nothing matches “${route.q}”.` : route.driveView === 'starred' ? 'No starred items yet.' : route.driveView === 'trash' ? 'Trash is empty.' : 'Nothing here yet. Drag files onto this page or create a new document.'),
             !app.readOnly && route.driveView !== 'trash' && h('button',{type:'button', className:'wb-btn', onClick:() => fileInput.current?.click()},'Upload file'))
         : sitesView
-          ? h(SiteGrid,{items:shown, onOpen:openItem, onPrefetch:prefetchItem, onStar:item => void toggleStar(item), menuFor, canStar:!app.readOnly, canMenu:!app.readOnly})
+          ? h(SiteGrid,{items:shown, when, onOpen:openItem, onPrefetch:prefetchItem, onStar:item => void toggleStar(item), menuFor, canStar:!app.readOnly, canMenu:!app.readOnly})
         : shelved
           ? h(Bookcase,{books:shelfBooks, onOpen:openItem, onStar:item => void toggleStar(item), canStar:!app.readOnly && route.driveView !== 'trash'})
         : layout === 'grid'

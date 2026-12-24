@@ -1,4 +1,4 @@
-// Films: the pure parts. Which Arcadia items are films, where the app plays one from, what the strip under the player says
+// Films: the pure parts. Which artifacts are films, where the app plays one from, what the strip under the player says
 // about a render, and when a new version may take the old one's place. No React and no imports, so anything can use it.
 export const VIDEO_LABEL = 'Video';
 export const VIDEOS_KIND = 'video';
@@ -49,7 +49,7 @@ export function versionRows(rows, revisions) {
 }
 
 // What Edit with Hermes puts in the message box. The moment it was stopped at is most likely the one meant.
-export const filmRequest = (title, id, at = 0) => `Change my film “${title}” in Arcadia (${id})${at >= 1 ? `, at ${clock(at)}` : ''}: `;
+export const filmRequest = (title, id, at = 0) => `Change my film “${title}” in Artifacts (${id})${at >= 1 ? `, at ${clock(at)}` : ''}: `;
 
 // After a Hermes tool starts, when to look whether it is rendering this film: a command takes a moment to begin.
 export const LOOKS_AFTER_START = [1500,4000,8000,15000,30000];

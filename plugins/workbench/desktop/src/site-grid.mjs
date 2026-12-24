@@ -1,8 +1,9 @@
-// Arcadia's Sites filter: each site as a card with a live thumbnail of the page on top, then its title, when it changed
+// Artifacts' Sites filter: each site as a card with a live thumbnail of the page on top, then its title, when it changed
 // and its size. A thumbnail is the real document in the same sealed frame as the site view (sites.mjs siteFrameProps),
 // laid out at THUMB_WIDTH and scaled down to the card, with no pointer, no focus and hidden from assistive tech.
 // Frames are costly and a page may animate forever, so a pool keeps only the few nearest the visible part of the list
-// mounted (MAX_LIVE), mounts them as they come near and unmounts them when they are far off-screen.
+// mounted (MAX_LIVE), mounts them as they come near and unmounts them when they are far off-screen. Where the app keeps
+// pictures (use-kept.mjs), a page is drawn like this once a version, and is its picture from then on.
 import { createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bytesLabel, createDriveApi } from './drive-api.mjs';
 import { CAP } from './caps.mjs';
@@ -11,6 +12,7 @@ import { SITE_HOME, pageColor, serveSite } from './site-broker.mjs';
 import { SiteFrame } from './site-frame.mjs';
 import { THUMB_HEIGHT, THUMB_WIDTH, siteFrameProps, thumbScale } from './sites.mjs';
 import { Menu, fmtDate, useApp } from './ui.mjs';
+import { useKept } from './use-kept.mjs';
 
 export const MAX_LIVE = 6;
 const NEAR = '320px 0px';
@@ -63,7 +65,8 @@ export function SiteThumb({pool, item, className = ''}) {
   const box = useRef(null), page = useRef(null);
   const folders = Boolean(app.caps?.has(CAP.driveSites));
   const [folder,setFolder] = useState(folders ? undefined : null);   // undefined: not known yet
-  const [live,setLive] = useState(false), [text,setText] = useState(null), [loaded,setLoaded] = useState(false);
+  const [near,setLive] = useState(false), [text,setText] = useState(null), [loaded,setLoaded] = useState(false);
+  const kept = useKept(item,box,loaded), live = near && kept.draw;
   useEffect(() => (pool && box.current ? pool.watch(box.current,setLive) : undefined),[pool]);
   // Scale the laid-out page to the card's width, and keep it scaled as the card changes size.
   useLayoutEffect(() => {
@@ -102,10 +105,11 @@ export function SiteThumb({pool, item, className = ''}) {
     : null;
   return h('div',{ref:box, className:`wb-site-thumb ${className}`.trim(), 'data-site-thumb':item.id, 'data-live':live ? '' : undefined, 'data-loaded':frame && loaded ? '' : undefined},
     h('span',{className:'wb-site-thumb__glyph', 'aria-hidden':'true'},ICONS.site()),
+    kept.picture,
     frame);
 }
 
-export function SiteGrid({items, onOpen, onPrefetch, onStar, menuFor, canStar, canMenu}) {
+export function SiteGrid({items, when = item => (item.updatedAt ? fmtDate(item.updatedAt) : null), onOpen, onPrefetch, onStar, menuFor, canStar, canMenu}) {
   const list = useRef(null);
   const [pool,setPool] = useState(null);
   useLayoutEffect(() => {
@@ -118,7 +122,7 @@ export function SiteGrid({items, onOpen, onPrefetch, onStar, menuFor, canStar, c
       pool && h(SiteThumb,{pool, item}),
       h('span',{className:'wb-site-card__text'},
         h('span',{className:'wb-site-card__title'},item.title),
-        h('span',{className:'wb-site-card__meta'},[item.updatedAt ? fmtDate(item.updatedAt) : null,bytesLabel(item.sizeBytes)].filter(Boolean).join(' · ')))),
+        h('span',{className:'wb-site-card__meta'},[when(item),bytesLabel(item.sizeBytes)].filter(Boolean).join(' · ')))),
     (canStar || canMenu) && h('div',{className:'wb-site-card__tools'},
       canStar && h(IconButton,{icon:item.starred ? 'starred' : 'star', label:item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, 'aria-pressed':Boolean(item.starred), onClick:() => onStar(item)}),
       canMenu && h(Menu,{className:'bk-icon', ariaLabel:`More actions for ${item.title}`, align:'end', items:menuFor(item)},ICONS.more())))));

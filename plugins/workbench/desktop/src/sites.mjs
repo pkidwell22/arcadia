@@ -1,5 +1,5 @@
-// Sites: HTML files in Arcadia, treated as pages you open and use rather than files you inspect. The pure parts live
-// here (no React), so the unit tests import them directly: which Arcadia items are sites, the Sites / Files filter split,
+// Sites: HTML files in Artifacts, treated as pages you open and use rather than files you inspect. The pure parts live
+// here (no React), so the unit tests import them directly: which artifacts are sites, the Sites / Files filter split,
 // the widths a site can be shown at, the revision list, and the one set of frame attributes every site frame uses.
 import { bytesLabel } from './drive-api.mjs';
 import { PAGE_SANDBOX, isHtmlFile, pageDocument, sealedDocument } from './html-page.mjs';
@@ -11,7 +11,7 @@ import { VIDEOS_KIND, isVideo } from './video-state.mjs';
 export const SITE_LABEL = 'Site';
 export const SITES_KIND = 'site';
 
-// An Arcadia item is a site when it is a file that is HTML by its name or type (html-page.mjs).
+// An artifact is a site when it is a file that is HTML by its name or type (html-page.mjs).
 export const isSite = item => Boolean(item && item.kind === 'file' && isHtmlFile(item));
 
 // The backend knows files, not sites: the Sites and Files pills both read its `file` list and split it here.

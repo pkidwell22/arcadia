@@ -1,4 +1,4 @@
-// A name as large as its stage allows. Shared by the project pages and Arcadia (plugins/workbench/desktop/src/drive-hero.mjs).
+// A name as large as its stage allows. Shared by the project pages and Artifacts (plugins/workbench/desktop/src/drive-hero.mjs).
 // One line for a short name; otherwise two lines about as long as each other, the shorter first where there is a choice.
 export function linesOf(name, width = s => s.length) {
   const words = String(name).trim().split(/\s+/);

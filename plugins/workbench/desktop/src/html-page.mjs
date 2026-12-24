@@ -1,4 +1,4 @@
-// An HTML file in Arcadia, shown as the page it is instead of its source (drive-file.mjs).
+// An HTML file in Artifacts, shown as the page it is instead of its source (drive-file.mjs).
 // The page runs in a frame with an opaque origin (sandbox: scripts only, so no access to the app, its storage or
 // its cookies, no popups, no top navigation, no forms) and under a policy that allows no network at all: only
 // what the file carries inline or as data: URLs. A page that needs the network shows without those parts.

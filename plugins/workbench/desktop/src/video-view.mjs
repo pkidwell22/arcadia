@@ -1,4 +1,4 @@
-// A film in Arcadia (/drive?file=<fl_>): the player on the page's own background, what is being rendered under it, and its
+// A film in Artifacts (/drive?file=<fl_>): the player on the page's own background, what is being rendered under it, and its
 // versions. The film streams from disk (video-state.mjs). It asks once a second only while a render runs and this is on
 // screen; otherwise it looks when a Hermes tool starts or ends and when the window comes back.
 import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react';

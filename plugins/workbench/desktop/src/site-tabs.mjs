@@ -12,7 +12,7 @@ export const canSiteTab = host => typeof host?.openWorkspace === 'function';
 
 // host: the plugin SDK host. owner(): the ownerKey of the connection and profile in use now. render(tab): the tab's
 // React element for {fileId, paneId, owner, title}.
-export function createSiteTabs({host, owner, render}) {
+export function createSiteTabs({host, owner, render, onFront = null}) {
   const open = new Map();   // fileId → {fileId, paneId, owner, title, render, close}
   let disposed = false;
   const show = entry => {
@@ -30,6 +30,7 @@ export function createSiteTabs({host, owner, render}) {
       if (had && had.owner === owner()) {
         if (name !== had.title) { had.title = name; show(had) }
         else if (typeof host.revealPane === 'function') host.revealPane(had.paneId); else show(had);
+        onFront?.({kind:'file', id:file});
         return true;
       }
       if (had) { try { had.close?.() } catch { /* already gone */ } open.delete(file) }

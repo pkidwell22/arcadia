@@ -13,6 +13,7 @@ import { ICONS, IconButton } from './icons.mjs';
 import { parseMarkdown, renderMarkdown } from './markdown.mjs';
 import { UniversalProposeRail } from './propose-rail.mjs';
 import { onNews } from './drive-news.mjs';
+import { useOpened } from './use-opened.mjs';
 import { buildDriveRoute } from './route.mjs';
 import { SiteView } from './site-view.mjs';
 import { isVideo } from './video-state.mjs';
@@ -165,6 +166,8 @@ export function DriveFileView({fileId, rev = null}) {
   const headVersion = file?.headVersion ?? 1;
   const headText = load.phase === 'ready' ? load.text : '';
 
+  useOpened(app,drive,html ? null : file);   // a site says so itself (site-view.mjs)
+
   // Hermes may have saved a new version. A site looks for itself (site-view.mjs), and nothing changes under unsaved typing.
   const calm = useRef(false);
   calm.current = Boolean(file) && !html && !film && !editing;
@@ -205,7 +208,7 @@ export function DriveFileView({fileId, rev = null}) {
 
   if (load.phase === 'loading') return h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening file…'));
   if (!file) return h('div',{className:'wb__inner'},
-    h('nav',{'aria-label':'Breadcrumb'},h('ol',{className:'wb-crumbs'},h('li',null,h('button',{type:'button', onClick:() => app.go(buildDriveRoute())},'Arcadia')))),
+    h('nav',{'aria-label':'Breadcrumb'},h('ol',{className:'wb-crumbs'},h('li',null,h('button',{type:'button', onClick:() => app.go(buildDriveRoute())},'Artifacts')))),
     h('p',{className:'wb-state wb-state--big', role:'alert'},
       h('span',null,load.phase === 'missing' ? 'This file is unavailable.' : "Couldn't open this file."),
       load.phase === 'error' && h('button',{type:'button', className:'wb-btn', onClick:reload},'Retry')));
@@ -327,7 +330,7 @@ export function DriveFileView({fileId, rev = null}) {
         folderId:file.folderId ?? null
       });
       if (out?.file?.id) app.go(buildDriveRoute({file:out.file.id}));
-      else setNotice({tone:'status', text:'Created a copy in Arcadia.'});
+      else setNotice({tone:'status', text:'Created a copy in Artifacts.'});
     } catch (problem) {
       if (problem?.unreachable) app.setDown(problem);
       else setNotice({tone:'alert', text:problem?.message || "Couldn't create a copy."});
@@ -399,7 +402,7 @@ export function DriveFileView({fileId, rev = null}) {
   return h('div',{className:'wb__inner', onKeyDown:key, 'data-drive-file':fileId},
     h('nav',{'aria-label':'Breadcrumb'},
       h('ol',{className:'wb-crumbs'},
-        h('li',{key:'root'},h('button',{type:'button', onClick:() => app.go(buildDriveRoute())},'Arcadia')),
+        h('li',{key:'root'},h('button',{type:'button', onClick:() => app.go(buildDriveRoute())},'Artifacts')),
         crumbs.map(c => h('li',{key:c.id},h('button',{type:'button', onClick:() => app.go(buildDriveRoute({folder:c.id}))},c.title))),
         h('li',{key:'here', 'aria-current':'page'},h('span',null,shownTitle)))),
 

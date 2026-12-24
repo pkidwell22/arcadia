@@ -1,6 +1,6 @@
 ---
 name: arcadia-videos
-description: Use to add, make, change, render, list or undo a video or film in Hermes Arcadia (once Meadows), with Baku, FilmCraft, HyperFrames or another program, and to show its render as it runs.
+description: Use to add, make, change, render, list or undo a video or film in Hermes Artifacts (once Arcadia and Meadows), with Baku, FilmCraft, HyperFrames or another program, and to show its render as it runs.
 version: 1.0.0
 platforms: [macos]
 metadata:
@@ -9,9 +9,9 @@ metadata:
     related_skills: [baku, filmcraft, hyperframes, hyperframes-cli, arcadia-sites]
 ---
 
-# Films in Arcadia
+# Films in Artifacts
 
-A film in Arcadia plays there, keeps its versions, and shows a render while it runs. Use this skill when the user asks for a video, or asks to change one that is in Arcadia (a message from **Edit with Hermes** gives its id in brackets, and often the moment they mean).
+A film in Artifacts plays there, keeps its versions, and shows a render while it runs. Use this skill when the user asks for a video, or asks to change one that is in Artifacts (a message from **Edit with Hermes** gives its id in brackets, and often the moment they mean).
 
 It needs `ffmpeg` and `ffprobe` on this computer. Without them, say so before starting.
 
@@ -68,7 +68,7 @@ python3 "$SKILL_DIR/scripts/video.py" render "Harbor at Dawn" --tool filmcraft \
 
 ## Make a new one
 
-`new "Title" --size 1920x1080 --tool baku --project /abs/work/film.fcproj` puts an empty film in Arcadia, so the user can watch the first shot being rendered. Then as above, with `--base 1`. For a film that is already finished: `add <file> --title "…" --project <project> --tool <tool>`.
+`new "Title" --size 1920x1080 --tool baku --project /abs/work/film.fcproj` puts an empty film in Artifacts, so the user can watch the first shot being rendered. Then as above, with `--base 1`. For a film that is already finished: `add <file> --title "…" --project <project> --tool <tool>`.
 
 It plays H.264, HEVC, VP8, VP9 and AV1 in `.mp4`, `.m4v`, `.mov` or `.webm`. Export H.264 with `yuv420p` and AAC sound. ProRes masters stay in the project folder.
 

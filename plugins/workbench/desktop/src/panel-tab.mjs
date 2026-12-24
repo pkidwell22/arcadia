@@ -1,4 +1,4 @@
-// What a side-panel tab draws (drive-panel.mjs): the same views as everywhere in Arcadia, told they are in the panel. A link
+// What a side-panel tab draws (drive-panel.mjs): the same views as everywhere in Artifacts, told they are in the panel. A link
 // from one doc to another stays in the panel; any other link opens in the main part of the window.
 import { createElement as h, useMemo, useState } from 'react';
 import { DriveFileView } from './drive-file.mjs';

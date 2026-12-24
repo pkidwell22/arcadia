@@ -41,7 +41,7 @@ export const css = `
 .wb__findicon svg{width:16px;height:16px}
 .wb__search{box-sizing:border-box;flex:1;min-width:0;width:auto;padding:4px 0;border:0;border-radius:0;background:none;font:400 16px/1.3 var(--wb-label)}
 .wb__search::placeholder{color:var(--wb-dim)}
-.wb__search:focus-visible{outline:0;box-shadow:0 2px 0 var(--wb-accent)}
+.wb .wb__search:focus-visible{outline:0;box-shadow:none}   /* the blinking cursor says it is being written in */
 .wb__find:focus-within .wb__findicon{color:var(--wb-ink)}
 
 /* A text action: a plain upright word with a quiet underline. Used where no symbol is commonly understood
@@ -356,7 +356,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-save-mode__opt{display:flex;align-items:center;gap:10px;font:400 15px/1.35 var(--wb-label);cursor:pointer}
 .wb-save-mode__opt input{accent-color:var(--wb-accent);margin:0}
 
-/* ---- Arcadia workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
+/* ---- Artifacts workspace, pills, folder cards, item grid, Space workspace banner & file viewer ---- */
 .wb-drive[data-drop-target=over]{outline:2px dashed var(--wb-accent);outline-offset:-8px}
 .wb-drive__bar{align-items:flex-end}
 .wb-drive__tools{flex-wrap:wrap;gap:8px 12px;margin-right:0}
@@ -374,17 +374,17 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-pill:hover{border-color:var(--wb-line-strong);color:var(--wb-ink)}
 .wb-pill[aria-pressed=true]{background:var(--wb-accent);border-color:var(--wb-accent);color:var(--wb-on-accent)}
 .wb-pill__count{font-size:12.5px;opacity:.8;font-variant-numeric:lining-nums}
-/* Arcadia is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
+/* Artifacts is part of the app's frame: the sidebars' face and sizes for everything but the page's name, one white for
    names and one grey for what describes them, 8px corners, the views as underlined tabs like the strips above. Without
    a theme that names a frame face it keeps the Spaces label face. */
 .wb-drive{--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
-/* What Arcadia opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
+/* What Artifacts opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
    reading face, and so does the Ask column, which looks like the chat. */
 :is(.wb-site,.wb__inner:has(>.wb-page)){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* Typed in the frame's face: the theme's typing cut of it, whose line is centred on the letters, so the cursor stands
    level with them. The bar over a site is set in it whole, so its name does not move when it is renamed, and its words
    stand in line with that name and with the icons. */
-.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
+.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) .wb-menu,.wb-drive .wb-row__meta,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
 .wb-page :is(.wb-md,.wb-head__title,.wb-head__desc,.wb-page__body,[data-side=ask]),.wb-site .wb-dialog__title{--wb-label:var(--wb-read)}
 .wb__inner:has(>.wb-page) .wb-head__title{font-family:var(--wb-read)}
 .wb__inner:has(>.wb-page) :is(.wb-crumbs,.wb-status){font-size:13.5px}
@@ -396,13 +396,22 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb__note{font-size:13.5px}
 .wb-drive__top{border-bottom:0;padding-bottom:6px}
 .wb-drive .wb__search{height:32px;padding:0;font:400 13.5px/1.3 var(--wb-label)!important}
-.wb-drive .wb-drive__select{display:inline-flex;align-items:center;height:32px;min-width:7rem;padding:3px 10px 0;border-color:var(--wb-line);border-radius:8px;font:400 13.5px/1 var(--wb-label)!important}
+.wb-drive .wb-drive__select{position:relative;height:32px;min-width:7rem;padding:0 24px;border-color:var(--wb-line);border-radius:8px;font:400 13.5px/1 var(--wb-label)!important}
+/* Its words stand in the middle by their capitals, whatever the face; the arrow keeps to the end and takes no room from them. */
+@supports (appearance:base-select){
+.wb-drive .wb-drive__select{appearance:base-select;display:inline-flex;align-items:center;justify-content:center}
+.wb-drive .wb-drive__select button{display:contents}
+.wb-drive .wb-drive__select selectedcontent{display:block;text-box:trim-both cap alphabetic}
+.wb-drive .wb-drive__select::picker-icon{position:absolute;inset-inline-end:10px}
+.wb-drive .wb-drive__select::picker(select){appearance:base-select;margin-block:4px;padding:4px;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-surface)}
+.wb-drive .wb-drive__select option{padding:7px 8px;border-radius:8px}
+}
 .wb-drive .wb-drive__select:hover{border-color:var(--wb-line-strong)}
 .wb-drive .wb-drive__layout .bk-icon{border-radius:8px}
-.wb-drive .wb-drive__new{height:32px;padding:3px 14px 0;border-radius:8px;font:400 13.5px/1 var(--wb-label)}
+.wb-drive .wb-drive__new{height:32px;padding:0 14px;text-box:trim-both cap alphabetic;border-radius:8px;font:400 13.5px/1 var(--wb-label)}
 .wb-drive .wb-menu__list{border-color:var(--wb-line);border-radius:12px}
-.wb-drive .wb-menu__item{padding:9px 10px 6px;border-radius:8px;font-size:13.5px}
-.wb-drive .wb-menu__item svg{translate:0 -1.5px}
+.wb-drive .wb-menu__item{padding:7px 10px;border-radius:8px;font-size:13.5px;line-height:18px}
+.wb-drive .wb-menu__item svg{width:16px;height:16px}
 .wb-drive .wb-pills{gap:4px;margin-top:10px}
 .wb-drive .wb-pills__views{flex:0 0 100%;gap:22px;margin-bottom:12px;border-bottom:1px solid var(--wb-line)}
 .wb-drive .wb-pills__sep{display:none}
@@ -420,11 +429,11 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive .wb-row{padding:9px 0}
 .wb-drive .wb-row__open{font-size:15px;line-height:1.35}
 .wb-drive :is(.wb-row__sub,.wb-row__meta){font-size:12px;font-variant-numeric:lining-nums}
-/* The frame face sits high in its line box: bring words down to the middle of the icons beside them. */
+/* The frame face sits high in its line box: bring words down to the middle of the picture beside them. What stands beside
+   an icon (a row's date, a menu's line) takes the cut whose line is centred on its capitals instead (above). */
 .wb-drive .wb-drive-row__text{padding-top:4px}
-.wb-drive .wb-row__meta{padding-top:3px}
 .wb-drive .wb-crumbs{font-size:13.5px}
-/* Arcadia's own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
+/* Artifacts' own name and figure (drive-hero.mjs), from edge to edge of the page, standing on a line. */
 .wb-hero{position:relative;isolation:isolate;height:36cqw;margin:calc(-1 * clamp(1.5rem,4cqw,3.25rem)) calc(-1 * clamp(1rem,4cqw,3.5rem)) 0;padding:0 clamp(1rem,4cqw,3.5rem)}
 .wb-hero__note{position:absolute;z-index:2;top:clamp(1.1rem,3cqw,2.4rem)}
 .wb-drive .wb-hero__name{position:absolute;margin:0;font:400 100px/1 Michelangelus,var(--wb-read);letter-spacing:-.032em;white-space:pre;outline:0;pointer-events:none}   /* its own box hangs over the tabs */
@@ -520,6 +529,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-site-thumb__glyph svg{width:28px;height:28px}
 .wb-site-thumb__frame{position:absolute;left:0;top:0;width:1280px;height:800px;border:0;background:#fff;color-scheme:light;transform:scale(var(--wb-thumb-scale,.2));transform-origin:0 0;pointer-events:none;opacity:0}
 .wb-site-thumb[data-loaded] .wb-site-thumb__frame{opacity:1}
+.wb-kept{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:0 0;pointer-events:none}
 .wb-site-card__text{display:flex;flex-direction:column;gap:3px;min-width:0;padding:0 72px 0 2px}
 .wb-site-card__title{font:400 17px/1.3 var(--wb-label);color:var(--wb-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wb-site-card__meta{font:400 13px/1.35 var(--wb-label);color:var(--wb-dim);font-variant-numeric:lining-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -541,7 +551,7 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 .wb-site__save{margin:0 6px 0 2px;padding:0 13px;height:26px;font-size:13.5px}
 .wb-site__discard{margin-right:10px;font-size:13.5px}
-.wb-site__edit{margin-right:8px;font-size:13.5px;white-space:nowrap}
+.wb-site__edit{margin-right:8px;font-size:13.5px;line-height:18px;white-space:nowrap}
 @container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) [data-site-download]{display:none}}
 @container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is([data-site-download],[data-site-chat],[data-site-tab]){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
 .wb-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--wb-line);border-radius:calc(8px * var(--pm-corner-k,1))}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Sites in Hermes Arcadia: make one, change one, take a change back.
+"""Sites in Hermes Artifacts: make one, change one, take a change back.
 
-    site.py list                                every site in Arcadia
+    site.py list                                every site in Artifacts
     site.py start <name> --title "…"            a new working folder
     site.py open <name | fl_id>                 a site that exists, as a working folder
     site.py check <name | folder>               what would not work, without publishing
@@ -11,7 +11,7 @@
     site.py refresh <name>                      fetch the site's data again now (what its scheduled job runs)
 
 A site is a folder with an index.html and a site.json ({"version": 1, "title": "…", "links": {…}}). With a build.mjs it is
-built first and its dist/ is published. index.html becomes the site's page in Arcadia (a new version each time it changes);
+built first and its dist/ is published. index.html becomes the site's page in Artifacts (a new version each time it changes);
 everything else goes to <home>/sites/<name>/, which only that page can read. The release before is kept whole, its files
 with its page. What a site has saved is kept elsewhere (<home>/sites-state/) and never touched here.
 A site that stays current has a refresh.py. It runs sealed (public internet only: nothing of the home folder, no writes
@@ -300,11 +300,11 @@ class Sites:
             return
         path = Path(store_file) if store_file else self.home / 'plugins/workbench/dashboard/drive_store.py'
         if not path.is_file():
-            raise Stop('no_drive', 'Arcadia is not installed here: %s is missing.' % path)
+            raise Stop('no_drive', 'Artifacts is not installed here: %s is missing.' % path)
         spec = importlib.util.spec_from_file_location('site_drive_store', path)
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        try:        # what a site may ask to read of the owner's accounts, by the rules Arcadia goes by
+        try:        # what a site may ask to read of the owner's accounts, by the rules Artifacts goes by
             spec = importlib.util.spec_from_file_location('site_live_rules', path.with_name('sites_live.py'))
             self.asks = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.asks)
@@ -384,7 +384,7 @@ class Sites:
         folder = self.home / 'scripts'
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         path, body = folder / self._stub(name), (
-            '"""Hermes scheduled job: fetch the data of the site "%s" in Arcadia again. Written by arcadia-sites; do not edit."""\n'
+            '"""Hermes scheduled job: fetch the data of the site "%s" in Artifacts again. Written by arcadia-sites; do not edit."""\n'
             'import runpy\nimport sys\n\nsys.argv = ["site.py", "--home", %r, "refresh", %r]\nrunpy.run_path(%r, run_name="__main__")\n'
             % (name, str(self.home), name, str(found[0] if found else Path(__file__).resolve())))
         if not path.is_file() or path.read_text(encoding='utf-8') != body:
@@ -454,7 +454,7 @@ class Sites:
             raise Stop('refresh_failed', 'refresh.py did not work, so the site was not published: %s' % stop, **{k: v for k, v in stop.out.items() if k == 'output'})
 
     def _which(self, ask):
-        """(name or None, manifest, file id) of a site named by its folder or by its Arcadia file."""
+        """(name or None, manifest, file id) of a site named by its folder or by its artifact."""
         folders = self.folders()
         if ask in folders:
             return ask, folders[ask], folders[ask].get('file')
@@ -469,14 +469,14 @@ class Sites:
         name, manifest, file_id = self._which(ask)
         page = self.page(file_id)
         if page is None:
-            raise Stop('not_in_drive', 'This site\'s page is not in Arcadia any more. It may be in the Trash.')
+            raise Stop('not_in_drive', 'This site\'s page is not in Artifacts any more. It may be in the Trash.')
         head, title = page['file']['headVersion'], page['file']['title']
         source = manifest.get('source')
         if source and Path(source).is_dir():
             return {'ok': True, 'name': name, 'title': title, 'folder': source, 'version': head, 'built': (Path(source) / 'build.mjs').exists(),
                     'message': 'This site is kept in a folder of its own. Change it there, then publish that folder.'}
         if not str(page.get('mime') or page['file'].get('mime') or '').startswith('text/html') or not isinstance(page.get('text'), str):
-            raise Stop('not_a_site', 'This Arcadia file is not a web page.')
+            raise Stop('not_a_site', 'This artifact is not a web page.')
         if name is None:
             slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:56].strip('-') or 'site'
             name, n, taken = slug, 2, self.folders()
@@ -505,7 +505,7 @@ class Sites:
         write_json(fresh / '.base.json', {'file': file_id, 'page': head, 'release': manifest.get('release', 0)})
         os.rename(fresh, folder)
         return {'ok': True, 'name': name, 'title': title, 'folder': str(folder), 'version': head,
-                **({'earlier': str(kept), 'message': 'The site was changed in Arcadia since the working folder was made. This is a fresh copy; the earlier folder is kept.'} if kept else {})}
+                **({'earlier': str(kept), 'message': 'The site was changed in Artifacts since the working folder was made. This is a fresh copy; the earlier folder is kept.'} if kept else {})}
 
     def _folder(self, ask):
         """The folder to publish or check: a working folder by its name, or a path."""
@@ -524,7 +524,7 @@ class Sites:
         if 'live' in manifest:
             try:
                 if self.asks is None:
-                    raise ValueError('this Arcadia cannot give a site live data yet')
+                    raise ValueError('this Artifacts cannot give a site live data yet')
                 self.asks.asks_of(manifest)
             except ValueError as problem:
                 errors.append('site.json: %s.' % problem)
@@ -586,7 +586,7 @@ class Sites:
         file_id = now.get('file') or (base or {}).get('file')
         page = self.page(file_id) if file_id else None
         if file_id and page is None:
-            raise Stop('not_in_drive', 'The page of this site (%s) is not in Arcadia any more. Restore it from the Trash, or publish under another name.' % file_id)
+            raise Stop('not_in_drive', 'The page of this site (%s) is not in Artifacts any more. Restore it from the Trash, or publish under another name.' % file_id)
         version = page['file']['headVersion'] if page else None
         if base is not None and (base.get('page'), base.get('release', 0)) != (version, now.get('release', 0)):
             raise Stop('changed_in_drive', 'The site was changed since this folder was made. Run `open %s`: it makes a fresh copy and keeps this one. Bring your changes over, then publish.' % name)
@@ -604,7 +604,7 @@ class Sites:
             file_id, version = made['file']['id'], made['file']['headVersion']
             self.store.set_starred('file', file_id, True)
         else:
-            shown = title if base is not None else page['file']['title']   # a folder kept elsewhere does not undo a rename in Arcadia
+            shown = title if base is not None else page['file']['title']   # a folder kept elsewhere does not undo a rename in Artifacts
             if was != html.replace('\r\n', '\n') or shown != page['file']['title']:
                 version = self.store.commit_file(file_id, version, html, title=shown, reason='edit')['file']['headVersion']
         release = int(now.get('release', 0)) + 1
@@ -639,7 +639,7 @@ class Sites:
     def history(self, name):
         name, manifest, _ = self._which(name)
         if name is None:
-            raise Stop('no_history', 'This page has no folder. Its versions are under History in Arcadia.')
+            raise Stop('no_history', 'This page has no folder. Its versions are under History in Artifacts.')
         row = lambda n, m, current: {'release': n, 'title': m.get('title'), 'note': m.get('note'), 'published': time.strftime('%Y-%m-%d %H:%M', time.localtime(m['published'])) if m.get('published') else None, 'current': current}
         return {'ok': True, 'name': name, 'releases': [row(manifest.get('release', 0), manifest, True)] + [row(n, read_json(p / 'site.json'), False) for n, p in self._releases(name)]}
 

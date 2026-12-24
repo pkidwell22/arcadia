@@ -1,4 +1,4 @@
-// Hermes Desktop plugin `workbench`: Arcadia at /drive and a doc at /spaces?page=…, plus the Ask and
+// Hermes Desktop plugin `workbench`: Artifacts at /drive and a doc at /spaces?page=…, plus the Ask and
 // UniversalPropose rails shared with the artifact viewer through globalThis.hermesWorkbench (see ../CONTRACT.md).
 import { host, PALETTE_AREA } from '@hermes/plugin-sdk';
 import * as sdk from '@hermes/plugin-sdk';
@@ -9,13 +9,16 @@ import { bookLimits, downloadExport, driveLimits, negotiate, readOnlyText } from
 import { COVERS_EVENT, readChosen, writeChosen } from './books/covers.mjs';
 import { readingRoom } from './books/reading-room.mjs';
 import { createDocFiles } from './docfiles.mjs';
-import { WORK_REFS_AREA, allWorkRefResolvers, canContinueInChat } from './chat.mjs';
+import { WORK_REFS_AREA, allWorkRefResolvers, attachRef, canContinueInChat } from './chat.mjs';
 import { SaveHost, chatSaveActions, closeSave, hasModal } from './chat-save-ui.mjs';
 import { MESSAGE_ACTIONS_AREA, PREVIEW_ACTIONS_AREA } from './chat-save.mjs';
 import { createDriveApi } from './drive-api.mjs';
 import { DriveFileView } from './drive-file.mjs';
 import { DriveHome } from './drive-home.mjs';
-import { listenForNews } from './drive-news.mjs';
+import { listenForNews, onNews } from './drive-news.mjs';
+import { REFRESH_FILE, parseRefresh } from './site-refresh.mjs';
+import { isSite } from './sites.mjs';
+import { keptPictures } from '../../../_shared/kept-pictures.mjs';
 import { createDrivePanel } from './drive-panel.mjs';
 import { createHoverPictures } from './hover-picture.mjs';
 import { PageView } from './page.mjs';
@@ -57,7 +60,7 @@ function ReadOnly({api, reason}) {
 }
 
 function Unavailable({onRetry, checking}) {
-  return h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Arcadia'),
+  return h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Artifacts'),
     h('p',{className:'wb-state wb-state--big', role:'alert', 'data-unavailable':''},h('span',null,`${UNAVAILABLE}.`),
       h('button',{type:'button', className:'wb-btn', disabled:checking, onClick:onRetry},checking ? 'Checking…' : 'Retry')));
 }
@@ -101,16 +104,16 @@ function Workbench({ctx, api, route, tabs, siteTabs, panel}) {
   }),[ctx,api,offer,tabs,siteTabs,panel]);
   let view = null;
   if (down) view = h(Unavailable,{checking, onRetry:() => { setOffer(null); setAttempt(n => n + 1) }});
-  else if (!caps) view = h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening Arcadia…'));
+  else if (!caps) view = h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening Artifacts…'));
   else if (route.view === 'drive') view = h(DriveHome,{route});
   else if (route.view === 'drive-file') view = h(DriveFileView,{fileId:route.file, rev:route.rev, key:route.file});
   else if (route.view === 'page') view = h(PageView,{pageId:route.page, rev:route.rev, key:route.page});
-  else if (route.view === 'unavailable') view = h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Arcadia'),
-    h('p',{className:'wb-state wb-state--big', role:'alert'},h('span',null,'This link is unavailable.'),h('button',{type:'button', className:'wb-btn', onClick:() => host.navigate(DRIVE_ROUTE)},'Open Arcadia')));
+  else if (route.view === 'unavailable') view = h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Artifacts'),
+    h('p',{className:'wb-state wb-state--big', role:'alert'},h('span',null,'This link is unavailable.'),h('button',{type:'button', className:'wb-btn', onClick:() => host.navigate(DRIVE_ROUTE)},'Open Artifacts')));
   return h(App.Provider,{value:app},h('div',{className:'wb__scroll'},!down && offer?.mode === 'read' && h(ReadOnly,{api, reason:offer.reason}),view));
 }
 
-function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Arcadia'}) {
+function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Artifacts'}) {
   const route = useHashRoute(), moved = movedTo(route), [epoch,setEpoch] = useState(() => api.epoch()), rootRef = useRef(null), [inlineStyle,setInlineStyle] = useState(false);
   useLayoutEffect(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
@@ -118,14 +121,14 @@ function DriveRoute({ctx, api, tabs, siteTabs, panel, label = 'Arcadia'}) {
     return retainStyle(doc);
   },[]);
   useEffect(() => api.onOwnerChange(setEpoch),[api]);
-  // An old link to a Spaces screen: Arcadia takes its place in the history, so Back never comes here again.
+  // An old link to a Spaces screen: Artifacts takes its place in the history, so Back never comes here again.
   useEffect(() => { if (moved) { try { window.location.replace('#' + moved) } catch { host.navigate(moved) } } },[moved]);
   return h('section',{ref:rootRef, className:'wb', 'aria-label':label, 'data-owner-ok':ownerOk(host)},inlineStyle && h('style',null,css),!moved && h(Workbench,{key:epoch, ctx, api, route, tabs, siteTabs, panel}));
 }
 
 export default {
   id:'workbench',
-  name:'Arcadia',
+  name:'Artifacts',
   register(ctx) {
     const api = createApi(ctx,host);
     const driveApi = createDriveApi(api);
@@ -133,23 +136,24 @@ export default {
     const tabs = createBookTabs({host, storage:ctx.storage, owner:() => ownerKey(api.owner()), render:tab => h(BookTab,{ctx, api, host, tab}),
       title:async bookId => (await api.get(`/books/${bookId}`))?.title ?? null});
     // Site tabs (site-tabs.mjs): a site opens in its own top-level tab the same way, where the app has openWorkspace.
-    const siteTabs = createSiteTabs({host, owner:() => ownerKey(api.owner()), render:tab => h(SiteTab,{ctx, api, host, tab, extra:tab.extra ??= () => ({place:'tab', panel, closeTab:() => siteTabs.close(tab.fileId)})})});
+    const onFront = item => void driveApi.opened(item);
+    const siteTabs = createSiteTabs({host, onFront, owner:() => ownerKey(api.owner()), render:tab => h(SiteTab,{ctx, api, host, tab, extra:tab.extra ??= () => ({place:'tab', panel, closeTab:() => siteTabs.close(tab.fileId)})})});
     // The side panel (drive-panel.mjs): a site or a doc beside the chat, in the Browser's column.
-    const panel = createDrivePanel({host, owner:() => ownerKey(api.owner()), lead:panelLead, render:tab => h(PanelTab,{ctx, api, host, tab, panel, siteTabs, showBook:spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) }})});
+    const panel = createDrivePanel({host, onFront, owner:() => ownerKey(api.owner()), lead:panelLead, render:tab => h(PanelTab,{ctx, api, host, tab, panel, siteTabs, showBook:spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) }})});
     const stopNews = listenForNews(host), stopNav = offerNavRow(ctx,{path:DRIVE_ROUTE});
     registerSiteCard(ctx,{api, drive:driveApi, siteTabs, panel, host});
-    ctx.register({id:'drive', area:'routes', title:'Arcadia', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Arcadia'})});
+    ctx.register({id:'drive', area:'routes', title:'Artifacts', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Artifacts'})});
     ctx.register({id:'spaces', area:'routes', title:'Doc', data:{path:ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Doc'})});
     // The book reader's route: an app without tabs reads there; with tabs, an old link to it opens the book's tab.
     ctx.register({id:'books', area:'routes', title:'Books', data:{path:BOOKS_ROUTE}, render:() => h(BooksRoute,{ctx, api, host, tabs})});
     const command = (id, label, path, keywords) => ctx.register({id, area:PALETTE_AREA, data:{id, label, keywords, run:() => host.navigate(path)}});
-    command('open-drive','Open Arcadia',DRIVE_ROUTE,['meadows','drive','files','documents','spaces','library']);
-    command('new-drive-folder','New folder in Arcadia',buildDriveRoute({new:true}),['drive','folder','space','new']);
-    command('upload-drive-file','Upload file to Arcadia',DRIVE_ROUTE,['drive','upload','file','pdf','epub']);
+    command('open-drive','Open Artifacts',DRIVE_ROUTE,['arcadia','meadows','drive','files','documents','spaces','library']);
+    command('new-drive-folder','New folder in Artifacts',buildDriveRoute({new:true}),['drive','folder','space','new']);
+    command('upload-drive-file','Upload file to Artifacts',DRIVE_ROUTE,['drive','upload','file','pdf','epub']);
     command('open-videos','Videos',buildDriveRoute({kind:'video'}),['videos','video','films','film','movies']);
     command('open-sites','Sites',buildDriveRoute({kind:'site'}),['sites','site','html','web','pages','drive']);
     command('open-pages','Open Docs',buildDriveRoute({kind:'page'}),['docs','pages','notes','writing']);
-    command('open-drive-trash','Open Arcadia Trash',buildDriveRoute({view:'trash'}),['drive','trash','restore']);
+    command('open-drive-trash','Open Artifacts Trash',buildDriveRoute({view:'trash'}),['drive','trash','restore']);
     // Continue in chat: an app whose composer takes `@work:` references asks here for a Page, Space, File or Book
     // when such a message is sent. An app without that composer is not told anything.
     if (canContinueInChat(host)) {
@@ -192,8 +196,15 @@ export default {
     const SharedUniversalProposeRail = props => h(UniversalProposeRail,{...props, capabilities:offered, api});
     const showBook = spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) };
     const pictures = createHoverPictures({api, drive:driveApi, files:ctx.files, storage:ctx.storage});
+    // The pictures the app keeps of all this (_shared/kept-pictures.mjs): which versions are current, asked again once
+    // something may have been saved, and whether a site has fetched newer data since it was pictured.
+    const stopKept = [
+      keptPictures.onDoubt(() => driveApi.items({view:'all', kind:'all'})),
+      onNews(() => keptPictures.doubt()),
+      keptPictures.onOld(async (item, at) => isSite(item) && (parseRefresh((await driveApi.siteRead(item.id,REFRESH_FILE))?.text)?.at ?? 0) * 1000 > at)
+    ];
     // Its own things in the app's Browser: cards on the start page, titles in the address field (browser-library.mjs).
-    const stopLibrary = offerToBrowser(ctx,{api, drive:driveApi, pictures, host, title:'Arcadia', openBeside:spec => panel.open(spec), showBook});
+    const stopLibrary = offerToBrowser(ctx,{api, drive:driveApi, pictures, host, title:'Artifacts', openBeside:spec => panel.open(spec), showBook});
     const handshake = {
       v:1,
       capabilities:async () => [...(await offered())].sort(),
@@ -227,17 +238,19 @@ export default {
         getFileContentJson:driveApi.getFileContentJson,
         // A row of the sidebar opens beside the chat. False: there is no room or no such thing, so open its page.
         openBeside:({kind, id, title} = {}) => panel.open({kind, id, title}),
+        // What the message box is handed for a row of `items`, or null (chat.mjs).
+        attachRef,
         getPage:nodeId => api.node(nodeId),
-        // And a site or a book drawn as Arcadia draws it (hover-picture.mjs).
+        // And a site or a book drawn as Artifacts draws it (hover-picture.mjs).
         picture:pictures,
         updateFile:driveApi.updateFile
       }
     };
     globalThis.hermesWorkbench = handshake;
-    // The sidebar's Arcadia list draws from this: say it is here, so the list is right at once instead of at its next look.
+    // The sidebar's Artifacts list draws from this: say it is here, so the list is right at once instead of at its next look.
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('hermes:drive-changed'));
     const stopRoom = readingRoom(ctx.storage).recover();
     ctx.onDispose?.(() => { stopRoom?.(); readingRoom(ctx.storage).dispose() });
-    ctx.onDispose?.(() => { if (globalThis.hermesWorkbench === handshake) delete globalThis.hermesWorkbench; asked += 1; stopWatching(); dropSaves(); dropBooks(); tabs.dispose(); siteTabs.dispose(); stopNews(); stopNav(); stopLibrary(); panel.dispose(); api.dispose() });
+    ctx.onDispose?.(() => { if (globalThis.hermesWorkbench === handshake) delete globalThis.hermesWorkbench; asked += 1; stopWatching(); dropSaves(); dropBooks(); tabs.dispose(); siteTabs.dispose(); stopNews(); stopKept.forEach(stop => stop()); stopNav(); stopLibrary(); panel.dispose(); api.dispose() });
   }
 };

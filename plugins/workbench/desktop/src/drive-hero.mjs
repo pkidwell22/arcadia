@@ -1,11 +1,11 @@
-// The top of Arcadia: its name as large as the page allows, and a woman over her open book in front of it: Friedrich von
+// The top of Artifacts: its name as large as the page allows, and a woman over her open book in front of it: Friedrich von
 // Amerling, The Young Eastern Woman.
 // The figure's own darkness is the page's black, so nothing frames it.
 import { createElement as h, useLayoutEffect, useRef, useState } from 'react';
 import reader from '../../../_shared/amerling.webp';
 import { above, measure } from '../../../_shared/letters.mjs';
 
-// The top of a Space or a folder: its name as large as the page allows, standing on the same line. No figure: she is Arcadia's.
+// The top of a Space or a folder: its name as large as the page allows, standing on the same line. No figure: she is Artifacts'.
 // A name too long for that keeps the ordinary title, over as many lines as it needs.
 export function FolderHero({name, note}) {
   const root = useRef(null), [width,setWidth] = useState(0);

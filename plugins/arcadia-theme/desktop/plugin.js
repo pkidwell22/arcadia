@@ -48,7 +48,7 @@ const colors = {
   midground: '#818181', midgroundForeground: '#ffffff', composerRing: '#ffffff',
   destructive: '#fb414a', destructiveForeground: '#ff6467',
   sidebarBackground: '#000000', sidebarBorder: '#1c1c1d',
-  userBubble: '#141414', userBubbleBorder: '#141414'
+  userBubble: '#1a1a1a', userBubbleBorder: '#1a1a1a'
 }
 // Keep native ANSI colors. Default text and cursor use the theme's ink in both modes.
 const terminalPalette = { foreground: colors.foreground, cursor: colors.foreground }
@@ -122,8 +122,8 @@ const css = `
   --dt-destructive: #fb414a; --dt-destructive-foreground: #ff6467;
   --dt-input: rgb(255 255 255 / 8%);
   --dt-sidebar-border: rgb(255 255 255 / 8%);
-  --ui-chat-bubble-background: #141414;
-  --ui-chat-bubble-opaque-background: #141414;
+  --ui-chat-bubble-background: #1a1a1a;
+  --ui-chat-bubble-opaque-background: #1a1a1a;
   --ui-inline-code-background: #111111; --ui-inline-code-foreground: #f5f5f5;
   --conversation-text-font-size: .875rem;
   /* Hermes also multiplies this variable into heights: it must be a length. */
@@ -164,7 +164,7 @@ const css = `
      smaller than the inline padding. The bubble hugs its text: it no longer
      stretches to the width of the hover actions under it, which left a short
      message with a wide empty right side. */
-  border-radius: calc(16px + 10px * (var(--pm-corner-k, 1) - 1)); padding: 7px 15px; /* 18px as a squircle */ border: 1px solid color-mix(in srgb, var(--t3-fg) 16%, transparent);
+  border-radius: calc(16px + 10px * (var(--pm-corner-k, 1) - 1)); padding: 7px 15px; /* 18px as a squircle */ border: 1px solid color-mix(in srgb, var(--t3-fg) 10%, transparent);
   width: fit-content; max-width: 100%; margin-inline-start: auto;
   background: var(--dt-user-bubble);
   font-size: var(--conversation-text-font-size); line-height: 1.625; color: var(--t3-fg);
@@ -251,7 +251,7 @@ const css = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
   .composer-human-message,
   [data-slot="aui_assistant-message-content"] .aui-md:not(.font-mono),
-  [data-slot="composer-rich-input"]
+  [data-slot="composer-rich-input"], .chat-peek-stage
 ) {
   font-family: 'Michelangelus', Georgia, serif;
 }
@@ -263,10 +263,11 @@ const css = `
   --composer-fill: color-mix(in srgb, var(--dt-card) 80%, transparent);
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-surface"] {
-  /* One even hairline. The host uses these local tokens for rest and editor
-     focus; keep focus visible without switching to the theme's pure white. */
+  /* One even hairline, the same at rest and while typing: the blinking caret
+     says the input is selected. The host takes its
+     focus colour from the second token, so it is the resting one. */
   --ui-stroke-secondary: var(--t3-frost-edge);
-  --dt-composer-ring: color-mix(in srgb, var(--t3-fg) 45%, transparent);
+  --dt-composer-ring: var(--ui-stroke-secondary);
   border-radius: calc(22px * var(--pm-corner-k, 1)); border-width: 1px; border-style: solid;
   border-color: var(--ui-stroke-secondary);
   box-shadow: none;
@@ -784,7 +785,6 @@ const composerCss = `
   grid-row: 1; border-radius: calc(22px * var(--pm-corner-k, 1)); background: var(--composer-fill);
   border: 1px solid var(--ui-stroke-secondary);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-dock"]:not([data-popped-out]) [data-slot="composer-surface"]:focus-within [data-slot="composer-fade"] { border-color: var(--dt-composer-ring); }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-dock"]:not([data-popped-out]) [data-slot="composer-surface"] > .status-drawer {
   grid-row: 2; margin: 0 18px; border: 0; background: none; color: #8a8a8a;
 }
@@ -880,7 +880,6 @@ const composerCss = `
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-dock"]:not([data-popped-out]) {
   --pm-composer-edge: rgb(255 255 255 / 10%);
-  --pm-composer-ring: color-mix(in srgb, var(--ui-accent, white) 40%, transparent);
   /* The status stack's join (below): where the input's edge is, how far the
      stack's shape reaches over its top, its fill, corner and fold time. */
   --pm-join-x: 5px;
@@ -889,27 +888,17 @@ const composerCss = `
   --pm-join-radius: calc(22px * var(--pm-corner-k, 1));
   --pm-join-fold: calc(var(--motion-base) + 60ms);
   --pm-join-edge: var(--pm-composer-edge);
-  /* One focus ring over the joined shape: focus anywhere in the dock, the
-     caret in the input or a control in the stack. Read off the dock's own
-     :focus-within; a :has() reaching into the input restyled the stack on
-     every keystroke. */
-  &:focus-within { --pm-join-edge: var(--pm-composer-ring); }
   & [data-slot="composer-surface"] [data-slot="composer-fade"] {
     border-color: var(--pm-composer-edge) !important;
   }
-  & [data-slot="composer-surface"]:focus-within [data-slot="composer-fade"] {
-    border-color: var(--pm-composer-ring) !important;
-  }
   /* Queued turns and the input are one surface. The app's queue block paints
      the fill once, on the surface's ::before across the queue and input rows;
-     the outline and the focus ring go on that same shape, and the input gives
-     up its own, so no line falls where the two meet. The input keeps its 1px
+     the outline goes on that same shape, and the input gives up its own, so no line falls where the two meet. The input keeps its 1px
      border, transparent, so nothing in it moves when a turn is queued. The
      shape is the queue's grid area, so it grows with the queue frame by frame.
      The coding row below stays outside it. */
   & [data-slot="composer-surface"]:has(> .composer-queue) {
     &::before { border: 1px solid var(--pm-composer-edge); }
-    &:focus-within::before { border-color: var(--pm-composer-ring); }
     & > [data-slot="composer-fade"] { border-color: transparent !important; }
     /* Rows part with a faint hairline that stops short of the outline. */
     & .queue-entry + .queue-entry {
@@ -994,11 +983,6 @@ const composerCss = `
   &[data-thread-scrolled-up]:not(:hover, :focus-within) > .status-drawer:has(+ [data-slot="composer-root"])::after { opacity: .3; }
   /* The input's fill follows the app's scrolled-up ladder on hover and focus. */
   &[data-thread-scrolled-up]:is(:hover, :focus-within) > .status-drawer { --pm-join-fill: color-mix(in srgb, var(--dt-card) 88%, transparent); }
-  /* ...and the input (or the queue's shape round it) takes the same ring. */
-  &:focus-within > .status-drawer:has(> .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]) + [data-slot="composer-root"] [data-slot="composer-surface"] {
-    &:not(:has(> .composer-queue)) > [data-slot="composer-fade"] { border-color: var(--pm-composer-ring) !important; }
-    &:has(> .composer-queue)::before { border-color: var(--pm-composer-ring); }
-  }
   /* The input under an open stack: square top corners (its top hairline is
      under the stack's shape). Back to round once a fold has finished. */
   & > .status-drawer:not([data-collapsed]):has(> .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]) + [data-slot="composer-root"] [data-slot="composer-surface"] {
@@ -1133,12 +1117,12 @@ const composerCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="group/text-tab"][data-active="true"] { color: #fff; & > span { text-decoration-line: none; } }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-active="true"] { color: #fff; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-active="true"]:not(:has([data-preview-lead])) { box-shadow: none; }
-/* A page of the Browser, or of Arcadia beside it, is called by its own title: as written, not in small capitals, which
+/* A page of the Browser, or of Artifacts beside it, is called by its own title: as written, not in small capitals, which
    break up names, figures and marks ("Release 1.16 - API"). */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"], :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"] span {
   line-height: 1.25; font-variant-caps: normal; letter-spacing: 0 !important; font-variant-numeric: lining-nums;
 }
-/* A full page (Arcadia, Media) has one unnamed tab as wide as the window; its underline marks nothing. */
+/* A full page (Artifacts, Media) has one unnamed tab as wide as the window; its underline marks nothing. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-panel-page-header] > * { box-shadow: none; }
 /* State dots: the same colours on every surface. Filled and hollow keep their meaning. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [role="status"][class~="size-1.5"][class~="rounded-full"] {
@@ -1198,8 +1182,6 @@ const readingCss = `
   .hermes-rss .rss-detail,
   .hermes-rss .rss-nav :is(.rss-nav-view, .rss-feed-open)[aria-current="true"],
   .hermes-rss .rss-card[aria-selected="true"],
-  .composer-human-message,
-  .composer-human-message:hover,
   [data-slot="aui_changed-files"]
 ) {
   background: var(--t3-frost-fill);
@@ -1257,7 +1239,7 @@ const readingCss = `
   --composer-fill: var(--t3-frost-fill);
 }
 /* The chat input uses the selected-conversation colour and
-   the dock owns its hairline and focus ring. The status stack keeps the frost. */
+   the dock owns its hairline. The status stack keeps the frost. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-root"] { --composer-fill: var(--ui-row-active-background); }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-surface"],
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-surface"] [data-slot="composer-fade"] { border-color: transparent !important; }
@@ -1576,7 +1558,7 @@ const artifactCatalogCss = `
 
 `
 
-// The Scheduled jobs page (a workspace page in a customized build), drawn like Arcadia and the side
+// The Scheduled jobs page (a workspace page in a customized build), drawn like Artifacts and the side
 // columns: a large title in Michelangelus, the frame's lettering for everything around it, no boxes, a
 // soft fill for what is chosen, thin signs for actions. Wide, the prompt is read beside its runs. The
 // signs' tooltips come from pm-session-navigation. Don't restyle other shared Panel views.
@@ -1595,7 +1577,7 @@ const scheduledJobsCss = `
   :is(input, textarea) { font-family: var(--pm-field-font) !important; }
   :is(button, label, p, dl), .panel-detail :is(button, label) :is(span, div) { font-family: var(--pm-frame-font) !important; }
 
-  /* The title, as on Arcadia, with the count on its line. */
+  /* The title, as on Artifacts, with the count on its line. */
   .panel-header { padding: 10px 10px 0; margin: 0 0 18px; }
   .panel-header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
   h2 { font: 400 clamp(2.25rem, 1.5rem + 2.4cqi, 3.25rem)/1.05 var(--job-read); letter-spacing: -.005em; color: var(--ui-text-primary); }
@@ -1958,7 +1940,18 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-hermes-catalogue] .hc-row:is(:hover, [aria-current="page"]) { color: #fff; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-session-pin-drop] div.min-h-7:has(> span > .codicon-pin) > span:last-child { font-size: var(--pm-type-row); color: var(--pm-head-ink); }
 
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-hermes-catalogue] .hc-row > span { position: relative; top: 1.5px; }
+/* Words beside an icon take the cut of Rockwell whose line is centred on its capitals (pm-field-font), so the icon stands
+   on their middle at any size: never a pixel nudge of one or the other. tests/app/icons.mjs measures every pair. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is([data-hermes-catalogue] .hc-row > span, [data-session-pin-drop] div.min-h-7:has(> span > .codicon-pin) > span:last-child, [data-slot="profile-rail"], [data-slot="profile-rail"] span:not(.codicon)) { font-family: var(--pm-field-font); }
+/* The app's own icons beside words in the system face, whose capitals stand a pixel under the middle of their line. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="overlay-split"] aside [class~="row-hover"], ul > li > [class~="row-hover"]) > :is(svg, .codicon, span[class~="inline-grid"]:has(> svg)):not([class*="chevron"]) { translate: 0 1px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="max-w-2xl"] > header[class~="items-start"] > span[class~="inline-grid"]:has(> svg) { translate: 0 -2px; }
+/* This glyph is drawn low in its own square. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot$="-menu-item"] > .codicon-cloud-download { translate: 0 -1px; }
+/* A codicon drawn at 1em in a 16px box stood in the box's upper corner. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .codicon[class~="leading-none"][class~="size-4"] { display: inline-grid; place-items: center; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="group/artifact"] a > span[class~="mt-0.5"]:has(> svg) { margin-top: 1px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .catalog-hero-action > [data-slot="button"] > svg { translate: 0 -.5px; }
 /* Arrows are centred on the letters beside them, not on the line box: Rockwell rides high in its
    box, Michelangelus a little low. A whole-pixel line keeps every heading on the same pixel, and
    the app's own arrow glyph sits half a pixel lower in its cell than ours. test_arrows.mjs measures these. */
@@ -2605,15 +2598,15 @@ const menusCss = `
    The app's menus (Radix) in the frame's face and size. The model picker keeps
    its own columns and the chat's face. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="select-content"]):not(:has([data-slot="model-picker-columns"])) {
-  --t3-label-font: var(--pm-frame-font);
+  --t3-label-font: var(--pm-field-font);
   border-radius: calc(10px * var(--pm-corner-k, 1)); border: 1px solid rgb(245 245 245 / 10%);
-  font-family: var(--pm-frame-font);
+  font-family: var(--pm-field-font); /* its line is centred on the capitals, so words and icons share a middle */
   & :is([data-slot$="-menu-item"], [data-slot$="-menu-sub-trigger"], [data-slot$="-menu-radio-item"], [data-slot$="-menu-checkbox-item"], [data-slot="select-item"]) {
-    min-height: 30px; padding-block: 7px 5px; border-radius: 8px;
-    font-family: var(--pm-frame-font) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 18px;
+    min-height: 30px; padding-block: 6px; border-radius: 8px;
+    font-family: var(--pm-field-font) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 18px;
   }
   & :is([data-slot$="-menu-label"], [data-slot="select-label"]) {
-    font-family: var(--pm-frame-font) !important; font-size: 12px; font-weight: 400 !important; color: #a3a3a3;
+    font-family: var(--pm-field-font) !important; font-size: 12px; font-weight: 400 !important; color: #a3a3a3;
   }
 }
 /* The browser's own dropdown lists. By default macOS draws these; Chromium 135+
@@ -2630,18 +2623,18 @@ const menusCss = `
     background: color-mix(in srgb, var(--dt-popover, #111) 92%, transparent); color: #ededed;
     backdrop-filter: blur(16px) saturate(1.08);
     box-shadow: 0 18px 44px -18px rgb(0 0 0 / 80%);
-    font: 400 13px/18px var(--pm-frame-font); font-variant-caps: normal; letter-spacing: normal; text-transform: none; text-align: start;
+    font: 400 13px/18px var(--pm-field-font); font-variant-caps: normal; letter-spacing: normal; text-transform: none; text-align: start;
     scrollbar-width: thin; cursor: default;
   }
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) select:not([multiple], [size]) option {
     display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-block-size: 30px;
-    margin: 0; padding: 7px 8px 5px; border-radius: 8px; background: none; color: #ededed;
+    margin: 0; padding: 6px 8px; border-radius: 8px; background: none; color: #ededed;
     font: inherit; white-space: nowrap; cursor: default;
   }
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) select:not([multiple], [size]) option:is(:hover, :focus-visible, :focus):not(:disabled) { background: color-mix(in srgb, var(--dt-popover, #111) 90%, var(--t3-fg, #f5f5f5)); color: #fff; outline: none; }
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) select:not([multiple], [size]) option:disabled { color: #767676; }
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) select:not([multiple], [size]) option::checkmark {
-    content: ""; order: 1; flex: none; width: 13px; height: 13px; margin-inline-start: auto; translate: 0 -1px;
+    content: ""; order: 1; flex: none; width: 13px; height: 13px; margin-inline-start: auto;
     background: currentColor; mask: ${lucide('<path d="M20 6 9 17l-5-5"/>')} center / contain no-repeat;
   }
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) select:not([multiple], [size]) optgroup { padding-top: 4px; color: #a3a3a3; font: 400 12px/18px var(--pm-frame-font); }

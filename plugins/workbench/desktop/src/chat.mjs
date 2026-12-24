@@ -4,6 +4,7 @@
 import { ownerOk, sameOwner } from './api.mjs';
 import { revisionLabel } from './ask.mjs';
 import { CAP, negotiate } from './caps.mjs';
+import { isVideo } from './video-state.mjs';
 
 // The app's contribution area for reference resolvers. Not imported from the SDK, so an app without it
 // still loads this plugin.
@@ -74,6 +75,29 @@ export function spaceWorkRefResolver(api) {
   }};
 }
 
+// A row of Artifacts' list, as it stands now → the reference the composer accepts, or null.
+export function attachRef(item) {
+  if (!item) return null;
+  const v = n => `v${Number(n) >= 1 ? Math.trunc(Number(n)) : 1}`;
+  if (item.kind === 'page') return workRefFor({kind:'page', id:item.id, revision:item.head});
+  if (item.kind === 'canvas') return workRefFor({kind:'canvas', id:item.id, revision:`canvas:${v(item.publication ? 1 : item.latest ?? item.revision)}`});
+  if (item.kind === 'file') return workRefFor({kind:'file', id:item.id, revision:v(item.headVersion)});
+  return workRefFor({kind:item.kind === 'folder' ? 'space' : item.kind, id:item.id, revision:'v1'});
+}
+
+// A film, a picture or any other file with no words in it: what it is, and where a film lies, so Hermes can open it.
+async function aboutFile(api, id, version, title, filename) {
+  const film = isVideo({kind:'file', filename}) ? await api.get(`/drive/files/${encodeURIComponent(id)}/video`,{version}).catch(() => null) : null;
+  const known = value => value !== null && value !== undefined && value !== '';
+  if (film?.path) return [`“${title}” is a film kept in Artifacts, version ${version}. It holds no text.`,
+    `File: ${film.path}`,
+    known(film.duration) && `Length: ${Math.round(film.duration * 10) / 10} seconds`,
+    known(film.width) && known(film.height) && `Size: ${film.width} by ${film.height}${known(film.fps) ? `, ${Math.round(film.fps * 100) / 100} frames a second` : ''}`,
+    `Sound: ${film.sound ? 'yes' : 'no'}`,
+    film.project?.exists && `Project folder: ${film.project.path}`].filter(Boolean).join('\n');
+  return `“${title}” is a file kept in Artifacts (${filename || 'no file name'}), version ${version}. No text could be read from it.`;
+}
+
 export function fileWorkRefResolver(api) {
   return {kind:'file', async resolve(ref, owner) {
     try {
@@ -84,8 +108,9 @@ export function fileWorkRefResolver(api) {
       const caps = negotiate(await api.get('/capabilities',{include:'drive'})).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/files/${encodeURIComponent(ref.id)}/revisions/${match[1]}`);
-      if (typeof row?.title !== 'string' || typeof row?.text !== 'string' || !row.text.trim()) return null;
-      return {title:row.title, text:row.text, ...(typeof row.digest === 'string' ? {digest:row.digest} : {})};
+      if (typeof row?.title !== 'string' || typeof row?.text !== 'string') return null;
+      const text = row.text.trim() ? row.text : await aboutFile(api,ref.id,Number(match[1]),row.title,row.filename);
+      return {title:row.title, text, ...(typeof row.digest === 'string' ? {digest:row.digest} : {})};
     } catch { return null }
   }};
 }

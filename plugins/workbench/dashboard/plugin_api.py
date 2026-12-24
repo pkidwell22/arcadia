@@ -452,6 +452,8 @@ def _drive_capabilities() -> dict:
     caps = list(info.get('capabilities', []))
     if 'canvas.save-preview.v1' in _canvas().abilities() and 'canvas.commit.v1' not in caps:
         caps.append('canvas.commit.v1')
+    if 'drive.v1' in caps:
+        caps.append('drive.dates.v1')
     if 'drive.files.v1' in caps and _is_default_profile(_home()):
         caps.append('drive.sites.v1')
         caps.append('drive.sites.live.v1')
@@ -832,7 +834,7 @@ def books_list(view: str = 'library'):
 @router.get('/books/search')
 def books_search(q: str = Query(''), book: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None,
                  starred: bool = False):
-    # A book's star is kept with everything else's in Arcadia, not in the books store.
+    # A book's star is kept with everything else's in Artifacts, not in the books store.
     only = lambda: {i for (kind, i), p in _drive().all_placements().items() if kind == 'book' and p['starred']} if starred else None
     return _book_call('books.search', lambda: _books().search(q, book or None, limit if limit is not None else 20, cursor, only()))
 
@@ -1182,11 +1184,11 @@ def books_delete(book_id: str):
     return _book_call('books.delete', lambda: _books().delete(book_id))
 
 
-# --- Arcadia: unified Spaces, Folders, Pages, Canvas, Books and Files --------------------------------------------
+# --- Artifacts: unified Spaces, Folders, Pages, Canvas, Books and Files --------------------------------------------
 _FOLDER_ID = re.compile(r'(sp|fd)_[0-9a-f]{32}', re.ASCII)
 _DRIVE_KINDS = frozenset({'all', 'page', 'canvas', 'html', 'doc', 'slides', 'sheet', 'book', 'file'})
 _DRIVE_VIEWS = frozenset({'all', 'recent', 'starred', 'trash'})
-_DRIVE_SORTS = frozenset({'modified', 'name', 'kind', 'type'})
+_DRIVE_SORTS = frozenset({'modified', 'created', 'opened', 'name', 'kind', 'type'})
 CONTEXT_LIMIT_BYTES = 16 * 1024
 _FILE_CONTENT_HEADERS = {
     'Cache-Control': 'private, no-cache',
@@ -1221,7 +1223,7 @@ def _videos():
 
 
 def _drive_call(route: str, fn, operation: Any = None):
-    return _call(route, fn, operation, what='Arcadia')
+    return _call(route, fn, operation, what='Artifacts')
 
 
 def _require_active_folder(folder_id: Any) -> dict:
@@ -1330,6 +1332,17 @@ def _books_items_safe(view: str = 'library') -> list[dict]:
         return []
 
 
+def _canvas_created(root: Optional[str], canvas_id: str) -> Optional[float]:
+    """When a document's first version was written: the oldest file of its folder (author.py keeps one per version)."""
+    if not root:
+        return None
+    try:
+        with os.scandir(Path(root) / 'canvas-work' / canvas_id) as entries:
+            return min((e.stat(follow_symlinks=False).st_mtime for e in entries if e.is_file(follow_symlinks=False)), default=None)
+    except OSError:
+        return None
+
+
 def _publication_items_safe() -> tuple[list[dict], list[dict]]:
     """Read published artifacts from pm-artifact-catalogue's catalogue.json + library-state.json (read-only)."""
     active: list[dict] = []
@@ -1365,8 +1378,10 @@ def _publication_items_safe() -> tuple[list[dict], list[dict]]:
                     mtime = pub_file.stat().st_mtime
             except OSError:
                 pass
-            if mtime is None and isinstance(known_map.get(eid), (int, float)):
-                mtime = float(known_map[eid]) / 1000.0
+            # When the library first saw it: a page that is published again keeps its first date.
+            known_at = float(known_map[eid]) / 1000.0 if isinstance(known_map.get(eid), (int, float)) else None
+            if mtime is None:
+                mtime = known_at
             subtype = 'slides' if entry.get('kind') == 'slides' or re.search(r'-(?:slides?|deck)$', eid) else 'html'
             del_info = deleted_map.get(eid)
             if isinstance(del_info, dict):
@@ -1391,6 +1406,7 @@ def _publication_items_safe() -> tuple[list[dict], list[dict]]:
                     'title': str(title),
                     'subtype': subtype,
                     'starred': bool(starred_map.get(eid, False)),
+                    'createdAt': min(known_at, mtime) if known_at and mtime else known_at or mtime,
                     'updatedAt': mtime,
                 })
     except Exception:
@@ -1399,9 +1415,11 @@ def _publication_items_safe() -> tuple[list[dict], list[dict]]:
 
 
 def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[dict]:
-    """Assemble all active items across Pages, Canvas, Books, and Arcadia Files."""
+    """Assemble all active items across Pages, Canvas, Books, and Artifacts Files."""
     active_folder_ids = {f['id'] for f in folders}
     placements = _drive().all_placements()
+    opens = _drive().all_opens()
+    canvas_root = df.available_root()
     items: list[dict] = []
 
     for p in pages:
@@ -1420,6 +1438,7 @@ def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[di
             'createdAt': p['createdAt'],
             'updatedAt': p['modifiedAt'],
             'lastOpenedAt': p['lastOpenedAt'],
+            'openedAt': p['lastOpenedAt'],
             'trashed': False,
             'route': f"/pages/{p['id']}",
         })
@@ -1443,7 +1462,9 @@ def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[di
             'latest': c['latest'],
             'format': c.get('format', 'html'),
             'by': c.get('by', 'agent'),
+            'createdAt': _canvas_created(canvas_root, c['id']) or c.get('modified'),
             'updatedAt': c.get('modified'),
+            'openedAt': opens.get(('canvas', c['id'])),
             'trashed': False,
             'route': f"/canvas/{c['id']}",
         })
@@ -1467,7 +1488,9 @@ def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[di
             'starOrder': pl.get('starOrder'),
             'pinnedContext': bool(pl.get('pinnedContext', False)),
             'format': 'html',
+            'createdAt': pub.get('createdAt'),
             'updatedAt': pub.get('updatedAt'),
+            'openedAt': opens.get(('canvas', pub['id'])),
             'trashed': False,
             'route': '/artifact-library',
         })
@@ -1491,8 +1514,9 @@ def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[di
             'highlightCount': b.get('highlightCount', 0),
             'noteCount': b.get('noteCount', 0),
             'importedAt': b.get('importedAt'),
+            'createdAt': b.get('importedAt'),
             'openedAt': b.get('openedAt'),
-            'updatedAt': b.get('openedAt') or b.get('importedAt'),
+            'updatedAt': b.get('importedAt'),
             'trashed': False,
             'route': f"/books/{b['id']}",
         })
@@ -1507,6 +1531,7 @@ def _active_polymorphic_items(folders: list[dict], pages: list[dict]) -> list[di
             'starred': bool(pl.get('starred', False)),
             'starOrder': pl.get('starOrder'),
             'pinnedContext': bool(pl.get('pinnedContext', False)),
+            'openedAt': opens.get(('file', fl['id'])),
         })
 
     return items
@@ -1546,6 +1571,7 @@ def _trashed_polymorphic_items() -> list[dict]:
             'authors': b.get('authors', []),
             'progress': b.get('progress'),
             'coverBlob': b.get('coverBlob'),
+            'createdAt': b.get('importedAt'),
             'updatedAt': b.get('trashedAt') or b.get('importedAt'),
             'trashed': True,
             'trashedAt': b.get('trashedAt'),
@@ -1761,7 +1787,7 @@ def _drive_items(folder: Optional[str], kind: str, view: str, q: Optional[str], 
                             excerpts[('page', h['id'])] = h['excerpt']
                 except ps.Problem:
                     pass
-            # Arcadia Files FTS + filename/title
+            # Artifacts FTS + filename/title
             file_hits = _drive().search_files(q_clean, limit=100)
             for fid, excerpt in file_hits.items():
                 matched_ids.add(('file', fid))
@@ -1823,9 +1849,13 @@ def _drive_items(folder: Optional[str], kind: str, view: str, q: Optional[str], 
     elif sort in ('kind', 'type'):
         items.sort(key=lambda x: (x['kind'], x.get('subtype') or '', (x.get('title') or '').casefold(), x['id']))
     else:
-        # modified (default)
-        if view == 'recent':
-            items.sort(key=lambda x: (-(x.get('lastOpenedAt') or x.get('openedAt') or x.get('updatedAt') or 0), x['id']))
+        # The newest first. What was never opened follows what was, the last changed first.
+        if sort == 'opened':
+            items.sort(key=lambda x: (-(x.get('openedAt') or 0), -(x.get('updatedAt') or 0), x['id']))
+        elif sort == 'created':
+            items.sort(key=lambda x: (-(x.get('createdAt') or 0), (x.get('title') or '').casefold(), x['id']))
+        elif view == 'recent':
+            items.sort(key=lambda x: (-max(x.get('openedAt') or 0, x.get('updatedAt') or 0), x['id']))
         else:
             items.sort(key=lambda x: (-(x.get('updatedAt') or 0), (x.get('title') or '').casefold(), x['id']))
 
@@ -1991,6 +2021,19 @@ def drive_star(body: dict = Body(...)):
     return _drive_call('drive.star', run)
 
 
+@router.post('/drive/opened')
+def drive_opened(body: dict = Body(...)):
+    def run():
+        kind, item_id = body.get('kind'), body.get('id')
+        if kind not in ds.OPEN_KINDS:
+            raise ds.Problem('invalid_input', 'Unknown item kind.')
+        if not isinstance(item_id, str) or not item_id:
+            raise ds.Problem('invalid_input', 'An item ID is required.')
+        _verify_drive_target(kind, item_id)
+        return _drive().record_open(kind, item_id)
+    return _drive_call('drive.opened', run)
+
+
 @router.post('/drive/context-pin')
 def drive_context_pin(body: dict = Body(...)):
     def run():
@@ -2131,7 +2174,7 @@ def drive_video_frame(file_id: str, name: Optional[str] = None):
 
 @router.post('/drive/videos/add')
 def drive_video_add(body: dict = Body(...)):
-    """A film dropped on Arcadia, by its place on this Mac: too long to be sent as text."""
+    """A film dropped on Artifacts, by its place on this Mac: too long to be sent as text."""
     def run():
         path, folder_id = body.get('path'), body.get('folderId') or None
         if not isinstance(path, str) or not os.path.isabs(path):
@@ -2142,7 +2185,7 @@ def drive_video_add(body: dict = Body(...)):
     return _drive_call('drive.video.add', run, body.get('operationId'))
 
 
-# --- Folder sites (CONTRACT.md section 10): the files and the saved state of the site an Arcadia page belongs to ----------
+# --- Folder sites (CONTRACT.md section 10): the files and the saved state of the site an Artifacts page belongs to ----------
 def _site_call(route: str, file_id: str, fn):
     def run():
         if not _is_default_profile(_home()):

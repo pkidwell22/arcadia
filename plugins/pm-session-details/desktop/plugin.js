@@ -169,7 +169,7 @@ const CSS = `
 .pm-details .pd-sources-drawer{margin:0 0 6px;padding:2px 0 2px 26px;border-radius:0;border:0;background:transparent;font-size:var(--pm-type-note,12px)}
 .pm-details .pd-sources-drawer details{margin-top:0}
 .pm-details .pd-drive-hint{margin:0 0 4px;font-size:var(--pm-type-note,12px);line-height:1.4;color:var(--pm-head-ink,#8f8f8f)}
-/* Rows as in the left sidebar's Arcadia list: no boxes, the words on the column's edge, the fill reaching past them. */
+/* Rows as in the left sidebar's Artifacts list: no boxes, the words on the column's edge, the fill reaching past them. */
 .pm-details .pd-drive-list{display:flex;flex-direction:column;gap:1px;margin-inline:-8px}
 .pm-details .pd-drive-item{display:flex;align-items:center;gap:10px;width:100%;min-height:28px;padding:4px 8px;border-radius:6px;font-size:var(--pm-type-row,13.5px);line-height:18px;color:#dcdcdc;transition:color var(--motion-fast,120ms) var(--motion-ease,ease-out),background-color var(--motion-fast,120ms) var(--motion-ease,ease-out)}
 .pm-details .pd-drive-item:is(:hover,:focus-visible):not(:disabled){color:#fff;background:color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 8%,transparent)}
@@ -178,8 +178,8 @@ const CSS = `
 .pm-details .pd-drive-meta{flex:none;font-size:var(--pm-type-note,12px);color:var(--pm-head-ink,#8f8f8f)}
 .pm-details .pd-drive-open{display:flex;align-items:center;justify-content:center;width:100%;height:30px;margin:8px 0 4px;padding:0 10px;border:1px solid color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 14%,transparent);border-radius:8px;font-size:var(--pm-type-row,13.5px);line-height:18px;text-align:center;color:#dcdcdc}
 .pm-details .pd-drive-open:hover:not(:disabled){color:#fff;background:color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 8%,transparent)}
-/* Rockwell rides high in its line box: set down to the middle of the row and the button. */
-.pm-details :is(.pd-drive-item,.pd-drive-open)>span{position:relative;top:1.5px}
+/* The cut of Rockwell whose line is centred on its capitals: the middle of the row, its icon and the button. */
+.pm-details.pm-details.pm-details :is(.pd-drive-item,.pd-drive-open)>span{font-family:var(--pm-field-font,inherit)!important}
 .pm-details .pd-note-compact{margin:6px 0 0;font-size:var(--pm-type-note,12px);line-height:1.4;color:var(--ui-text-secondary,#8a8a8a)}
 .pm-details .pd-footer{flex:none;display:flex;flex-direction:column;gap:4px;padding:10px 18px 10px;border-top:1px solid color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 10%,transparent);background:transparent;font-size:var(--pm-type-note,12px);color:var(--ui-text-secondary,#cfcfcf)}
 .pm-details:has(.pm-workspace-tools:is([data-folded="true"],[data-view="files"],[data-view="terminal"]))>.pd-footer{display:none!important}
@@ -296,7 +296,9 @@ const CSS = `
 .pm-details.pm-details :is(.pd-group-toggle,.pm-controls-heading):hover{background:none;color:#c4c4c4!important}
 /* The face sits high in its line box: bring icons and dots up to its optical middle. */
 .pm-details :is(.pd-group-toggle,.pm-controls-heading)>svg{translate:0 -2px}
-.pm-details :is(.pd-source-item,.pd-btn-quiet,.pd-library)>svg,.pm-details :is(.pd-swatch,.pd-dot,.pd-source-item>:first-child:not(svg)){translate:0 -1.5px}
+.pm-details .pd-library>svg,.pm-details :is(.pd-swatch,.pd-dot){translate:0 -1.5px}
+/* A row or button with an icon takes the cut whose line is centred on its capitals: nothing to nudge. */
+.pm-details.pm-details.pm-details :is(.pd-source-item,.pd-btn-quiet),.pm-details.pm-details.pm-details :is(.pd-source-item,.pd-btn-quiet) :not(svg,svg *){font-family:var(--pm-field-font,inherit)!important;line-height:18px}
 /* Folds: height and opacity, only on the section that folds and only while it does (data-pm-fold on
    its box, set on the click). The rest of the column is neither clipped nor animated. */
 @media(prefers-reduced-motion:no-preference){
@@ -1106,13 +1108,13 @@ function LiveActivityCard({sid,storedId,owner,scope,current,busy,visible,registe
   ]})
 }
 const driveKey=item=>`${item.kind||item.type||'item'}:${item.id||item.title}`
-// What Arcadia calls it (itemKindLabel in the workbench's drive-kinds.mjs).
+// What Artifacts calls it (itemKindLabel in the workbench's drive-kinds.mjs).
 function driveKind(item){
   const kind=String(item?.kind||item?.type||'').toLowerCase(),sub=String(item?.subtype||'').toLowerCase()
   if(kind==='file'){
     const mime=String(item.mime||'').toLowerCase().split(';')[0].trim()
     if(mime==='text/html'||mime==='application/xhtml+xml'||/\.(html?|xhtml)$/i.test(item.filename||item.title||''))return 'Site'
-    return {pdf:'PDF',image:'Image',csv:'CSV',markdown:'Markdown',code:'Code'}[sub]||'File'
+    return {pdf:'PDF',image:'Image',video:'Video',csv:'CSV',markdown:'Markdown',code:'Code'}[sub]||'File'
   }
   if(kind==='canvas')return item.publication?'Publication':{slides:'Deck',deck:'Deck',sheet:'Sheet',spreadsheet:'Sheet',markdown:'Markdown',md:'Markdown'}[sub]||'Doc'
   return {page:'Doc',book:'Book',space:'Space',folder:'Folder'}[kind]||'Item'
@@ -1122,7 +1124,7 @@ function ThisChatDrive({sid,visible}){
   const [open,toggle]=useFold('this-chat',false)
   // Mounted on first open, then kept, so closing can fold it away.
   const opened=useRef(open);if(open)opened.current=true
-  // Arcadia's plugin may start after this one, or start again: it says so with the same event as a change.
+  // Artifacts' plugin may start after this one, or start again: it says so with the same event as a change.
   const [drive,setDrive]=useState(()=>globalThis.hermesWorkbench?.drive)
   useEffect(()=>{
     const look=()=>setDrive(()=>globalThis.hermesWorkbench?.drive)
@@ -1131,7 +1133,7 @@ function ThisChatDrive({sid,visible}){
   },[])
   const toList=res=>Array.isArray(res)?res:Array.isArray(res?.items)?res.items:[]
   const peek=()=>{try{return toList(drive?.peekItems?.({limit:8}))}catch{return []}}
-  const [items,setItems]=useState(()=>visible?peek():[]),[loading,setLoading]=useState(false),[failed,setFailed]=useState(false),[attachedId,setAttachedId]=useState(null)
+  const [items,setItems]=useState(()=>visible?peek():[]),[loading,setLoading]=useState(false),[failed,setFailed]=useState(false),[attached,setAttached]=useState(null)
   // Read as soon as the sidebar shows, not on the first open, so the rows are there when it is opened;
   // opening it reads again behind them.
   useEffect(()=>{
@@ -1159,7 +1161,7 @@ function ThisChatDrive({sid,visible}){
     return()=>{dead=true;clearTimeout(timer);window.removeEventListener('hermes:drive-changed',onChanged);offline?.()}
   },[open,drive,visible])
   // The left sidebar's hover previews, from the documents plugin; without it the rows keep their tooltips.
-  const list=useRef(null),folded=useRef(null),shown=open&&visible,rows=JSON.stringify(items.map(item=>({key:driveKey(item),id:item.id,kind:item.kind||item.type,title:item.title||item.name||'Untitled'})))
+  const list=useRef(null),folded=useRef(null),shown=open&&visible,rows=JSON.stringify(items.map(item=>({key:driveKey(item),id:item.id,kind:item.kind||item.type,title:item.title||item.name||'Untitled',what:driveKind(item)})))
   useEffect(()=>{
     if(!shown||rows==='[]')return
     let stop=null
@@ -1173,21 +1175,13 @@ function ThisChatDrive({sid,visible}){
     return()=>{window.removeEventListener('hermes:catalogue-ready',attach);stop?.()}
   },[shown,rows])
   useEasedRows(folded,rows)
-  const refKindOf=item=>{
-    const k=String(item?.kind||item?.type||'').toLowerCase()
-    if(k==='space'||k==='folder')return 'space'
-    if(k==='page')return 'page'
-    if(k==='book')return 'book'
-    if(k==='file')return 'file'
-    return 'canvas'
-  }
-  const attachItem=item=>{
-    if(!item?.id||!host.composer?.attachWorkRef)return
+  // Artifacts says which version of it that is. "Attached" only once the message box has taken it.
+  const attachItem=async item=>{
+    const say=state=>{setAttached({id:item.id,state});setTimeout(()=>setAttached(prev=>prev?.id===item.id?null:prev),1800)}
     try{
-      host.composer.attachWorkRef(sid||null,{kind:refKindOf(item),id:item.id,revision:item.revision||1,title:item.title||item.name||'Untitled'})
-      setAttachedId(item.id)
-      setTimeout(()=>setAttachedId(prev=>prev===item.id?null:prev),1800)
-    }catch{}
+      const ref=drive?.attachRef?.(item)
+      say(ref&&await host.composer?.attachWorkRef?.(sid||null,{...ref,title:item.title||item.name||'Untitled'})?'Attached':'Not attached')
+    }catch{say('Not attached')}
   }
   const openDrive=()=>{
     if(typeof host.navigate==='function'){host.navigate('/drive');return}
@@ -1201,15 +1195,15 @@ function ThisChatDrive({sid,visible}){
         jsx('svg',{width:10,height:10,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:'m6 9 6 6 6-6'})})
       ]}),
       (open||opened.current)&&jsxs('div',{ref:folded,className:'pd-group-body',children:[
-        jsx('p',{className:'pd-drive-hint',children:drive?'Click an item to attach to chat':'Arcadia not available'}),
-        loading&&!items.length?jsx('p',{className:'pd-note-compact',children:'Loading Arcadia items…'})
+        jsx('p',{className:'pd-drive-hint',children:drive?'Click an item to attach to chat':'Artifacts not available'}),
+        loading&&!items.length?jsx('p',{className:'pd-note-compact',children:'Loading artifacts…'})
         :items.length?jsx('div',{ref:list,className:'pd-drive-list',children:items.map(item=>
-          jsxs('button',{type:'button',className:'pd-drive-item','data-catalogue-entry':driveKey(item),title:`Attach ${item.title||item.name||'item'} to chat`,onClick:()=>attachItem(item),children:[
+          jsxs('button',{type:'button',className:'pd-drive-item','data-catalogue-entry':driveKey(item),title:`Attach ${item.title||item.name||'item'} to chat`,onClick:()=>void attachItem(item),children:[
             jsx('span',{className:'pd-drive-title',children:item.title||item.name||'Untitled'}),
-            jsx('span',{className:'pd-drive-meta',children:attachedId===item.id?'Attached':driveKind(item)})
+            jsx('span',{className:'pd-drive-meta',children:attached?.id===item.id?attached.state:driveKind(item)})
           ]},driveKey(item)))})
-        :jsx('p',{className:'pd-note-compact',children:failed?'Arcadia could not be read.':'No Arcadia items yet.'}),
-        jsx('button',{type:'button',className:'pd-drive-open',onClick:openDrive,children:jsx('span',{children:'Open Arcadia'})})
+        :jsx('p',{className:'pd-note-compact',children:failed?'Artifacts could not be read.':'No artifacts yet.'}),
+        jsx('button',{type:'button',className:'pd-drive-open',onClick:openDrive,children:jsx('span',{children:'Open Artifacts'})})
       ]})
     ]})
   ]})
@@ -1706,7 +1700,7 @@ function legacyRail(ctx, markers, visible, paneOf){
   const verticalRail='[role="tablist"][aria-orientation="vertical"] [data-tree-tab]'
   const minimized=t=>t.matches(`:has(> [data-tree-group] ${verticalRail})`)
   const flexOf=v=>v.share?`0 1 ${+(v.share*100).toFixed(4)}%`:v.fixed?`0 1 ${v.n}px`:`${v.n} ${v.n} 0px`
-  // (So does a site or a doc of Arcadia, or a chat's document, which open in the same column.)
+  // (So does a site or a doc of Artifacts, or a chat's document, which open in the same column.)
   // A Browser beside the chat stands still: it holds a share of the window, and the chat alone gives and takes the room of
   // the two sidebars. Its page is never resized by a sidebar, not during the fold and not after it.
   const isBrowser=t=>Boolean(t.querySelector('[aria-selected="true"]:is([data-tree-tab="preview"],[data-tree-tab^="preview-tile:"],[data-tree-tab^="plugin-workspace:workbench:panel:"],[data-tree-tab^="plugin-workspace:pm-artifact-catalogue:canvas:"])'))

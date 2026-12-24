@@ -1,4 +1,4 @@
-// The side panel: a site, a doc or a file of Arcadia as a tab in the Browser's column, beside the chat. One tab per thing,
+// The side panel: a site, a doc or a file of Artifacts as a tab in the Browser's column, beside the chat. One tab per thing,
 // through the app's host.openWorkspace. The first opens that column to the right of the chat exactly as the Browser does;
 // the rest stack into it, and into a chat's document that is already there. No React here, so the unit tests import it directly.
 import { isFileId, isNodeId } from './route.mjs';
@@ -10,8 +10,8 @@ const paneOf = key => `plugin-workspace:${PANEL_PREFIX}${key}`;
 const BROWSER_TAB = '[data-tree-tab^="preview-tile:"]', CHAT_DOCUMENT = '[data-tree-tab^="plugin-workspace:pm-artifact-catalogue:canvas:"]';
 const known = (kind, id) => (kind === 'file' ? isFileId(id) : kind === 'page' && isNodeId(id) && id.startsWith('pg_'));
 
-// render(tab): the tab's React element for {kind, fileId | pageId, paneId, owner, unsaved}. lead(tab): its small icon.
-export function createDrivePanel({host, owner, render, lead, doc = globalThis.document, win = globalThis.window}) {
+// onFront({kind, id}): something already open was asked for again. render(tab): the tab's React element for {kind, fileId | pageId, paneId, owner, unsaved}. lead(tab): its small icon.
+export function createDrivePanel({host, owner, render, lead, onFront = null, doc = globalThis.document, win = globalThis.window}) {
   const open = new Map();   // key → entry
   let disposed = false, watch = null, frame = 0, browser = false;
   const tabEl = pane => [...(doc?.querySelectorAll?.('[data-tree-tab]') ?? [])].find(el => el.getAttribute('data-tree-tab') === pane) ?? null;
@@ -65,6 +65,7 @@ export function createDrivePanel({host, owner, render, lead, doc = globalThis.do
       if (had && had.tab.owner === owner()) {
         if (name && name !== had.title) had.title = name;
         if (typeof host.revealPane === 'function') host.revealPane(had.paneId); else show(had);
+        onFront?.({kind, id});
         return true;
       }
       had?.close?.();

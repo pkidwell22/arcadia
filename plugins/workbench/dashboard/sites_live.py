@@ -2,7 +2,7 @@
 
 A site's `site.json` may ask for data of the owner's accounts: "live": {"<key>": {"source": "calendar", "days": 7}, ...}. The
 sources are the ones below and nothing else; each only reads (every request is a GET to one fixed address), and each
-says in the app's own words what it would read. Nothing is read until the owner allows exactly that list in Arcadia. The approval
+says in the app's own words what it would read. Nothing is read until the owner allows exactly that list in Artifacts. The approval
 is kept outside the site's folder and names the list by its hash, so a site that later asks for anything else has to ask
 again. What is read goes to the page and is kept for a minute in memory; it is never written to disk or to a log.
 

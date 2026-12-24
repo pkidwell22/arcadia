@@ -10,7 +10,7 @@ export const ownerOk = host => ownerAllowed(ownerOf(host));
 export const sameOwner = (a, b) => ownerAllowed(a) && ownerAllowed(b) && a.connectionId === b.connectionId && a.profile === b.profile;
 // The key anything kept per owner is filed under, in memory or in this device's plugin storage.
 export const ownerKey = owner => `${owner?.connectionId ?? ''}\u0000${owner?.profile ?? ''}`;
-export const UNAVAILABLE = "Arcadia isn't available on this connection";
+export const UNAVAILABLE = "Artifacts isn't available on this connection";
 // The app refuses a file upload on a remote reached through a password or cookie sign-in (electron main.ts).
 export const UPLOAD_REFUSED = /file uploads are not supported/i;
 
