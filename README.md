@@ -4,7 +4,7 @@ A Mountain Meadow Systems product built on [Hermes](https://github.com/NousResea
 
 Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and ten plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
-This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. 
+This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc. 
 
 ![Hermes Desktop with the Arcadia theme](docs/overview.webp)
 
