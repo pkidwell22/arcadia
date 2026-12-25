@@ -1,0 +1,8 @@
+name: pm-projects
+label: "Projects"
+kind: standalone
+version: 0.1.0
+description: "A page for each project, with its own instructions, attached artifacts, scheduled jobs and notes. Chats in the project's folder read them."
+author: Mountain Meadow Systems
+provides_tools:
+  - project_notes

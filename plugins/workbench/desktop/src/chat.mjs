@@ -40,6 +40,9 @@ export function workRefFor(subject) {
   return null;
 }
 
+// Whether a chat of `owner` may be handed what this api reads.
+const mayUse = (api, owner) => api.forChat ? api.forChat(owner) : sameOwner(owner,api.owner?.());
+
 // What the app is given for `@work:page:<id>:<revision>` when the message is sent: the Markdown of exactly
 // that revision, read through the backend of the chat's own connection (local or remote), default profile, and
 // only while this window is on that same owner. Null for anything else; the app then sends nothing. `api.get`
@@ -51,7 +54,7 @@ export function pageWorkRefResolver(api) {
   return {kind:'page', async resolve(ref, owner) {
     try {
       if (ref?.kind !== 'page' || !PAGE_ID.test(ref.id ?? '') || !REVISION_ID.test(ref.revision ?? '')) return null;
-      if (!api.ownerOk() || !sameOwner(owner,api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api,owner)) return null;
       if (!negotiate(await api.get('/capabilities')).caps.has(CAP.workRef)) return null;
       const row = await api.get(`/context/pages/${ref.id}/revisions/${ref.revision}`);
       if (row?.pageId !== ref.id || row.revisionId !== ref.revision || typeof row.title !== 'string' || typeof row.markdown !== 'string' || !row.markdown.trim()) return null;
@@ -64,7 +67,7 @@ export function spaceWorkRefResolver(api) {
   return {kind:'space', async resolve(ref, owner) {
     try {
       if (ref?.kind !== 'space' || !SPACE_ID.test(ref.id ?? '')) return null;
-      if (!api.ownerOk() || !sameOwner(owner,api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api,owner)) return null;
       const caps = negotiate(await api.get('/capabilities',{include:'drive'})).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/drive/spaces/${encodeURIComponent(ref.id)}/context`);
@@ -86,15 +89,17 @@ export function attachRef(item) {
 }
 
 // A film, a picture or any other file with no words in it: what it is, and where a film lies, so Hermes can open it.
-async function aboutFile(api, id, version, title, filename) {
+async function aboutFile(api, id, version, title, filename, owner) {
   const film = isVideo({kind:'file', filename}) ? await api.get(`/drive/files/${encodeURIComponent(id)}/video`,{version}).catch(() => null) : null;
   const known = value => value !== null && value !== undefined && value !== '';
+  // A film on the home computer has no path the chat's own computer could open.
+  const home = api.home?.(), far = home && home.id !== owner?.connectionId ? home.label : null;
   if (film?.path) return [`“${title}” is a film kept in Artifacts, version ${version}. It holds no text.`,
-    `File: ${film.path}`,
+    far ? `It lies on ${far}, so it cannot be opened from this computer.` : `File: ${film.path}`,
     known(film.duration) && `Length: ${Math.round(film.duration * 10) / 10} seconds`,
     known(film.width) && known(film.height) && `Size: ${film.width} by ${film.height}${known(film.fps) ? `, ${Math.round(film.fps * 100) / 100} frames a second` : ''}`,
     `Sound: ${film.sound ? 'yes' : 'no'}`,
-    film.project?.exists && `Project folder: ${film.project.path}`].filter(Boolean).join('\n');
+    !far && film.project?.exists && `Project folder: ${film.project.path}`].filter(Boolean).join('\n');
   return `“${title}” is a file kept in Artifacts (${filename || 'no file name'}), version ${version}. No text could be read from it.`;
 }
 
@@ -104,12 +109,12 @@ export function fileWorkRefResolver(api) {
       if (ref?.kind !== 'file' || !FILE_ID.test(ref.id ?? '')) return null;
       const match = /^v?([1-9][0-9]{0,5})$/.exec(String(ref.revision ?? ''));
       if (!match) return null;
-      if (!api.ownerOk() || !sameOwner(owner,api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api,owner)) return null;
       const caps = negotiate(await api.get('/capabilities',{include:'drive'})).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/files/${encodeURIComponent(ref.id)}/revisions/${match[1]}`);
       if (typeof row?.title !== 'string' || typeof row?.text !== 'string') return null;
-      const text = row.text.trim() ? row.text : await aboutFile(api,ref.id,Number(match[1]),row.title,row.filename);
+      const text = row.text.trim() ? row.text : await aboutFile(api,ref.id,Number(match[1]),row.title,row.filename,owner);
       return {title:row.title, text, ...(typeof row.digest === 'string' ? {digest:row.digest} : {})};
     } catch { return null }
   }};
@@ -119,7 +124,7 @@ export function bookWorkRefResolver(api) {
   return {kind:'book', async resolve(ref, owner) {
     try {
       if (ref?.kind !== 'book' || !BOOK_ID.test(ref.id ?? '')) return null;
-      if (!api.ownerOk() || !sameOwner(owner,api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api,owner)) return null;
       const caps = negotiate(await api.get('/capabilities',{include:'drive'})).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/books/${encodeURIComponent(ref.id)}`);

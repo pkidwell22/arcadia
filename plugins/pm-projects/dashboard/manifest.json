@@ -1,0 +1,8 @@
+{
+  "name": "pm-projects",
+  "label": "Projects",
+  "description": "Instructions, Artifacts context, jobs and notes for each project",
+  "icon": "Folder",
+  "version": "0.1.0",
+  "api": "plugin_api.py"
+}

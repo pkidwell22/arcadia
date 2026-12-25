@@ -51,7 +51,7 @@ const colors = {
   userBubble: '#1a1a1a', userBubbleBorder: '#1a1a1a'
 }
 // Keep native ANSI colors. Default text and cursor use the theme's ink in both modes.
-const terminalPalette = { foreground: colors.foreground, cursor: colors.foreground }
+const terminalPalette = { foreground: colors.foreground, cursor: colors.foreground, selectionBackground: '#ffffff', selectionForeground: '#000000' }
 const typography = {
   fontSans: '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji',
   fontMono: 'ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji'
@@ -224,7 +224,6 @@ const css = `
   }
   @container (max-width: 280px) {
     & .pm-details .pd-cache-badge { padding-inline: 7px; }
-    & .pm-details .pd-bd-card .pd-row { column-gap: 5px; font-size: 13px; }
   }
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
@@ -1948,9 +1947,10 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="max-w-2xl"] > header[class~="items-start"] > span[class~="inline-grid"]:has(> svg) { translate: 0 -2px; }
 /* This glyph is drawn low in its own square. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot$="-menu-item"] > .codicon-cloud-download { translate: 0 -1px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [id^="setting-field-about"] .codicon-cloud-download { translate: 0 -1.5px; }
 /* A codicon drawn at 1em in a 16px box stood in the box's upper corner. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .codicon[class~="leading-none"][class~="size-4"] { display: inline-grid; place-items: center; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="group/artifact"] a > span[class~="mt-0.5"]:has(> svg) { margin-top: 1px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="group/artifact"] a > span[class~="mt-0.5"]:has(> svg) { margin-top: 0; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .catalog-hero-action > [data-slot="button"] > svg { translate: 0 -.5px; }
 /* Arrows are centred on the letters beside them, not on the line box: Rockwell rides high in its
    box, Michelangelus a little low. A whole-pixel line keeps every heading on the same pixel, and
@@ -2592,6 +2592,16 @@ function installLayoutPrefs(ctx, sdk) {
   } })
 }
 
+// Selected text: black on white, at once, wherever it is. The white is a hair short of solid on purpose: Chromium makes a
+// solid selection colour see-through by itself. Pictures among the words are only lightened. The code editor paints a
+// layer of its own behind the words while it has the keyboard.
+const T = ':root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])'
+const selectionCss = `
+${T}${T.slice(5)} *::selection { background-color: rgb(255 255 255 / .996) !important; color: #000 !important; -webkit-text-fill-color: #000 !important; text-shadow: none !important; }
+${T}${T.slice(5)} :is(img, svg, video, canvas, iframe)::selection { background-color: rgb(255 255 255 / .35) !important; }
+${T} .cm-editor.cm-focused .cm-selectionBackground { background-color: #fff !important; }
+`
+
 // Every menu, one look: the app's own menus and the browser's dropdown lists.
 const menusCss = `
 /* ── Menus ───────────────────────────────────────────────────────────────
@@ -2675,7 +2685,7 @@ export default {
       name: 'arcadia-theme', label: 'Arcadia',
       description: 'Michelangelus text, Rockwell sidebars and a black workspace. Based on the MIT-licensed T3 Code theme.',
       colors, darkColors: colors, typography, terminal: terminalPalette, darkTerminal: terminalPalette,
-      customCSS: css + squircleCss + mediaShellCss + composerCss + rowCardCss + readingCss + kanbanCss + artifactCatalogCss + scheduledJobsCss + decisionCss + statusbarCss + terminalCss + motionCss + calmCss + menusCss + (OPTIONS.wallpaper ? wallpaperCss : '')
+      customCSS: css + squircleCss + mediaShellCss + composerCss + rowCardCss + readingCss + kanbanCss + artifactCatalogCss + scheduledJobsCss + decisionCss + statusbarCss + terminalCss + motionCss + calmCss + menusCss + selectionCss + (OPTIONS.wallpaper ? wallpaperCss : '')
     } })
     // The right sidebar shows the same model name as the chat input.
     globalThis.pmModelLabel = t3ModelLabel

@@ -217,11 +217,22 @@ export function PageView({pageId, rev}) {
     } finally { setBusy(false) }
   }
   // Leaving: save first. If that cannot finish, the text stays and the user decides.
-  const leave = useCallback(async () => {
-    const current = editRef.current;
+  // `stay`: the doc itself comes next (Done), so its new version is here before the editor goes. Over the network the
+  // one from before would else be on screen until the new one came. Words typed while it is on its way are saved too.
+  const leave = useCallback(async ({stay = false} = {}) => {
+    const current = editRef.current, fine = status => status === 'saved' || status === 'clean';
     if (!current) return true;
-    const status = await current.machine.flush();
-    if (status === 'saved' || status === 'clean') { await endEdit(); return true }
+    let status = await current.machine.flush(), next = null;
+    while (stay && fine(status) && next?.head !== current.machine.snapshot().head) {
+      const asked = current.machine.snapshot().head;
+      next = await api.node(pageId).catch(() => null);
+      if (editRef.current !== current) return true;
+      if (!next) break;
+      const now = current.machine.snapshot();
+      if (now.dirty) status = await current.machine.flush();
+      else if (now.head === asked) break;   // the new version, or one saved elsewhere since
+    }
+    if (fine(status)) { if (next) setLoad({phase:'ready', node:next}); await endEdit(); return true }
     return new Promise(resolve => setDialog({type:'leave', resolve}));
   },[endEdit]);
   useEffect(() => () => {
@@ -370,7 +381,7 @@ export function PageView({pageId, rev}) {
                     failed && h('button',{key:'c', type:'button', className:'wb-btn', onClick:() => void copyDraft(form.markdown)},'Copy draft')]
                 : rev ? `Version ${shown.sequence} · Read only` : `Private · Edited ${fmtDate(node.modifiedAt,true)} · Version ${head.sequence}`)),
           h('div',{className:'wb-head__acts'},
-            !node.trashed && !rev && !app.readOnly && h(IconButton,{icon:edit ? 'done' : 'edit', label:edit ? 'Done' : 'Edit', title:edit ? 'Done editing' : 'Edit', ref:editButton, disabled:busy, onClick:() => (edit ? void leave() : void startEdit())}),
+            !node.trashed && !rev && !app.readOnly && h(IconButton,{icon:edit ? 'done' : 'edit', label:edit ? 'Done' : 'Edit', title:edit ? 'Done editing' : 'Edit', ref:editButton, disabled:busy, onClick:() => (edit ? void leave({stay:true}) : void startEdit())}),
             app.caps.has('context.ask.v1') && !node.trashed && h(IconButton,{icon:'ask', label:'Ask', title:'Ask about this doc', ref:askButton, 'aria-pressed':side === 'ask', onClick:() => openSide('ask')}),
             app.caps.has('context.ask.v1') && app.can('pages.v1') && !node.trashed && h(IconButton,{icon:'propose', label:'Propose change', ref:proposeButton, 'aria-pressed':side === 'propose', onClick:() => openSide('propose')}),
             h(IconButton,{icon:'history', label:'History', ref:historyButton, 'aria-pressed':side === 'history', onClick:() => openSide('history')}),

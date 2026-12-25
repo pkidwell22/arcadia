@@ -28,7 +28,7 @@ export function DriveHero({name, note}) {
   // Her book lies over the last letter; in a narrow window she keeps to the page's edge.
   const lean = Math.min(letters / 100 * size - size * .24,width * .93 - height * tall);
   return h('header',{ref:root, className:'wb-hero', style:width ? {height} : undefined},
-    h('p',{className:'wb__note wb-hero__note'},note),
+    h('div',{className:'wb__note wb-hero__note'},note),
     h('h1',{className:'wb__title wb-hero__name', tabIndex:-1, 'data-focus-home':'', style:{fontSize:size, top, clipPath:above(top,size,height), marginLeft:-size * lead}},name),
     width > 0 && h('img',{className:'wb-hero__figure', src:reader, alt:'', draggable:false, style:{height:height * .985, marginLeft:lean}}),
     h('i',{className:'wb-hero__line'}));

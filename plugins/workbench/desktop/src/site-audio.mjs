@@ -3,6 +3,8 @@
 // folder and hears only of that site's sounds. Without the player every call is refused as `no_player`.
 const PLAYER = 'hermes:rss-radio:v1', REPORT = 'hermes:site-sound:v1';
 const refuse = (code, message) => Object.assign(Error(message),{code});
+const PICTURE = /^[^:?#]+\.(?:png|jpe?g|webp)$/i;
+const blobOf = out => new Blob([Uint8Array.from(atob(out.data),letter => letter.charCodeAt(0))],{type:out.mime});
 const seconds = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 
 // owner(): the player's word for the connection and profile a sound belongs to. target: the window, except in tests.
@@ -20,6 +22,11 @@ export function createSiteAudio({drive, fileId, owner, target = globalThis.windo
     if (!answer?.ok) throw refuse('no_player','There is no player for this here.');
     return {path, state:answer.state, time:answer.time, duration:answer.duration};
   };
+  // The picture shown beside the sound. It is only that: one that cannot be read never stops the sound.
+  const pictureOf = async path => {
+    if (typeof path !== 'string' || path.length > 1024 || !PICTURE.test(path)) return null;
+    try { const out = await drive.siteRead(fileId,path); return typeof out?.data === 'string' && /^image\//.test(out.mime) ? blobOf(out) : null } catch { return null }
+  };
   return {
     async do(value) {
       const path = String(value?.path ?? ''), at = seconds(value?.at);
@@ -31,13 +38,12 @@ export function createSiteAudio({drive, fileId, owner, target = globalThis.windo
       }
       const mine = wanted += 1, now = sound(path,'state');
       if (now.state !== 'idle') return sound(path,'play',at);
-      const out = await drive.siteRead(fileId,path);
+      const [out,picture] = await Promise.all([drive.siteRead(fileId,path),pictureOf(value.image)]);
       // Another sound was asked for meanwhile, or the page has gone: this one no longer starts.
       if (mine !== wanted || closed) return sound(path,'state');
       if (typeof out?.data !== 'string' || !/^audio\//.test(out.mime)) throw refuse('unavailable','That file is not available.');
-      const bytes = Uint8Array.from(atob(out.data),letter => letter.charCodeAt(0));
       const title = String(value.title ?? '').replace(/\s+/g,' ').trim().slice(0,200) || path.split('/').at(-1);
-      const taken = tell({kind:'episode', owner:owner(), id:prefix + path, title, mediaType:out.mime, blob:new Blob([bytes],{type:out.mime}), resumeAt:at ?? now.time});
+      const taken = tell({kind:'episode', owner:owner(), id:prefix + path, title, mediaType:out.mime, blob:blobOf(out), picture, resumeAt:at ?? now.time});
       if (!taken?.ok) throw refuse('unavailable','It could not be played.');
       return sound(path,'state');
     },

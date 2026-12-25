@@ -8,7 +8,7 @@
 //   site.ask(text) open(url)                          an unsent chat draft; an https link (both need a click)
 //   site.books() cover(book, painting)            the Paintings site only: the books, and the painting one wears (a click)
 //   site.live(key)                                 data of the owner's accounts, once allowed: {at, data}
-//   site.audio.play(path, {title, at}) pause(path) seek(path, at) state(path) on(fn)
+//   site.audio.play(path, {title, at, image}) pause(path) seek(path, at) state(path) on(fn)
 //                                                 a sound of the folder in Hermes's own player (play needs a click), which
 //                                                 goes on when the page is left; `no_player` where there is none
 //   site.onRefresh(fn)                             called when newer data has arrived; read the files again
@@ -68,7 +68,7 @@ function siteScript(page) {
     books:() => call('books'), cover:(book, painting) => call('cover',{book, painting}),
     live:key => call('live',key),
     audio:Object.freeze({
-      play:(path, {title, at} = {}) => call('audio',{do:'play', path, title, at}), pause:path => call('audio',{do:'pause', path}),
+      play:(path, {title, at, image} = {}) => call('audio',{do:'play', path, title, at, image}), pause:path => call('audio',{do:'pause', path}),
       seek:(path, at) => call('audio',{do:'seek', path, at}), state:path => call('audio',{do:'state', path}),
       on(fn) { heard = typeof fn === 'function' ? fn : null }
     }),

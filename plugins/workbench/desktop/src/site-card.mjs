@@ -20,7 +20,9 @@ button.wb-reply-site:focus-visible{outline:1.5px solid var(--ui-accent,var(--ink
 .wb-reply-site__meta{font-size:.875em;line-height:1.35;opacity:.6}
 div.wb-reply-site{border-color:transparent;min-width:0;padding-inline:0}`;
 
-function SiteCard({api, drive, siteTabs, panel, host, source}) {
+function SiteCard({link, deps, source}) {
+  const [,moved] = useState(0), {api, drive, siteTabs, panel, host} = deps();
+  useEffect(() => link?.listen(() => { setFile(undefined); moved(n => n + 1) }),[link]);
   const card = parseSiteCard(source), [file,setFile] = useState(undefined), [turn,setTurn] = useState(0);
   useEffect(() => api.onOwnerChange(() => { setFile(undefined); setTurn(n => n + 1) }),[api]);
   useEffect(() => {
@@ -28,7 +30,7 @@ function SiteCard({api, drive, siteTabs, panel, host, source}) {
     let live = true;
     drive.getFile(card.id).then(out => { if (live) setFile(out?.file && !out.file.trashed ? out.file : null) },() => { if (live) setFile(null) });
     return () => { live = false };
-  },[card?.id,turn]);
+  },[card?.id,turn,drive]);
   const view = siteCardView(card,file,!api.ownerOk());
   const body = [h('svg',{key:'i', viewBox:'0 0 24 24', 'aria-hidden':true},h('path',{d:card?.film ? 'M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z' : 'M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01'})),
     h('span',{key:'t', className:'wb-reply-site__text'},view.title && h('span',{className:'wb-reply-site__title'},view.title),h('span',{className:'wb-reply-site__meta'},view.line))];

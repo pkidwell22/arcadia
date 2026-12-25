@@ -1,9 +1,9 @@
 import {
   atom, Button, createBudgetedLoop, GlyphSpinner, icons, Popover, PopoverContent, PopoverTrigger, randomUuid,
-  RowButton, SearchField, Tip, usePluginI18n, host,
+  SearchField, Tip, usePluginI18n, host,
   useQuery, useValue
 } from '@hermes/plugin-sdk'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'pm-radio-podcasts'
@@ -24,7 +24,7 @@ function createMediaAudioBridge(player, ctx) {
       return jsx(EpisodeLibrary, { player, ctx, hideMusic: true, embedded: true, view, onView })
     },
     MusicView() {
-      return jsx(MacMusicView, { player })
+      return jsx(PlaylistsPage, { player })
     },
     // The Audio section of the Workspace sidebar (pm-session-details).
     NowPlaying() {
@@ -57,23 +57,23 @@ const EN = {
   radio: 'Radio', browse: 'Choose a station', play: 'Play radio', pause: 'Pause radio', next: 'Next station',
   live: 'Live', paused: 'Paused', connecting: 'Connecting', error: 'Stream unavailable', retry: 'Try again',
   search: 'Find a station…', volume: 'Volume', audioOnly: 'Audio playing · visualizer unavailable',
-  mute: 'Mute radio', unmute: 'Unmute radio', save: 'Pin station', unsave: 'Unpin station',
+  mute: 'Mute radio', unmute: 'Unmute radio', save: 'Star station', unsave: 'Unstar station',
   visit: 'Visit station website', artistProfile: 'Visit artist profile',
   noResults: 'No stations found', searchHint: 'Search by station name. Try jazz, ambient, or house.',
   searchError: 'Station search is unavailable. Your presets still work.', searching: 'Searching stations',
   directory: 'Search powered by Radio Browser', note: 'Live radio · next switches stations',
   streamError: 'This stream could not connect. Try again or choose another station.',
   close: 'Close radio', nowPlaying: 'Now playing', elsewhere: 'Paused — playing in another window',
-  pinned: 'Pinned', shows: 'Shows', playing: 'Playing', liveRadio: 'Live radio', searchScope: 'Searches your stations, then Radio Browser',
+  pinned: 'Starred', stations: 'Stations', shows: 'Shows', playing: 'Playing', liveRadio: 'Live radio', searchScope: 'Searches your stations, then Radio Browser',
   'chillsynthDescription': 'Soft focus · warm synths', 'nightrideDescription': 'Synthwave · after hours',
   'darksynthDescription': 'Dark electronics · high energy', 'spacesynthDescription': 'Cosmic synths · retro futures',
   'paradise-mainDescription': 'Eclectic · human selected', 'paradise-mellowDescription': 'A gentler pace'
 }
 const LOCALES = {
   en: EN,
-  ja: { ...EN, artistProfile: 'アーティストのプロフィールを開く', audioOnly: '再生中 · 波形を表示できません', radio: 'ラジオ', browse: 'ステーションを選択', play: 'ラジオを再生', pause: 'ラジオを一時停止', next: '次のステーション', live: 'ライブ', paused: '一時停止', connecting: '接続中', error: '再生できません', retry: '再試行', search: 'ステーションを検索…', volume: '音量', mute: 'ミュート', unmute: 'ミュート解除', save: 'ステーションを固定', unsave: '固定を解除', visit: '公式サイトを開く', noResults: '見つかりませんでした', searchHint: '名前で検索。jazz、ambient、house など。', searchError: '検索できません。おすすめは再生できます。', searching: '検索中', directory: 'Radio Browser による検索', note: 'ライブ放送 · 次へでステーションを切り替え', streamError: '接続できませんでした。再試行するか別のステーションを選んでください。', close: 'ラジオを閉じる', nowPlaying: '再生中', elsewhere: '別のウィンドウで再生中', 'chillsynthDescription': 'やさしい集中 · 暖かなシンセ', 'nightrideDescription': 'シンセウェーブ · 深夜', 'darksynthDescription': 'ダークな電子音 · 高揚感', 'spacesynthDescription': '宇宙的シンセ · レトロな未来', 'paradise-mainDescription': '多彩な選曲 · 人がキュレーション', 'paradise-mellowDescription': 'ゆったりした時間' },
-  zh: { ...EN, artistProfile: '访问艺人主页', audioOnly: '正在播放 · 无法显示波形', radio: '电台', browse: '选择电台', play: '播放电台', pause: '暂停电台', next: '下一个电台', live: '直播', paused: '已暂停', connecting: '正在连接', error: '无法播放', retry: '重试', search: '搜索电台…', volume: '音量', mute: '静音', unmute: '取消静音', save: '置顶电台', unsave: '取消置顶', visit: '访问电台网站', noResults: '没有找到电台', searchHint: '按名称搜索，例如 jazz、ambient 或 house。', searchError: '暂时无法搜索，精选电台仍可使用。', searching: '正在搜索', directory: '搜索由 Radio Browser 提供', note: '直播电台 · 下一首将切换电台', streamError: '无法连接，请重试或选择其他电台。', close: '关闭电台', nowPlaying: '正在播放', elsewhere: '已暂停，正在其他窗口播放', 'chillsynthDescription': '轻松专注 · 温暖合成器', 'nightrideDescription': '合成器浪潮 · 深夜', 'darksynthDescription': '暗黑电子 · 充满能量', 'spacesynthDescription': '宇宙合成器 · 复古未来', 'paradise-mainDescription': '多元风格 · 人工精选', 'paradise-mellowDescription': '放慢节奏' },
-  'zh-hant': { ...EN, artistProfile: '造訪藝人主頁', audioOnly: '播放中 · 無法顯示波形', radio: '電台', browse: '選擇電台', play: '播放電台', pause: '暫停電台', next: '下一個電台', live: '直播', paused: '已暫停', connecting: '正在連線', error: '無法播放', retry: '重試', search: '搜尋電台…', volume: '音量', mute: '靜音', unmute: '取消靜音', save: '釘選電台', unsave: '取消釘選', visit: '造訪電台網站', noResults: '找不到電台', searchHint: '按名稱搜尋，例如 jazz、ambient 或 house。', searchError: '暫時無法搜尋，精選電台仍可使用。', searching: '正在搜尋', directory: '搜尋由 Radio Browser 提供', note: '直播電台 · 下一首會切換電台', streamError: '無法連線，請重試或選擇其他電台。', close: '關閉電台', nowPlaying: '正在播放', elsewhere: '已暫停，正在其他視窗播放', 'chillsynthDescription': '輕鬆專注 · 溫暖合成器', 'nightrideDescription': '合成器浪潮 · 深夜', 'darksynthDescription': '暗黑電子 · 充滿能量', 'spacesynthDescription': '宇宙合成器 · 復古未來', 'paradise-mainDescription': '多元風格 · 人工精選', 'paradise-mellowDescription': '放慢節奏' }
+  ja: { ...EN, artistProfile: 'アーティストのプロフィールを開く', audioOnly: '再生中 · 波形を表示できません', radio: 'ラジオ', browse: 'ステーションを選択', play: 'ラジオを再生', pause: 'ラジオを一時停止', next: '次のステーション', live: 'ライブ', paused: '一時停止', connecting: '接続中', error: '再生できません', retry: '再試行', search: 'ステーションを検索…', volume: '音量', mute: 'ミュート', unmute: 'ミュート解除', save: 'ステーションにスターを付ける', unsave: 'スターを外す', pinned: 'スター付き', stations: 'ステーション', visit: '公式サイトを開く', noResults: '見つかりませんでした', searchHint: '名前で検索。jazz、ambient、house など。', searchError: '検索できません。おすすめは再生できます。', searching: '検索中', directory: 'Radio Browser による検索', note: 'ライブ放送 · 次へでステーションを切り替え', streamError: '接続できませんでした。再試行するか別のステーションを選んでください。', close: 'ラジオを閉じる', nowPlaying: '再生中', elsewhere: '別のウィンドウで再生中', 'chillsynthDescription': 'やさしい集中 · 暖かなシンセ', 'nightrideDescription': 'シンセウェーブ · 深夜', 'darksynthDescription': 'ダークな電子音 · 高揚感', 'spacesynthDescription': '宇宙的シンセ · レトロな未来', 'paradise-mainDescription': '多彩な選曲 · 人がキュレーション', 'paradise-mellowDescription': 'ゆったりした時間' },
+  zh: { ...EN, artistProfile: '访问艺人主页', audioOnly: '正在播放 · 无法显示波形', radio: '电台', browse: '选择电台', play: '播放电台', pause: '暂停电台', next: '下一个电台', live: '直播', paused: '已暂停', connecting: '正在连接', error: '无法播放', retry: '重试', search: '搜索电台…', volume: '音量', mute: '静音', unmute: '取消静音', save: '为电台加星标', unsave: '取消星标', pinned: '已加星标', stations: '电台', visit: '访问电台网站', noResults: '没有找到电台', searchHint: '按名称搜索，例如 jazz、ambient 或 house。', searchError: '暂时无法搜索，精选电台仍可使用。', searching: '正在搜索', directory: '搜索由 Radio Browser 提供', note: '直播电台 · 下一首将切换电台', streamError: '无法连接，请重试或选择其他电台。', close: '关闭电台', nowPlaying: '正在播放', elsewhere: '已暂停，正在其他窗口播放', 'chillsynthDescription': '轻松专注 · 温暖合成器', 'nightrideDescription': '合成器浪潮 · 深夜', 'darksynthDescription': '暗黑电子 · 充满能量', 'spacesynthDescription': '宇宙合成器 · 复古未来', 'paradise-mainDescription': '多元风格 · 人工精选', 'paradise-mellowDescription': '放慢节奏' },
+  'zh-hant': { ...EN, artistProfile: '造訪藝人主頁', audioOnly: '播放中 · 無法顯示波形', radio: '電台', browse: '選擇電台', play: '播放電台', pause: '暫停電台', next: '下一個電台', live: '直播', paused: '已暫停', connecting: '正在連線', error: '無法播放', retry: '重試', search: '搜尋電台…', volume: '音量', mute: '靜音', unmute: '取消靜音', save: '為電台加上星號', unsave: '取消星號', pinned: '已加星號', stations: '電台', visit: '造訪電台網站', noResults: '找不到電台', searchHint: '按名稱搜尋，例如 jazz、ambient 或 house。', searchError: '暫時無法搜尋，精選電台仍可使用。', searching: '正在搜尋', directory: '搜尋由 Radio Browser 提供', note: '直播電台 · 下一首會切換電台', streamError: '無法連線，請重試或選擇其他電台。', close: '關閉電台', nowPlaying: '正在播放', elsewhere: '已暫停，正在其他視窗播放', 'chillsynthDescription': '輕鬆專注 · 溫暖合成器', 'nightrideDescription': '合成器浪潮 · 深夜', 'darksynthDescription': '暗黑電子 · 充滿能量', 'spacesynthDescription': '宇宙合成器 · 復古未來', 'paradise-mainDescription': '多元風格 · 人工精選', 'paradise-mellowDescription': '放慢節奏' }
 }
 
 // Disk plugins are not scanned by Tailwind. Only plugin layout lives here;
@@ -91,93 +91,35 @@ const CSS = `
 .hermes-radio-track-separator{flex-shrink:0;color:var(--ui-text-quaternary)}
 .hermes-radio-action-icon{display:flex;align-items:center;justify-content:center;width:12px;height:12px;flex-shrink:0;overflow:hidden}
 .hermes-radio-website{display:flex;width:24px;height:24px;flex-shrink:0}
-.hermes-radio-panel{width:292px;max-width:calc(100vw - 24px)}
-.hermes-radio-search{display:flex;align-items:center;height:32px;padding:0 4px 4px}
 .hermes-radio-search-field{flex:1;min-width:0}
 .hermes-radio-search-field input{flex:1;width:0;min-width:0}
-.hermes-radio-search .hermes-radio-search-field{border:0}
 .hermes-radio-search-loader{display:flex;align-items:center;justify-content:center;width:16px;flex-shrink:0;font-size:12px;color:var(--ui-text-tertiary)}
-.hermes-radio-list{height:168px;max-height:calc(100dvh - 180px);min-height:80px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.hermes-radio-row{display:flex;align-items:center;gap:4px;border-radius:4px}
-.hermes-radio-row[data-current=true]{background:var(--chrome-action-hover)}
-.hermes-radio-row[data-current=true] .hermes-radio-row-name{color:var(--ui-accent)}
-.hermes-radio-row:hover{background:var(--chrome-action-hover)}
-.hermes-radio-row [aria-pressed=true]{color:var(--ui-accent)}
-.hermes-radio-pin{opacity:0;pointer-events:none}
-.hermes-radio-row:hover .hermes-radio-pin,.hermes-radio-row:focus-within .hermes-radio-pin{opacity:1;pointer-events:auto}
 @media(hover:none){.hermes-radio-pin{opacity:1;pointer-events:auto}}
-.hermes-radio-row-main{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;height:24px;padding:2px 6px;cursor:pointer;border-radius:4px}
-.hermes-radio-row-main:focus-visible{outline:1px solid var(--ui-accent);outline-offset:-1px}
-.hermes-radio-row-icon{display:flex;align-items:center;justify-content:center;width:14px;flex-shrink:0;color:var(--ui-text-tertiary);opacity:0}
-.hermes-radio-row:hover .hermes-radio-row-icon,.hermes-radio-row:focus-within .hermes-radio-row-icon,.hermes-radio-row[data-current=true] .hermes-radio-row-icon{opacity:1}
-.hermes-radio-row[data-current=true] .hermes-radio-row-icon{color:var(--ui-accent)}
-.hermes-radio-row-copy{min-width:0;flex:1}
-.hermes-radio-row-name{display:block;font-size:12px;line-height:17px;color:var(--ui-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hermes-radio-volume{display:flex;align-items:center;gap:4px;height:28px;padding:2px 2px 0}
 .hermes-radio-volume-space{flex:1;min-width:6px}
-.hermes-radio-volume input{width:76px;min-width:0;height:3px;accent-color:var(--ui-accent);cursor:pointer}
-.hermes-radio-error{font-size:11px;line-height:17px;color:var(--ui-text-secondary);padding:4px 4px 12px}
 
-.hermes-radio-panel{width:420px;max-width:calc(100vw - 28px);max-height:min(calc(100vh - 48px),var(--radix-popover-content-available-height,calc(100vh - 48px)));overflow:auto;background:#000000;backdrop-filter:none;border:1px solid #1c1c1d;border-radius:10px;font-family:var(--t3-label-font,Georgia,serif)}
+.hermes-radio-panel{width:420px;max-width:calc(100vw - 28px);max-height:min(calc(100vh - 48px),var(--radix-popover-content-available-height,calc(100vh - 48px)));overflow:hidden auto;overscroll-behavior:contain;padding:0!important;background:#000000!important;backdrop-filter:none;border:1px solid #1c1c1d;border-radius:calc(14px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);font-family:var(--t3-label-font,Georgia,serif)}
+.hermes-radio-panel>span:has([data-slot=popover-arrow]){display:none!important}
 /* Library view ("Your library"): flat, hairlines only. Tokens follow design-spec/Library.dc.html. */
 .hel-root{--hel-bg:#000000;--hel-line:#1c1c1d;--hel-edge:#222223;--hel-edge-strong:#2a2a2b;--hel-current:#151516;--hel-hover:rgba(255,255,255,.05);--hel-ink:#ededed;--hel-ink-soft:#d6d6d6;--hel-ink-2:#a8a8a8;--hel-ink-3:#8a8a8a;--hel-ink-4:#7d7d7d;--hel-ink-5:#5c5c5c;--hel-accent:var(--ui-accent,#346bf1);--hel-tab-on:#fff;container-type:inline-size;box-sizing:border-box;background:var(--hel-bg);color:var(--hel-ink-soft);font-family:inherit;font-size:14.5px;line-height:1.3;text-align:left}
-.hermes-episode-library{padding:18px 20px 14px;--hel-now-height:0px}
-.hermes-episode-library:has(.hel-now){--hel-now-height:145px}
+.hermes-episode-library{padding:18px 20px 14px}
 .hel-root :is(input,select,button,summary){box-sizing:border-box;font-family:inherit;min-width:0}
 .hel-root :is(button,select,summary){cursor:pointer}
 .hel-root :focus-visible{outline:2px solid var(--hel-accent);outline-offset:2px}
 .hel-root h4{margin:0;font-size:15.5px;line-height:1.3;font-weight:400;color:var(--hel-ink);overflow-wrap:anywhere}
-.hel-heading h2{margin:0;font-size:28px;line-height:1.2;font-weight:400;color:var(--hel-ink)}
-.hel-heading p{margin:4px 0 0;font-size:13px;color:var(--hel-ink-4)}
-.hel-tabs{display:flex;gap:26px;margin-top:22px;border-bottom:1px solid var(--hel-line)}
-.hermes-episode-library[data-embedded=true] .hel-tabs{margin-top:0}
-.hel-tabs button{height:38px;padding:0 2px;border:0;border-bottom:2px solid transparent;background:none;font-size:15px;white-space:nowrap;color:var(--hel-ink-3)}
-.hel-tabs button:hover{color:var(--hel-ink)}
-.hel-tabs button[aria-selected=true]{color:var(--hel-tab-on)}
+.hel-tabs{display:flex;flex-wrap:wrap;gap:0 22px;border-bottom:1px solid rgb(255 255 255 / 9%)}
+.hel-root .hel-tabs button{margin:0;padding:8px 1px;border:0;border-radius:0;background:none;font:400 15px/1.4 Michelangelus,Georgia,serif;font-variant-caps:small-caps;letter-spacing:.045em;white-space:nowrap;color:#9a9a9a}
+.hel-root .hel-tabs button:hover{color:var(--hel-ink)}
+.hel-root .hel-tabs button[aria-selected=true]{color:var(--hel-tab-on)}
 .hel-group{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:24px 0 6px;font-size:12.5px;font-weight:400;line-height:1.3;color:var(--hel-ink-3)}
 .hel-group-count{color:var(--hel-ink-5);font-variant-numeric:tabular-nums;text-align:right}
 summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{display:none}
 .hel-row-sub{display:block;min-width:0;font-size:12px;line-height:1.3;color:var(--hel-ink-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hel-playing{flex:none;margin-right:14px;font-size:12px;white-space:nowrap;color:var(--hel-accent)}
 .hel-searchrow{display:flex;align-items:center;gap:10px;height:40px;padding:0;border-bottom:1px solid var(--hel-line);color:var(--hel-ink-3)}
 .hel-searchrow:focus-within{border-bottom-color:var(--hel-ink-5)}
 .hel-searchrow>svg{flex:none}
 .hel-searchrow .hermes-radio-search-field{flex:1 1 0;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
 .hel-root .hel-searchrow input{flex:1 1 0;width:0;min-width:0;height:auto;padding:0;border:0;border-radius:0;outline:none;background:none;box-shadow:none;color:var(--hel-ink);font-size:15px;line-height:1.3}
 .hel-searchrow input::placeholder{color:var(--hel-ink-3)}
-.hel-search-hint{flex:none;font-size:12px;white-space:nowrap;color:var(--hel-ink-5)}
-.hermes-episode-library .hermes-radio-list{height:auto;min-height:0;max-height:clamp(140px,calc(var(--radix-popover-content-available-height,640px) - 285px - var(--hel-now-height)),560px);margin:0 -10px;padding:0 10px 8px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.hermes-episode-library[data-embedded=true] .hermes-radio-list{max-height:calc(100vh - 300px)}
-.hermes-episode-library .hermes-radio-row{gap:0;margin:0 -10px;padding:0 10px 0 0;border-radius:8px}
-.hermes-episode-library .hermes-radio-row:hover{background:var(--hel-hover)}
-.hermes-episode-library .hermes-radio-row[data-current=true]{background:var(--hel-current)}
-.hermes-episode-library .hermes-radio-row-main{gap:14px;height:auto;padding:8px 14px 8px 10px;border-radius:8px;background:none}
-.hermes-episode-library .hermes-radio-row-icon{width:28px;height:28px;opacity:1;color:var(--hel-ink)}
-.hermes-episode-library .hermes-radio-row[data-current=true] .hermes-radio-row-icon{color:var(--hel-accent)}
-.hermes-episode-library .hermes-radio-row-icon:not([role=status]) svg{fill:currentColor}
-.hermes-episode-library .hermes-radio-row-copy{display:flex;flex-direction:column;gap:2px}
-.hermes-episode-library .hermes-radio-row-name{font-size:15.5px;line-height:1.3;color:var(--hel-ink)}
-.hermes-episode-library .hermes-radio-row[data-current=true] .hermes-radio-row-name{color:var(--hel-accent)}
-.hermes-episode-library .hermes-radio-pin{flex:none;width:28px;height:28px;padding:0;border-radius:6px;opacity:1;pointer-events:auto;color:var(--hel-ink-5)}
-.hermes-episode-library .hermes-radio-pin:hover{color:var(--hel-ink-soft)}
-.hermes-episode-library .hermes-radio-pin[aria-pressed=true]{color:var(--hel-ink-soft)}
-.hermes-episode-library .hermes-radio-pin[aria-pressed=true] svg{fill:currentColor}
-.hermes-episode-library .hermes-radio-pin .hermes-radio-action-icon{width:14px;height:14px}
-.hermes-episode-library .hermes-radio-error{padding:14px 0 4px;font-size:12.5px;line-height:1.5;color:var(--hel-ink-4)}
-.hel-station{display:flex;align-items:center;gap:12px;width:calc(100% + 20px);margin:0 -10px;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--hel-ink);font-size:inherit;text-align:left}
-.hel-station:hover{background:var(--hel-hover)}
-.hel-station>span{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
-.hel-station strong{font-weight:400;font-size:15.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hel-station small{font-size:12px;line-height:1.3;color:var(--hel-ink-4)}
-.hel-station svg{flex:none;color:var(--hel-ink-3)}
-.hel-transport{display:flex;align-items:center;flex-wrap:wrap;gap:10px;height:auto;padding:14px 0 8px;border-top:1px solid var(--hel-line)}
-.hel-transport-copy{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
-.hel-transport-copy>span:first-child{font-size:15.5px;line-height:1.3;color:var(--hel-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hel-transport .hermes-radio-action{flex:none;width:30px;height:30px;padding:0;border-radius:6px;color:var(--hel-ink-soft)}
-.hel-transport .hermes-radio-action-icon{width:14px;height:14px}
-.hel-solid svg{fill:currentColor}
-.hel-link{margin-left:8px;font-size:12.5px;white-space:nowrap;text-decoration:none;color:var(--hel-ink-2)}
-.hel-link:hover{color:var(--hel-ink)}
 .hel-root input.hel-range{-webkit-appearance:none;appearance:none;flex:none;width:120px;height:14px;margin:0;padding:0;border:0;background:none;cursor:pointer;--hel-fill:0%}
 .hel-root input.hel-range::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--hel-ink-soft) var(--hel-fill),var(--hel-line) var(--hel-fill))}
 .hel-root input.hel-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:10px;height:10px;margin-top:-3px;border:0;border-radius:50%;background:var(--hel-ink)}
@@ -210,17 +152,195 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hel-now-title{margin:0;font-size:15.5px;font-weight:400;line-height:1.3;color:var(--hel-ink)}
 .hel-now-meta{font-size:11px;color:var(--ui-text-tertiary,#999);margin:6px 0}
 .hel-root .hel-now-meta{font-size:12px;line-height:1.5;color:var(--hel-ink-4)}
-.hel-now .hermes-radio-volume{height:auto;gap:10px;padding:8px 0 0}
 .hel-now .hermes-radio-action{width:30px;height:30px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--hel-ink-soft)}
 .hel-now .hermes-radio-action-icon{width:14px;height:14px}
 .hel-now a{font-size:12.5px;text-decoration:none;color:var(--hel-ink-2)}
 .hel-now a:hover{color:var(--hel-ink)}
-.hel-return{background:transparent;border:0;padding:6px 0;color:var(--hel-ink-2);font-size:12.5px;font-family:inherit;cursor:pointer}
-.hel-return:hover{color:var(--hel-ink)}
+/* The sidebar's small window. Its tabs stay in sight; the player beside it has the place, the next station and the volume. */
+.hermes-episode-library:not([data-embedded=true]){padding:0 20px 22px}
+.hermes-episode-library:not([data-embedded=true])>.hel-tabs{position:sticky;top:0;z-index:6;margin:0 -20px;padding:10px 20px 0;background:var(--hel-bg)}
 @container (max-width:560px){
-.hel-search-hint{display:none}
+.rd .hn-lead .hn-row-title{font-size:30px}
 .hel-root input.hel-range.hel-vol{width:84px}
-.hel-transport .hel-link{flex-basis:100%;margin-left:0;text-align:right}
+}
+/* Radio, Podcasts, News and Music, on the Media page and in the sidebar's small window, in the format of Artifacts and Scheduled jobs: what matters now at the top, then one line a
+   thing on hairlines, across the whole page. The search and the page's actions stand on the line of the tabs. */
+.md .md-body:has(.rd:not(.rd-foot)){max-width:none}
+.md .md-body .hermes-episode-library:has(.rd:not(.rd-foot)){padding-top:0}
+.rd{--rd-face:var(--pm-field-font,var(--pm-frame-font,Georgia,serif));--rd-read:Michelangelus,Georgia,serif;--rd-white:#fff;--rd-ink:#ededed;--rd-lead:#b4b4b4;--rd-soft:#a8a8a8;--rd-quiet:#8f8f8f;--rd-line:rgb(255 255 255 / 9%);color:var(--rd-ink)}
+.rd,.rd *{box-sizing:border-box}
+.rd-tools{position:relative;z-index:3;display:flex;align-items:center;justify-content:flex-end;gap:2px;width:fit-content;height:30px;margin-left:auto}
+.md .rd-tools{margin-top:-36px}
+.rd .rd-find{gap:8px;width:232px;height:30px;margin:0;border:0;color:var(--rd-soft)}
+.rd .rd-find:not(:last-child){margin-right:10px}
+.rd-find>svg{color:var(--rd-soft)}
+.rd-tools .hel-icon-act{color:var(--rd-soft)}
+.rd-tools>:is(.hel-icon-act,.hn-menu-wrap):last-child{margin-right:-7px}
+.rd-tools .hel-icon-svg,.rd-picks .hel-icon-svg,.rd-more .hel-icon-svg{width:17px;height:17px;stroke-width:1.5}
+.rd .rd-find .hermes-radio-search-field{display:flex;align-items:center;opacity:1}
+.rd.rd .rd-find input{font-size:13.5px}
+.rd .rd-find input::placeholder{color:var(--rd-soft)!important;opacity:1!important}
+.rd-air{display:grid;grid-template-columns:48px auto minmax(80px,1fr) auto;align-items:center;gap:0 20px;margin-top:14px;padding:30px 0 26px;border-bottom:1px solid var(--rd-line)}
+.rd .rd-go{display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:calc(14px * var(--pm-corner-k,1.2));corner-shape:var(--pm-corner-shape,squircle);background:#fff;color:#000}
+.rd .rd-go:hover{background:#dcdcdc}
+.rd .rd-go svg{width:22px;height:22px}
+.rd-name{min-width:0}
+.rd .rd-name h2{margin:0;font:400 44px/1 var(--rd-read);letter-spacing:-.02em;color:var(--rd-white)}
+.rd .rd-name h2 button{display:block;max-width:min(26rem,42cqw);overflow:hidden;margin:0 0 -10px;padding:0 4px 10px 0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+.rd .rd-song{max-width:min(26rem,42cqw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:7px 0 0;font:400 13.5px/18px var(--rd-face);color:var(--rd-soft)}
+.rd-song a{color:inherit;text-decoration:none}
+.rd-song a:hover{color:var(--rd-white)}
+.rd .rd-air .aud-meter{height:44px;margin:0;color:#8a8a8a}
+.rd-side{display:flex;align-items:center;gap:6px}
+.rd .rd-side .hermes-radio-action{width:32px;height:32px;padding:0;border-radius:8px;color:var(--rd-soft)}
+.rd .rd-side .hermes-radio-action:hover{background:#141414;color:var(--rd-white)}
+.rd .rd-side .hermes-radio-action-icon{width:14px;height:14px}
+.rd ul{list-style:none;margin:0;padding:0}
+.rd-row{display:flex;align-items:center;height:46px;border-bottom:1px solid var(--rd-line)}
+.rd .rd-open{display:flex;align-items:center;flex:1 1 0;min-width:0;height:100%;padding:0;border:0;background:none;color:var(--rd-ink);font:400 15px/20px var(--rd-face);text-align:left;white-space:nowrap}
+.rd-mark{display:grid;place-items:center;flex:none;width:16px;height:16px;margin-right:8px;font-size:12px;color:#7d7d7d}
+.rd-mark svg,.rd-go svg{fill:currentColor}
+.rd-open:hover :is(b,.rd-mark),.rd-row[data-on=true] :is(b,.rd-mark,.rd-fact){color:var(--rd-white)}
+.rd-open b{flex:0 1 auto;min-width:0;overflow:hidden;font-weight:400;text-overflow:ellipsis}
+.rd-open>span:last-child:not(.rd-mark){flex:0 1000 auto;min-width:0;margin-left:14px;overflow:hidden;font:400 14.5px/20px var(--rd-read);text-overflow:ellipsis;color:var(--rd-quiet)}
+.rd-fact{flex:none;margin:0 14px 0 20px;font:400 12px/20px var(--rd-face);color:var(--rd-quiet)}
+.rd .rd-star{width:28px;height:28px;margin-right:-5px;color:var(--rd-quiet)}
+.rd-star svg{width:16px;height:16px;stroke-width:1.5}
+.rd .rd-star:is(:hover,[aria-pressed=true]){color:var(--rd-white)}
+.rd-open:disabled{cursor:default}
+.rd-open:disabled b{color:var(--rd-quiet)}
+.rd-row:focus-visible{outline:2px solid var(--hel-accent);outline-offset:-2px;border-radius:8px}
+.rd-row{position:relative;scroll-margin:12px 0}
+.rd-head{display:flex;align-items:center;justify-content:space-between;gap:8px 24px;padding:20px 0 5px;border-bottom:1px solid var(--rd-line)}
+.rd .rd-head h2{display:flex;align-items:baseline;gap:10px;min-width:0;min-height:20px;margin:4px 0;overflow:hidden;font:400 15px/20px var(--rd-face);font-variant-caps:small-caps;letter-spacing:.045em;text-overflow:ellipsis;white-space:nowrap;color:var(--rd-quiet)}
+.rd .rd-head h2 small{font-size:12px;font-variant-caps:normal;letter-spacing:0;font-variant-numeric:tabular-nums}
+.rd-tools+.rd-part>.rd-head{padding-top:34px}
+.rd-picks{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 16px}
+.rd.rd .rd-picks select{padding:3px 15px 3px 0;border:0;font:400 12.5px/20px var(--rd-face)!important;color:var(--rd-soft)}
+.rd.rd .rd-picks select:is(:hover,:focus-visible){color:var(--rd-white)}
+.rd-picks .hel-icon-act{width:28px;height:28px;margin:0 -6px}
+.rd-picks :is(.hel-act,.hel-shown){font:400 12.5px/20px var(--rd-face)}
+/* An episode: its length and day in columns, its other actions over them while it is pointed at. */
+.rd-long{width:88px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.rd-long[data-begun]{color:var(--hel-ink-soft)}
+.rd-day{width:102px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.rd-more{position:absolute;inset:0 0 1px auto;display:flex;align-items:center;gap:2px;padding-left:44px;background:linear-gradient(to right,transparent,var(--hel-bg) 36px);opacity:0;pointer-events:none}
+.rd-more .hel-icon-act{color:var(--rd-soft)}.rd-more .hel-icon-act:hover{color:var(--rd-white)}
+.rd-row:is(:hover,:focus-within)>.rd-more{opacity:1;pointer-events:auto}
+.rd-more>:last-child{margin-right:-6px}
+.rd-row[data-state=played] b{color:var(--rd-quiet)}
+.rd-row[data-state=played] .rd-open:hover b,.rd-row[data-on=true][data-state=played] b{color:var(--rd-white)}
+.rd-mark .hel-icon-svg{width:15px;height:15px;fill:none;stroke-width:1.7}
+/* What is being listened to, or was last. */
+.rd .rd-pod h2{font-size:34px;line-height:1.1}
+.rd .rd-pod h2 :is(button,span){display:block;margin:0 0 -8px;padding:0 4px 8px 0;max-width:min(31rem,44cqw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-sound{min-width:0}
+.rd .rd-sound .aud-meter{height:36px;margin:0 0 6px}
+.rd-foot .rd-sound .aud-meter{height:22px;margin:0 0 2px}
+.rd-seek{display:flex;align-items:center;gap:14px;min-width:0;font:400 12px/20px var(--rd-face);font-variant-numeric:tabular-nums;color:var(--rd-quiet)}
+.rd.rd .rd-seek input{flex:1 1 0;width:0;min-width:0;opacity:1}
+.rd-skip svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.rd-solid svg{fill:currentColor}
+.rd-pod .rd-side{margin-right:-7px}
+/* The same, slim, at the foot of the other tabs while an episode is on. */
+.rd-foot{position:sticky;bottom:0;z-index:4;margin-top:-1px;border-top:1px solid var(--rd-line);background:var(--hel-bg)}
+.rd .rd-pod+.rd-video video{max-height:40vh}
+.rd-foot .rd-air{grid-template-columns:36px auto minmax(80px,1fr) auto;margin:0;padding:12px 0;border:0}
+.rd-foot .rd-go{width:36px;height:36px;border-radius:calc(10px * var(--pm-corner-k,1.2))}
+.rd-foot .rd-go svg{width:16px;height:16px}
+.rd.rd-foot .rd-pod h2{font-size:19px;line-height:1.2}
+.rd.rd-foot .rd-song{margin-top:3px;font-size:12px}
+.rd-video:not(:empty){padding-top:20px}
+/* Covers in a row (shows) or a grid (starred playlists). */
+.rd .rd-shelf{display:flex;gap:24px;padding:20px 0 6px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.rd .rd-covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:24px;padding:20px 0 6px}
+.rd-shelf>li{flex:none;width:124px}
+.rd-covers>li{position:relative;min-width:0}
+.rd .rd-cover{display:block;width:100%;padding:0;border:0;background:none;text-align:left;color:var(--rd-ink)}
+.rd-cover:focus-visible{border-radius:20px}
+.rd-cover .hel-cover{width:100%!important;height:auto!important;aspect-ratio:1;border-radius:24px!important}
+.rd-cover b{display:block;margin-top:10px;overflow:hidden;font:400 13.5px/18px var(--rd-face);text-overflow:ellipsis;white-space:nowrap}
+.rd-cover small{display:block;overflow:hidden;font:400 13.5px/18px var(--rd-read);text-overflow:ellipsis;white-space:nowrap;color:var(--rd-quiet)}
+.rd-cover:hover b{color:var(--rd-white)}
+.rd-covers .rd-over{position:absolute;top:8px;right:8px;display:flex;border-radius:12px;corner-shape:var(--pm-corner-shape,round);background:rgb(0 0 0 / 72%);opacity:0}
+.rd-covers>li:is(:hover,:focus-within) .rd-over{opacity:1}
+.rd-over .hel-icon-act{color:#ededed}
+.rd-thumb{display:block;margin-right:12px}
+.rd-row>.rd-star+.hel-icon-act{margin-right:-7px}
+.pl-back{display:flex;align-items:center;gap:7px;height:30px;padding:0;border:0;background:none;font:400 13.5px/20px var(--rd-face)!important;color:var(--rd-soft)}
+.pl-back:hover{color:var(--rd-white)}
+.pl-back svg{stroke-width:1.6}
+.rd .rd-tools .hel-icon-act+.pl-back{margin-left:12px}
+.pl-top{display:grid;grid-template-columns:148px minmax(0,1fr) auto;align-items:end;gap:0 26px;margin-top:20px;padding:26px 0 28px;border-bottom:1px solid var(--rd-line)}
+.pl-cover .hel-cover{border-radius:26px!important}
+.rd .pl-top h2{margin:0 0 -8px;padding-bottom:8px;overflow:hidden;font:400 52px/1.04 var(--rd-read);letter-spacing:-.022em;text-overflow:ellipsis;white-space:nowrap;color:var(--rd-white)}
+.rd .pl-top p{margin:10px 0 0;font:400 13.5px/18px var(--rd-face);color:var(--rd-soft)}
+.pl-now{display:flex;align-items:flex-end;gap:14px;height:42px;margin:4px 0 -4px;font:400 12px/20px var(--rd-face);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--rd-quiet)}
+.pl-now b{flex:0 1 auto;min-width:0;overflow:hidden;font-weight:400;text-overflow:ellipsis;color:var(--rd-ink)}
+.pl-sound{display:block;flex:1 1 160px;min-width:80px;max-width:420px}
+.rd .pl-sound .aud-meter{height:26px;margin:0 0 4px;color:#8a8a8a}
+.rd.rd .pl-sound input{display:block;width:100%;opacity:1}
+.pl-skips{display:flex;flex:none;margin:0 0 -4px -6px}
+.pl-act{display:flex;align-items:center;gap:10px}
+.rd .pl-open{height:34px;padding:0 16px;border:0;border-radius:calc(9px * var(--pm-corner-k,1.2));corner-shape:var(--pm-corner-shape,round);background:var(--rd-white);font:400 13.5px/1 var(--rd-face);white-space:nowrap;color:var(--hel-bg)}
+.rd .pl-open:hover{background:#dcdcdc}
+.pl-art{position:relative;flex:none;width:32px;height:32px;margin-right:12px}
+.pl-art i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;color:var(--rd-white);opacity:0}
+.pl-art i svg{fill:currentColor}
+.pl-row:is([data-on=true],:hover,:focus-within) .pl-art i{opacity:1}
+.pl-row:is([data-on=true],:hover,:focus-within) .pl-art .hel-cover{opacity:.35}
+.rd .pl-album{width:27%;margin:0 20px;overflow:hidden;font:400 14.5px/20px var(--rd-read);text-overflow:ellipsis;white-space:nowrap}
+.rd .pl-long{width:44px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.rd .pl-row .rd-bin{width:28px;height:28px;color:var(--rd-soft)}.rd .pl-row .rd-bin:hover{color:var(--rd-white)}
+.pl-row .rd-bin .hel-icon-svg{width:16px;height:16px;stroke-width:1.6}
+.rd-bin{opacity:0}.rd-row:is(:hover,:focus-within) .rd-bin{opacity:1}
+.rd .rd-more .rd-star,.rd .rd-row .rd-bin{margin-right:0}
+.rd>:is(.hel-addfeed,.hn-feeds){margin-top:26px}
+.rd-finding{padding-top:20px}
+.rd .rd-note{margin:0;padding:22px 0 0;max-width:46rem;font:400 14.5px/1.5 var(--rd-read);color:var(--rd-quiet)}
+@container (max-width:760px){
+.rd .rd-tools{width:auto;margin:12px 0 0}
+.rd .rd-find{flex:1 1 0;width:auto}
+.rd-head{flex-wrap:wrap}
+.rd .rd-head h2{flex:none;max-width:100%}
+.rd-foot .rd-sound,.rd-foot .rd-side{display:none}
+.rd-day{display:none}
+.rd-row>:is(.rd-long,.pl-long){display:block;width:auto;margin-left:12px}
+.pl-top{grid-template-columns:96px minmax(0,1fr);gap:16px;margin-top:0}
+.pl-cover .hel-cover{width:96px!important;height:96px!important;border-radius:20px!important}
+.rd .pl-top h2{font-size:30px}
+.pl-act{grid-column:1/-1}
+.pl-act .rd-star{order:1}
+.pl-now{gap:10px}
+.hn .rd-row>.rd-day{display:block;width:auto;margin-left:12px}
+.rd .rd-pod h2{font-size:26px}
+.rd .rd-pod h2 :is(button,span){max-width:100%}
+.rd-pod .rd-sound{grid-column:1/-1}
+.rd-air{grid-template-columns:48px minmax(0,1fr);gap:16px;margin-top:0}
+.rd .rd-name h2{font-size:34px}
+.rd .rd-name :is(h2 button,.rd-song){max-width:100%}
+.rd .rd-song{white-space:normal}
+.rd .rd-air .aud-meter,.rd .pl-sound .aud-meter,.rd-fact{display:none}
+.rd-side{grid-column:1/-1;margin-left:-9px}
+}
+@container (max-width:460px){
+.rd-air{grid-template-columns:40px minmax(0,1fr);gap:14px;padding:20px 0 18px}
+.rd .rd-go{width:40px;height:40px;border-radius:calc(12px * var(--pm-corner-k,1.2))}
+.rd .rd-go svg{width:18px;height:18px}
+.rd .rd-name h2,.rd .rd-pod h2{font-size:24px;line-height:1.1}
+.rd .rd-song{margin-top:4px;font-size:12.5px;white-space:nowrap}
+.rd-tools+.rd-part>.rd-head{padding-top:18px}
+.rd .rd-shelf{gap:14px;padding:16px 0 4px}
+.rd-shelf>li{width:94px}
+.pl-top{grid-template-columns:72px minmax(0,1fr);gap:14px;padding:16px 0 18px}
+.pl-cover .hel-cover{width:72px!important;height:72px!important;border-radius:16px!important;font-size:32px!important}
+.rd .pl-top h2{font-size:24px}
+.pl-now b{display:none}
+.rd .rd-covers{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 14px;padding:16px 0 4px}
+.rd-cover .hel-cover{border-radius:16px!important;font-size:40px!important}
+.rd-cover b{margin-top:8px}
+.rd-covers .rd-over{top:4px;right:4px;border-radius:10px}
+.rd-over .hel-icon-act{width:28px;height:28px}
 }
 .hel-music>p:first-child{margin:14px 0 0}
 .hermes-radio-native-indicator{grid-column:1/-1;grid-row:1}.hermes-radio-progress{display:none}.hermes-radio-progress input{display:block;width:100%;accent-color:var(--ui-accent,#346bf1);height:4px;margin:4px 0 8px;padding:0}.hermes-radio-progress>div{display:flex;justify-content:space-between;font-size:11px;font-variant-numeric:tabular-nums;color:var(--ui-text-tertiary,#999)}
@@ -230,6 +350,13 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .aud :is(button,input){margin:0;font-family:inherit}
 .aud :focus-visible{outline:2px solid var(--ui-accent,#fff);outline-offset:2px}
 .aud p{margin:0}
+/* A sound's own picture, whole, beside its title. */
+.aud-now[data-art]{display:flex;align-items:center;gap:12px}
+.aud-now[data-art]>div{flex:1 1 0;min-width:0}
+/* Beside a picture the words have half the column: a little smaller, and more lines, so an essay's name is whole. */
+.aud-now[data-art] .aud-title{font-size:21px;-webkit-line-clamp:6}
+.aud-art{display:block;flex:none;width:auto;height:auto;max-width:44%;max-height:112px;border-radius:12px}
+@supports (corner-shape:squircle){.aud-art{corner-shape:squircle}}
 .aud-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font:400 23px/1.12 Michelangelus,"Iowan Old Style",Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere;text-wrap:balance}
 .aud-under{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:4px!important;color:var(--aud-soft)}
 .aud-under a{color:inherit;text-decoration:none}
@@ -244,38 +371,43 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .aud .aud-range:disabled{opacity:.5;cursor:default}
 .aud-times{display:flex;justify-content:space-between;margin:1px 0 6px;font-variant-numeric:tabular-nums;color:var(--aud-soft)}
 .aud-controls{display:flex;align-items:center;gap:4px;margin-left:-6px}
-.aud-act{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none;color:var(--aud-soft);cursor:pointer}
-.aud-act:hover:not(:disabled){color:var(--aud-ink)}
+.aud .aud-act{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:none;color:var(--aud-soft);cursor:pointer}
+.aud .aud-act:hover:not(:disabled){background:none;color:var(--aud-ink)}
 .aud-act:disabled{opacity:.4;cursor:default}
 .aud-act svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .aud-solid svg{fill:currentColor}
-.aud-play{width:36px;height:36px;background:var(--aud-ink);color:#000}
-.aud-play:hover:not(:disabled){background:color-mix(in srgb,var(--aud-ink) 86%,#000);color:#000}
+/* Two classes each: the sidebar's rule for every button would take the circle and the greys away. */
+.aud .aud-play{width:36px;height:36px;background:#fff;color:#000}
+.aud .aud-play:hover:not(:disabled){background:color-mix(in srgb,var(--aud-ink) 86%,#000);color:#000}
 .aud-volume{display:flex;align-items:center;flex:1 1 0;min-width:0;max-width:110px;margin-left:auto}
 .aud-volume .aud-range{flex:1 1 0;min-width:0}
-.aud-tabs{display:flex;gap:16px;margin:18px 0 6px}
-.aud-tabs button{position:relative;padding:0 0 5px;border:0;background:none;font-size:var(--pm-type-row,13.5px);line-height:1.3;color:var(--aud-soft);cursor:pointer}
-.aud-tabs button:is(:hover,[aria-selected=true]){color:var(--aud-ink)}
+.aud-tabs{display:flex;gap:16px;margin:20px 0 4px}
+.aud .aud-tabs button{position:relative;padding:0 0 4px;border:0;background:none;font-size:var(--pm-type-row,13.5px);line-height:1.3;color:var(--aud-soft);cursor:pointer}
+.aud.aud .aud-tabs button:is(:hover,[aria-selected=true]){background:none;color:#fff}
 .aud-list{list-style:none;margin:0 -8px;padding:0}
-.aud .aud-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--aud-ink);text-align:left;cursor:pointer}
+/* As a row of the Workspace column: mark, 8px, words from 24px; 28px high. */
+.aud .aud-row{display:flex;align-items:flex-start;gap:8px;width:100%;min-height:28px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--aud-ink);text-align:left;cursor:pointer}
 .aud-row:hover{background:color-mix(in srgb,var(--aud-ink) 7%,transparent)}
 .aud .aud-row:focus-visible{outline-offset:-2px}
 .aud-row-copy{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:1px}
 .aud-row-title,.aud-row-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aud-row-title{font-size:var(--pm-type-row,13.5px);line-height:1.35}
+.aud-row-title{font-family:var(--pm-field-font,inherit);font-size:var(--pm-type-row,13.5px);line-height:18px}
 .aud-row-sub{color:var(--aud-soft)}
-.aud-row-mark{flex:none;display:grid;place-items:center;width:14px;height:14px;translate:0 -1.5px}
-.aud-row-mark svg{width:14px;height:14px;fill:currentColor;opacity:0}
-.aud-row:is(:hover,:focus-visible,[aria-current]) .aud-row-mark svg{opacity:1}
+.aud-row-mark{flex:none;display:grid;place-items:center;width:16px;height:18px;color:var(--aud-soft)}
+.aud-row-mark .hel-cover{margin:-1px -2px}
+.aud-row-mark svg{width:14px;height:14px;fill:currentColor}
+.aud-row-mark .aud-line{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.aud:has(.aud-line):not(:has(.aud-mac)) .aud-more{display:none}
+.aud-row:is(:hover,:focus-visible,[aria-current]) .aud-row-mark{color:var(--aud-ink)}
 .aud-beat{display:flex;align-items:flex-end;gap:2px;height:11px;font-style:normal}
 .aud-beat b{width:2px;height:100%;background:currentColor;transform-origin:50% 100%;transform:scaleY(.35);animation:aud-beat .9s ease-in-out infinite alternate}
 .aud-beat b:nth-child(2){animation-duration:.62s;animation-delay:-.4s}.aud-beat b:nth-child(3){animation-duration:.76s;animation-delay:-.2s}
 @keyframes aud-beat{to{transform:scaleY(1)}}
-.aud-note{padding:5px 0;color:var(--aud-soft)}
-.aud-more{align-self:flex-start;margin-top:4px!important;padding:5px 0;border:0;background:none;font-size:var(--pm-type-note,12px);color:var(--aud-soft);cursor:pointer}
-.aud-more:hover:not(:disabled){color:var(--aud-ink)}
+.aud-note{padding:5px 0 5px 24px;color:var(--aud-soft)}
+.aud .aud-more{align-self:flex-start;margin-top:0;padding:5px 0 5px 24px;border:0;background:none;font-size:var(--pm-type-note,12px);color:var(--aud-soft);cursor:pointer}
+.aud .aud-more:hover:not(:disabled){background:none;color:var(--aud-ink)}
 @media(prefers-reduced-motion:reduce){.aud-beat b{animation:none;transform:scaleY(.7)}}
-/* Podcast episodes (Media page and the radio popover). Quiet and bookish: plain text
+/* Podcasts (Media page and the small window). Quiet and bookish: plain text
    tabs, line icons for actions, plain upright words where words read better, no
    boxes or filled fields; upright type throughout; the hover highlight takes its
    corner from the theme (--pm-corner-k). */
@@ -283,8 +415,7 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hel-root :is(*,*::before,*::after){font-style:normal}
 /* Fields read in the reading face too (the app's own input rule would set them in system sans). */
 .hel-root.hel-root :is(input,select,textarea),.hel-root.hel-root :is(input,textarea)::placeholder{font-family:Michelangelus,"Iowan Old Style",Georgia,serif!important;font-weight:400}
-.hel-tabs button{font:400 15.5px/1 var(--hel-face)}
-.hel-tabs button:focus-visible{outline-offset:-2px}
+.hel-tabs button:focus-visible{outline-offset:-2px;border-radius:8px}
 .hel-act{display:inline;margin:0;padding:0;border:0;border-radius:0;background:none;font:400 14.5px/1.4 var(--hel-face);color:var(--hel-ink-2);text-decoration:underline;text-decoration-color:var(--hel-rule);text-decoration-thickness:1px;text-underline-offset:3px;white-space:nowrap}
 .hel-act:hover:not(:disabled),.hel-act:focus-visible{color:var(--hel-ink);text-decoration-color:var(--hel-ink)}
 .hel-act:disabled{opacity:.42;cursor:default}
@@ -298,14 +429,8 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 @media (prefers-reduced-motion:reduce){.hel-spin .hel-icon-svg{animation:none}}
 .hel-acts{display:flex;align-items:center;gap:6px}
 .hel-show{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 28px;margin:26px 0 0}
-.hel-show-text{min-width:0}
 .hel-root .hel-show-title{margin:0;font-size:27px;line-height:1.15;font-weight:600;color:var(--hel-ink);overflow-wrap:anywhere}
-.hel-show-sum{margin:6px 0 0;font-size:14.5px;line-height:1.35;color:var(--hel-ink-3);font-variant-numeric:tabular-nums}
 .hel-note{margin:10px 0 0;font-size:14px;line-height:1.4;color:var(--hel-ink-2)}
-.hel-episodes .hel-searchrow{margin-top:14px}
-.hel-filterbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 26px;margin:10px 0 0}
-.hel-filterbar .hel-icon-act{margin:0 -4px}
-.hel-filterbar .hel-grow+.hel-icon-act,.hel-filterbar .hel-shown+.hel-icon-act{margin-right:0}
 .hel-pick{display:inline-flex;align-items:baseline;gap:8px;min-width:0}
 .hel-date-label{font-size:14px;color:var(--hel-ink-4)}
 .hel-root .hel-pick :is(select,input){-webkit-appearance:none;appearance:none;field-sizing:content;max-width:15em;height:auto;margin:0;padding:3px 15px 3px 0;border:0;border-bottom:1px solid transparent;border-radius:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 1px center;color:var(--hel-ink);font-size:15px;line-height:1.25;text-overflow:ellipsis;color-scheme:dark}
@@ -314,6 +439,30 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hel-grow{flex:1 1 0}
 .hel-shown{font-size:13.5px;white-space:nowrap;color:var(--hel-ink-4);font-variant-numeric:tabular-nums}
 .hel-dates{display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:12px}
+/* Covers, and finding a show. Words beside a mark start at 24px; a cover's corners are a fifth of its side. */
+.hel-cover{display:grid;place-items:center;flex:none;overflow:hidden;box-sizing:border-box;corner-shape:var(--pm-corner-shape,round);background:#1b1b1c;font-family:Michelangelus,"Iowan Old Style",Georgia,serif;line-height:1;color:var(--hel-ink-2)}
+.hel-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.hel-findrow{gap:8px;height:44px;border-bottom-color:var(--hel-ink-5)}
+.hel-findrow:focus-within{border-bottom-color:var(--hel-ink-3)}
+.hel-findline,.hel-bring-how{margin:10px 0 0 24px;font-size:13.5px;line-height:1.45;color:var(--hel-ink-3)}
+.hel-findline[role=alert]{color:var(--hel-ink)}
+.hel-foundlist{list-style:none;margin:12px 0 0;padding:0}
+.hel-found{display:flex;align-items:center;gap:16px;padding:10px 0}
+.hel-found-copy{flex:1 1 0;min-width:0}
+.hel-found-name,.hel-found-meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hel-found-name{font-size:16.5px;line-height:1.3;color:var(--hel-ink)}
+.hel-found-meta{margin-top:2px;font-size:13.5px;line-height:1.35;color:var(--hel-ink-3);font-variant-numeric:tabular-nums}
+.hel-found-meta[role=alert]{white-space:normal}
+.hel-found-done{color:var(--hel-ink)}
+.hel-found>.hel-icon-act{width:36px;height:36px;color:var(--hel-ink-2)}
+.hel-root .hel-found>.hel-found-play{border-radius:50%;background:#fff;color:#000}
+.hel-root .hel-found>.hel-found-play:is(:hover,:focus-visible):not(:disabled){background:#dcdcdc;color:#000}
+.hel-found-play path{fill:currentColor}
+.hel-star[aria-pressed=true] path{fill:currentColor}
+.hel-bring{margin-top:28px}
+.hel-root .hel-bring-act{display:flex;align-items:center;gap:8px;height:28px;margin:0;padding:0;border:0;background:none;font-size:15px;color:var(--hel-ink-soft)}
+.hel-bring-act:hover{color:#fff}
+.hel-bring .hel-bring-how{margin-top:2px}
 .hel-addfeed{margin:16px 0 0;padding:0}
 .hel-addrow{display:flex;align-items:center;gap:6px}
 .hel-addrow>.hel-act{margin:0 6px}
@@ -329,55 +478,26 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hel-addoption:hover{background:var(--hel-hover)}
 .hel-addoption span{font-size:15.5px}
 .hel-addoption small{font-size:12.5px;color:var(--hel-ink-4);overflow-wrap:anywhere}
-.hel-root .hel-list{margin:6px -10px 0;padding:0 10px 10px;overflow-y:auto;overscroll-behavior:contain}
-.hel-root.hermes-episode-library[data-embedded=true] .hel-list.hel-list{max-height:none;overflow:visible}
-.hel-root.hermes-episode-library:not([data-embedded=true]) .hel-list{max-height:clamp(140px,calc(var(--radix-popover-content-available-height,640px) - 390px - var(--hel-now-height)),560px)}
-.hel-list>section+section{margin-top:16px}
 .hel-month{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 -10px;padding:10px 10px 7px;border-bottom:1px solid var(--hel-line);background:var(--hel-bg);font:400 14px/1.2 var(--hel-face);color:var(--hel-ink-3)}
 .hel-month-static{position:static}
 .hel-month-count{font-size:13px;color:var(--hel-ink-4);font-variant-numeric:tabular-nums}
-.hel-continue{margin:18px 0 0}
-.hel-continue .hel-month{padding-top:4px}
-.hel-continue .hel-ep{padding:8px 10px 9px}
-.hel-continue .hel-ep-title{font-size:15.5px}
-.hel-ep{--hel-ep-bg:var(--hel-bg);position:relative;display:grid;grid-template-columns:16px minmax(0,1fr) 30px;align-items:center;column-gap:16px;margin:0 -10px;padding:12px 10px 13px;border-radius:var(--hel-radius);scroll-margin:58px 0 12px;outline:none}
-.hel-ep:hover{--hel-ep-bg:#0d0d0d;background:var(--hel-hover)}
 
-.hel-ep:focus-visible{outline:2px solid var(--hel-accent);outline-offset:-2px}
-.hel-mark{display:block;align-self:start;margin-top:4px;color:var(--hel-ink-3)}
-.hel-ep[data-state=played] .hel-mark{color:var(--hel-ink-5)}
-.hel-ep-copy{min-width:0}
-.hel-root .hel-ep-title{margin:0;font-size:16.5px;line-height:1.3;font-weight:400;color:var(--hel-ink);overflow-wrap:anywhere}
-.hel-ep[data-state=played] .hel-ep-title{color:var(--hel-ink-3)}
-.hel-ep[data-current=true] .hel-ep-title{font-weight:600}
-.hel-ep-meta{display:block;margin-top:3px;font-size:13.5px;line-height:1.35;color:var(--hel-ink-4);font-variant-numeric:tabular-nums}
-.hel-ep-line{display:block;max-width:280px;height:2px;margin-top:7px;background:var(--hel-edge-strong)}
-.hel-ep-line>span{display:block;height:100%;background:var(--hel-ink-soft)}
 /* Mark played and Download: over the row's right end on hover or keyboard focus, so
    titles keep the full width the rest of the time. */
-.hel-ep-more{position:absolute;top:50%;right:52px;display:flex;align-items:center;gap:4px;padding:0 0 0 36px;transform:translateY(-50%);background:linear-gradient(to right,transparent,var(--hel-ep-bg) 30px);opacity:0;pointer-events:none}
-.hel-ep:is(:hover,:focus-within) .hel-ep-more{opacity:1;pointer-events:auto}
 @media (hover:none){.hel-ep-more{position:static;transform:none;grid-column:2;margin-top:6px;padding:0;background:none;opacity:1;pointer-events:auto}}
-.hel-ep .hel-ep-go{justify-self:end;color:var(--hel-ink-2)}
-.hel-ep[data-current=true] .hel-ep-go{color:var(--hel-ink)}
 .hel-window{margin:14px 0 4px;text-align:center}
 .hel-root .hel-empty{margin:0;padding:22px 0;font-size:14.5px;line-height:1.5;color:var(--hel-ink-3)}
 .hel-root .hel-error{margin:12px 0 0;padding:0;border:0;font-size:14px;line-height:1.5;color:var(--hel-ink)}
 .hermes-episode-library[data-embedded=true] .hel-now{position:sticky;bottom:0;z-index:3;padding-bottom:10px;background:var(--hel-bg)}
-.hel-return{font:400 14.5px/1.25 var(--hel-face)}
 @container (max-width:560px){
-.hel-ep{grid-template-columns:16px minmax(0,1fr) 30px;column-gap:12px}
-.hel-ep-more{position:static;transform:none;grid-column:2;grid-row:2;margin-top:6px;padding:0;background:none;display:none;opacity:1;pointer-events:auto}
-.hel-ep:focus-within .hel-ep-more{display:flex}
 .hel-root .hel-show-title{font-size:22px}
 }
 /* News (this plugin's article reader, the third tab on the Media page). The same
-   quiet page as Podcast episodes: text tabs and borderless filters, line icons for
+   quiet page as Podcasts: text tabs and borderless filters, line icons for
    actions, hairlines and sticky day headings, no cards; the reading column is text
    on the page background. Boxed things (the More list, images) take the theme's
    squircle corners. */
 .hn{min-width:0}
-.hn .hel-show-sum.hn-feed-problem{color:var(--hel-ink-4)}
 .hn-menu-wrap{position:relative;display:inline-flex}
 .hn-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:10;display:flex;flex-direction:column;min-width:200px;padding:5px;border:1px solid var(--hel-edge-strong);border-radius:var(--pm-menu-radius,12px);background:var(--hel-bg);box-shadow:0 12px 32px rgba(0,0,0,.5)}
 .hn-menu [role=menuitem]{display:flex;align-items:center;gap:10px;width:100%;height:34px;margin:0;padding:0 10px;border:0;border-radius:var(--pm-menu-item-radius,8px);background:none;color:var(--hel-ink-soft);font:400 14.5px/1 var(--hel-face);text-align:left;white-space:nowrap}
@@ -385,24 +505,25 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hn-menu [role=menuitem]:is(:hover,:focus-visible):not(:disabled){background:var(--hel-hover);color:var(--hel-ink);outline:none}
 .hn-menu [role=menuitem]:disabled{opacity:.42;cursor:default}
 .hn-menu hr{width:100%;margin:5px 0;border:0;border-top:1px solid var(--hel-line)}
-.hn-list{margin:6px -10px 0;padding:0 10px 10px}
-.hn-list>section+section{margin-top:16px}
-.hn-row{position:relative;display:grid;grid-template-columns:12px minmax(0,1fr) 30px;align-items:start;column-gap:14px;margin:0 -10px;padding:12px 10px 13px;border-radius:var(--hel-radius);cursor:pointer;outline:none;scroll-margin:58px 0 12px}
-.hn-row:hover{background:var(--hel-hover)}
-.hn-row:focus-visible{outline:2px solid var(--hel-accent);outline-offset:-2px}
-.hn-dot{display:block;width:12px;height:12px;margin-top:5px;color:var(--hel-accent)}
-.hn-dot svg{display:block}
+.hn-row{cursor:pointer;outline:none}
+.rd .hn-row-title{flex:0 0 auto;max-width:64%;margin:0;overflow:hidden;font:400 15px/20px var(--rd-face);text-overflow:ellipsis;white-space:nowrap;color:var(--rd-ink)}
+.rd .hn-row-sum{flex:1 1 0;min-width:0;margin:0 0 0 14px;overflow:hidden;font:400 14.5px/20px var(--rd-read);text-overflow:ellipsis;white-space:nowrap;color:var(--rd-quiet)}
+.hn-row[data-read=true] .hn-row-title{color:var(--rd-quiet)}
+.hn-row:hover .hn-row-title{color:var(--rd-white)}
+.hn-row>.rd-day{width:62px}
+.hn-row>.rd-fact:not(.rd-day){margin-right:4px}
+.hn-row>.rd-star{margin-left:12px}
+.hn-dot{display:block;width:6px;height:6px;border-radius:50%;background:var(--rd-white)}
 .hn-row[data-read=true] .hn-dot{visibility:hidden}
-.hn-row-copy{min-width:0}
-.hel-root .hn-row-title{margin:0;font-size:16.5px;line-height:1.3;font-weight:400;color:var(--hel-ink);overflow-wrap:anywhere}
-.hn-row[data-read=true] .hn-row-title{color:var(--hel-ink-2)}
-.hn-row-meta{display:block;margin-top:3px;font-size:13.5px;line-height:1.35;color:var(--hel-ink-4);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.hn-row-sum{display:-webkit-box;margin:5px 0 0;overflow:hidden;font-size:14.5px;line-height:1.45;color:var(--hel-ink-3);overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.hn-row[data-read=true] .hn-row-sum{color:var(--hel-ink-4)}
-.hn-row .hn-star{margin-top:-5px}
-.hn-star{color:var(--hel-ink-5)}
-.hn-star[aria-pressed=true]{color:var(--hel-ink)}
+/* The newest story not yet read leads the page. */
+.hn-lead{position:relative;padding:32px 0 28px;border-bottom:1px solid var(--rd-line);cursor:pointer;outline:none;scroll-margin:12px 0}
+.hn-lead:focus-visible{outline:2px solid var(--hel-accent);outline-offset:-2px;border-radius:8px}
+.rd .hn-lead .hn-row-title{max-width:56rem;font:400 40px/1.08 var(--rd-read);letter-spacing:-.018em;white-space:normal;overflow-wrap:anywhere;text-wrap:balance;color:var(--rd-white)}
+.rd .hn-lead .hn-row-sum{display:-webkit-box;max-width:46rem;margin:12px 0 0;font:400 16.5px/1.5 var(--rd-read);white-space:normal;overflow-wrap:anywhere;color:var(--rd-lead);-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.hn-lead>div{display:flex;align-items:center;gap:8px;margin-top:10px;font:400 13.5px/18px var(--rd-face);color:var(--rd-soft)}
+.hn-lead[data-read=true] .hn-dot{display:none}
 .hn-star[aria-pressed=true] svg{fill:currentColor}
+.rd .hel-empty{max-width:46rem;padding:22px 0;font:400 14.5px/1.5 var(--rd-read);color:var(--rd-quiet)}
 /* The reading column: about 67 characters of the theme's serif, on the page. The
    measure is in em, not ch: Michelangelus's letters run narrow (about .38em on
    average against a .55em zero), so 67ch would set close to 100 characters. */
@@ -458,8 +579,9 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hel-root .hn-title{font-size:25px}
 .hn-reader{font-size:18.5px}
 }
-/* A light app theme: News follows it (Podcast episodes keeps its own look). */
+/* A light app theme: News follows it (Podcasts keeps its own look). */
 :root:not(.dark) .hel-root:has(> .hn){--hel-tab-on:#161616;--hel-bg:#ffffff;--hel-line:#e4e4e1;--hel-edge:#dcdcd8;--hel-edge-strong:#cbcbc7;--hel-current:#f1f1ee;--hel-hover:rgba(0,0,0,.045);--hel-ink:#161616;--hel-ink-soft:#242424;--hel-ink-2:#3b3b3b;--hel-ink-3:#555555;--hel-ink-4:#666666;--hel-ink-5:#8a8a8a;--hel-rule:color-mix(in srgb,#161616 30%,transparent)}
+:root:not(.dark) .hel-root .hn.rd{--rd-white:#161616;--rd-ink:#161616;--rd-lead:#3b3b3b;--rd-soft:#555555;--rd-quiet:#666666;--rd-line:#e4e4e1}
 :root:not(.dark) .hel-root:has(> .hn) :is(select,input){color-scheme:light}
 :root:not(.dark) .hel-root:has(> .hn) .hn-menu{box-shadow:0 12px 32px rgba(0,0,0,.12)}
 `
@@ -864,20 +986,28 @@ function createPlayer(ctx) {
   const open = atom(false)
   const feeds = createFeedStore(ctx)
   const news = createNewsStore(ctx)
-  // Which library tab a caller asked for (Workspace sidebar: Radio / Podcast episodes / Music).
+  // Hermes's own sound stops for music that is about to play; if nothing plays, nothing changes.
+  const songs = createSongDesk()
+  const playlists = createPlaylistStore(ctx, { desk: songs, pauseForMusic: () => { if (audio && !audio.paused || status.get() === 'connecting') pauseForMusic() }, owner: () => owner(), play: detail => playEpisode(detail), now: () => episode.get()?.id })
+  // Which library tab a caller asked for (Workspace sidebar: Radio / Podcasts / Music).
   const libraryTab = atom('stations')
+  // The playlist or the show the side view stands open on, {tab, id}: a new object each time one is asked for, null for all of them.
+  const sideList = atom(null)
   const episode = atom(null)
   const position = atom({ time: 0, duration: 0 })
+  // How loud a sound is along its length, 0 to 1: null for what cannot be measured whole, [] while it is being measured.
   let lastPersistAt=0
   // Sounds of the sites in Artifacts (workbench, site-audio.mjs): an id that starts with `site:`. Their places are kept here,
   // not in the podcast library, and whoever started one is told how it goes.
-  const SOUND_REPORT='hermes:site-sound:v1',isSound=id=>typeof id==='string'&&id.startsWith('site:')
+  const SOUND_REPORT='hermes:site-sound:v1',isSound=id=>typeof id==='string'&&id.startsWith('site:'),isSong=id=>typeof id==='string'&&id.startsWith('song:')
   const soundPlaces=()=>{const kept=ctx.storage.get('site.places',null);return kept&&typeof kept==='object'&&!Array.isArray(kept)?kept:{}}
   function keepSoundPlace(id,time,duration,completed){
     const {[id]:_,...rest}=soundPlaces()
+    feeds.keepHeard(id,completed?duration:time>=1?0:null)
     // Heard to the end, or hardly begun: next time it starts at the start.
     if(!completed&&time>=1&&time<duration-1)rest[id]={time,duration,at:Date.now()}
     ctx.storage.set('site.places',Object.fromEntries(Object.entries(rest).sort((a,b)=>(b[1]?.at||0)-(a[1]?.at||0)).slice(0,100)))
+    feeds.touch()
   }
   function soundNow(id){
     if(episode.get()?.id===id&&audio){const now=status.get();return {id,state:['playing','paused','connecting','ended','error'].includes(now)?now:'paused',time:position.get().time,duration:position.get().duration}}
@@ -890,6 +1020,8 @@ function createPlayer(ctx) {
     for(const one of new Set([was,id]))if(one)window.dispatchEvent(new CustomEvent(SOUND_REPORT,{detail:{version:1,...soundNow(one)}}))
   }
   for(const store of [episode,position,status])ctx.onDispose(store.listen(reportSound))
+  // One song's preview after another, as a playlist goes.
+  ctx.onDispose(status.listen(now=>{if(now==='ended'&&isSong(episode.get()?.id)&&!episode.get().whole)void playlists.next(episode.get().id)}))
   function sound(detail){
     const mine=episode.get()?.id===detail.id&&audio,to=Number.isFinite(detail.at)?detail.at:null
     if(mine&&(detail.do==='seek'||detail.do==='play')&&to!==null)seek(to)
@@ -901,12 +1033,14 @@ function createPlayer(ctx) {
     const e=episode.get();if(!e||!audio||!Number.isFinite(audio.duration)||audio.duration<=0)return
     if(!force&&Date.now()-lastPersistAt<5000)return
     lastPersistAt=Date.now()
+    if(isSong(e.id))return
     if(isSound(e.id)){keepSoundPlace(e.id,audio.currentTime||0,audio.duration,completed||audio.ended);return}
     if(e.id.startsWith('pmf:')){feeds.saveProgress(e.owner,e.id,{time:audio.currentTime||0,duration:audio.duration,completed:completed||audio.ended});return}
     window.dispatchEvent(new CustomEvent('hermes:rss-library:v1',{detail:{version:1,kind:'progress',owner:e.owner,id:e.id,time:audio.currentTime||0,duration:audio.duration,completed:completed||audio.ended}}))
   }
-  ctx.addEventListener(window,'beforeunload',()=>persistProgress(true))
+  ctx.addEventListener(window,'beforeunload',()=>{persistProgress(true);if(audio instanceof SongSound)audio.pause()})
   let episodeUrl = null
+  let pictureUrl = null
   let audio = null
   let audioContext = null
   let source = null
@@ -953,6 +1087,8 @@ function createPlayer(ctx) {
     if (episodeUrl) URL.revokeObjectURL(episodeUrl)
     episodeUrl = null
     episode.set(null)
+    if (pictureUrl) URL.revokeObjectURL(pictureUrl)
+    pictureUrl = null
     position.set({ time: 0, duration: 0 })
     status.set(nextStatus)
   }
@@ -1035,6 +1171,8 @@ function createPlayer(ctx) {
       else {
         const token = generation, element = audio
         status.set('connecting')
+        // After a failure the source is read again, and goes on from its place.
+        if (element.error) { const at = position.get().time; element.addEventListener('loadedmetadata', () => { if (at > 0) element.currentTime = at }, { once: true }); element.load() }
         void music.beforeAudio().then(() => { if (!disposed && attempt === toggleAttempt && token === generation && audio === element) return element.play() }).catch(() => { if (attempt === toggleAttempt && token === generation) status.set('error') })
       }
       return
@@ -1083,6 +1221,9 @@ function createPlayer(ctx) {
     const index = queue.findIndex(item => sameStation(item, station.get()))
     void play(queue[(index + by + queue.length) % queue.length])
   }
+
+  // The song before or after, among whole ones.
+  function skip(by) { if (audio instanceof SongSound) audio.skip(by) }
 
   function setVolume(value) {
     const nextVolume = Math.max(0, Math.min(100, value))
@@ -1143,49 +1284,58 @@ function createPlayer(ctx) {
     // The reviewed Media bridge hands over a host-resolved source; the older
     // bridge only ever handed over a Blob. Both stay supported.
     const direct = streamingSource(detail.src) || streamingSource(detail.streamUrl)
-    if (!blob && !direct) return false
+    const sound = detail.sound instanceof SongSound ? detail.sound : null
+    if (!blob && !direct && !sound) return false
     stop()
     const token = generation
     lastPersistAt = 0
     suspendedForMusic = false
-    episode.set({ id: detail.id, title: detail.title.slice(0, 1000), source: httpsUrl(detail.source) || (direct && /^https:/i.test(direct) ? direct : null), owner: detail.owner, mediaType: detail.mediaType })
-    meterMode.set('activity')
+    const picture = detail.picture
+    if (picture instanceof Blob && picture.size > 0 && picture.size <= 4 * 1024 * 1024 && /^image\/(png|jpeg|webp)$/.test(picture.type)) pictureUrl = URL.createObjectURL(picture)
+    episode.set({ id: detail.id, show: typeof detail.show === 'string' ? detail.show.slice(0, 300) : feeds.siteOf(detail.id), picture: pictureUrl, title: detail.title.slice(0, 1000), source: httpsUrl(detail.source) || (direct && /^https:/i.test(direct) ? direct : null), owner: detail.owner, mediaType: detail.mediaType, whole: Boolean(sound) })
+    meterMode.set(sound ? 'levels' : 'activity')
     bus.postMessage({ type: 'play', sender: windowId })
     // Starting playback never opens the library: a slow episode may start after
     // the user has closed it. Media-page playback still closes the popover.
     if (detail.presentation === 'media') open.set(false)
     const resumeAt = Number.isFinite(detail.resumeAt) && detail.resumeAt > 0 ? detail.resumeAt : 0
     // One mounted player. A Blob is our own same-origin bytes, so it can feed
-    // the analyser. A progressive publisher/host source is deliberately kept on
-    // ordinary playback: Chromium loads a CORS-less cross-origin stream happily
-    // but WebAudio would then output silence, so the approved activity meter is
-    // used instead of risking inaudible audio.
+    // the analyser. A publisher's source is asked for in the way that lets it be
+    // measured, as the radio does; one whose server refuses that is read again as
+    // ordinary playback from the same place, with the activity meter, and its
+    // server is not asked again.
+    const site = !blob && !sound ? new URL(direct).origin : '', metered = Boolean(site) && !detail.mediaType.startsWith('video/') && !plainStreams.has(site)
+    const plainly = () => { plainStreams.add(site); void playEpisode({ ...detail, presentation: undefined, resumeAt: position.get().time || detail.resumeAt }) }
     const current = () => !disposed && generation === token
-    const element = document.createElement(detail.mediaType.startsWith('video/') ? 'video' : 'audio')
+    const element = sound || document.createElement(detail.mediaType.startsWith('video/') ? 'video' : 'audio')
     audio = element
-    if (blob) {
+    // The other player goes to the next song by itself.
+    if (sound) sound.onsong = id => { const next = current() && detail.about?.(id); if (next) episode.set({ ...episode.get(), ...next }) }
+    if (sound) sound.onblind = () => { if (current()) meterMode.set('activity') }
+    else if (blob) {
       episodeUrl = URL.createObjectURL(blob)
       element.src = episodeUrl
-    } else element.src = direct
+    } else { if (metered) element.crossOrigin = 'anonymous'; element.src = direct }
     element.dataset.hermesPodcastMedia = 'true'
     element.preload = 'metadata'
-    element.volume = blob ? 1 : volume.get() / 100
+    element.volume = blob || metered ? 1 : volume.get() / 100
     element.hidden = true
-    document.body.append(element)
+    if (!sound) document.body.append(element)
     const update = () => { if (current()) {position.set({ time: element.currentTime || 0, duration: Number.isFinite(element.duration) ? element.duration : 0 });persistProgress()} }
     element.addEventListener('loadedmetadata',()=>{if(!current())return;if(resumeAt > 0 && resumeAt < element.duration-1)element.currentTime=resumeAt;update();persistProgress(true)})
     element.addEventListener('durationchange', update)
     element.addEventListener('timeupdate', update)
     element.addEventListener('seeked', update)
     element.addEventListener('playing', () => { if (current()) { clearTimeout(timeout); status.set('playing') } })
-    element.addEventListener('pause', () => { if (current() && !element.ended) { clearTimeout(timeout); status.set('paused');persistProgress(true) } })
+    // One that failed is paused as well; it stays failed.
+    element.addEventListener('pause', () => { if (current() && !element.ended && !element.error) { clearTimeout(timeout); status.set('paused');persistProgress(true) } })
     element.addEventListener('ended', () => { if (current()) { clearTimeout(timeout); update(); status.set('ended');persistProgress(true,true) } })
-    element.addEventListener('error', () => { if (current()) { clearTimeout(timeout); status.set('error') } })
+    element.addEventListener('error', () => { if (current()) { clearTimeout(timeout); if (metered && !plainStreams.has(site)) plainly(); else status.set('error') } })
     status.set('connecting')
-    timeout = setTimeout(() => { if (current()) { element.pause(); status.set('error') } }, 15000)
+    timeout = setTimeout(() => { if (current()) { if (metered) return plainly(); element.pause(); status.set('error') } }, sound ? 50000 : 15000)
     void (async()=>{
       await music.beforeAudio();if(!current()||suspendedForMusic)return
-      if (blob) try{
+      if (blob || metered) try{
         audioContext??=new AudioContext();await audioContext.resume();if(!current())return
         if(audioContext.state!=='running')throw Error('Audio analysis unavailable')
         source=audioContext.createMediaElementSource(element);analyser=audioContext.createAnalyser();analyser.fftSize=waveformData.length;output=audioContext.createGain();output.gain.value=volume.get()/100
@@ -1210,6 +1360,7 @@ function createPlayer(ctx) {
     else if (detail.kind === 'episode') detail.respond({ ok: playEpisode(detail), error: 'Invalid episode or profile changed.' })
   })
   function waveform(columns) {
+    if (audio instanceof SongSound) return status.get() === 'playing' && audio.picture(columns) || Array(columns).fill(0)
     if (!analyser || !['live','playing'].includes(status.get())) return Array(columns).fill(0)
     analyser.getFloatTimeDomainData(waveformData)
     // Bar envelope, not a bipolar trace: each column reports the peak magnitude
@@ -1237,7 +1388,7 @@ function createPlayer(ctx) {
     bus.close()
     if (audioContext) void audioContext.close()
   })
-  return { station, favorites, volume, status, meterMode, open, libraryTab, episode, position, seek, mountVideo, playEpisode, play, stop, toggle, next, step, setVolume, mute, favorite, waveform, music, feeds, news }
+  return { station, favorites, volume, status, meterMode, open, libraryTab, sideList, episode, position, seek, mountVideo, playEpisode, play, stop, toggle, next, step, skip, songs, setVolume, mute, favorite, waveform, music, playlists, feeds, news }
 }
 
 function NextArrow() {
@@ -1356,18 +1507,11 @@ function useOnAir(player, ctx) {
 // Inline line glyphs for the library view, so it never depends on which icons
 // the host SDK happens to export.
 const GLYPHS = {
-  search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3.5-3.5',
-  chevron: 'm9 6 6 6-6 6',
-  refresh: 'M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4',
-  downloaded: 'M12 4v11M7 11l5 5 5-5M5 20h14'
+  search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M20 20l-3.5-3.5'
 }
 function Glyph({ d, size = 12, width = 2, label }) {
   return jsx('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: width, strokeLinecap: 'round', strokeLinejoin: 'round',
     role: label ? 'img' : undefined, 'aria-label': label, 'aria-hidden': label ? undefined : true, children: jsx('path', { d }) })
-}
-
-function GroupHeading({ label, count }) {
-  return jsxs('h3', { className: 'hel-group', children: [jsx('span', { children: label }), jsx('span', { className: 'hel-group-count', children: count })] })
 }
 
 // Filled portion of a styled range input, as a CSS custom property.
@@ -1387,126 +1531,107 @@ function stationBlurb(station, t) {
   return text.split(' · ').join(', ').trim()
 }
 
-function StationRow({ station, player, onPin }) {
-  const t = usePluginI18n(ID)
-  const current = sameStation(useValue(player.station), station)
-  const status = useValue(player.status)
-  const active = status === 'live' || status === 'connecting'
-  const failed = current && status === 'error'
-  const saved = useValue(player.favorites).some(item => sameStation(item, station))
-  const blurb = stationBlurb(station, t)
-  const mark = !current ? '' : status === 'live' ? t('playing') : status === 'connecting' ? t('connecting') : ''
-  return jsxs('div', { className: 'hermes-radio-row', 'data-current': current, 'data-pinned': saved, 'data-station-id': station.id, children: [
-    jsxs(RowButton, { className: 'hermes-radio-row-main', 'aria-label': `${t(failed ? 'retry' : current && active ? 'pause' : 'play')}: ${station.name}`, title: failed ? t('streamError') : undefined, 'aria-current': current ? 'true' : undefined,
-      onClick: () => current ? player.toggle() : void player.play(station), children: [
-        jsx('span', { className: 'hermes-radio-row-icon', role: failed ? 'status' : undefined, 'aria-label': failed ? t('error') : undefined, children: jsx(failed ? icons.AlertCircle : current && active ? icons.Pause : icons.Play, { size: 12 }) }),
-        jsxs('span', { className: 'hermes-radio-row-copy', children: [
-          jsx('span', { className: 'hermes-radio-row-name', children: station.name }),
-          blurb && jsx('span', { className: 'hel-row-sub', children: blurb })
-        ] })
-      ] }),
-    mark && jsx('span', { className: 'hel-playing', children: mark }),
-    jsx(SmallAction, { label: `${t(saved ? 'unsave' : 'save')}: ${station.name}`, icon: icons.Pin, onClick: () => { onPin?.(station); player.favorite(station) }, size: 'icon-xs', pressed: saved, className: 'hermes-radio-pin' })
-  ] })
-}
-
-function Stations({ player, podcasts=[], onPodcast=()=>{} }) {
-  const t = usePluginI18n(ID)
+// What is looked for among the stations: the starred ones and the presets at once, Radio Browser a moment later.
+function useStationSearch(player, podcasts) {
   const favorites = useValue(player.favorites)
-  const current = useValue(player.station)
-  const [browseStation, setBrowseStation] = useState(() => player.station.get())
-  const listRef = useRef(null)
-  const pinFocus = useRef(null)
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
-  const text = search.trim()
-  useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = 0
-  }, [text])
+  const [search, setSearch] = useState(''), [query, setQuery] = useState('')
+  const text = search.trim(), low = text.toLowerCase()
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text), 350)
     return () => clearTimeout(timer)
   }, [text])
-  // Pinning moves a row into or out of the Pinned group, which remounts it.
-  // Hand keyboard focus back to that row's pin button so it is not dropped.
-  useEffect(() => {
-    const id = pinFocus.current
-    pinFocus.current = null
-    if (id === null || !listRef.current) return
-    const row = [...listRef.current.querySelectorAll('.hermes-radio-row')].find(node => node.dataset.stationId === id)
-    row?.querySelector('.hermes-radio-pin')?.focus()
-  }, [favorites])
+  const shows = podcasts.filter(p => p.title.toLowerCase().includes(low))
   const result = useQuery({
     queryKey: [ID, 'search', query], queryFn: ({ signal }) => searchStations(query, signal),
-    enabled: query.length >= 2 && text === query && !podcasts.some(p=>p.title.toLowerCase().includes(text.toLowerCase())), staleTime: 300000, retry: false
+    enabled: query.length >= 2 && text === query && !shows.length, staleTime: 300000, retry: false
   })
-  const matches = item => [item.name, item.description, item.provider].some(value => value?.toLowerCase().includes(text.toLowerCase()))
-  const local = uniqueStations([...favorites, ...PRESETS]).filter(matches)
+  const local = uniqueStations([...favorites, ...PRESETS]).filter(item => [item.name, item.description, item.provider].some(value => value?.toLowerCase().includes(low)))
   const remote = text.length >= 2 && query === text ? result.data ?? [] : []
-  const results = uniqueStations([...local, ...remote])
-  // Keep the previously prepended row until the search changes: selecting a
-  // result must not remove a row above it and move the target under the pointer.
-  const anchored = results.some(item => sameStation(item, browseStation)) ? results : [browseStation, ...results]
-  const items = anchored.some(item => sameStation(item, current)) ? anchored : [current, ...anchored]
-  const pending = text.length >= 2 && (text !== query || result.isFetching)
-  const searchFailed = text.length >= 2 && query === text && result.isError
-  // Presentation only: the user's pinned stations first, then the rest grouped
-  // by provider in the order they already appear.
-  const isPinned = item => favorites.some(value => sameStation(value, item))
-  const pinned = items.filter(isPinned)
-  const providers = []
-  for (const item of items) {
-    if (isPinned(item)) continue
-    const name = (typeof item.provider === 'string' && item.provider.trim()) || t('radio')
-    let group = providers.find(value => value.name === name)
-    if (!group) { group = { name, items: [] }; providers.push(group) }
-    group.items.push(item)
-  }
-  const shows = podcasts.filter(p=>p.title.toLowerCase().includes(text.toLowerCase()))
-  const onPin = station => { pinFocus.current = station.id }
-  const group = (key, name, rows) => jsxs('div', { role: 'group', 'aria-label': name, children: [
-    jsx(GroupHeading, { label: name, count: rows.length }),
-    ...rows.map(station => jsx(StationRow, { station, player, onPin }, station.id))
-  ] }, key)
-  return jsxs('div', { children: [
-    jsxs('div', { className: 'hermes-radio-search hel-searchrow', 'data-filled': Boolean(search), children: [
-      jsx(SearchField, {
-        value: search, onChange: value => { setBrowseStation(player.station.get()); setSearch(value) }, placeholder: t('search'),
-        containerClassName: 'hermes-radio-search-field',
-        trailingAction: pending ? jsx('span', { className: 'hermes-radio-search-loader', children: jsx(GlyphSpinner, { ariaLabel: t('searching') }) }) : null
-      }),
-      jsx('span', { className: 'hel-search-hint', children: t('searchScope') })
+  return { search, setSearch, text, shows, results: uniqueStations([...local, ...remote]),
+    pending: text.length >= 2 && (text !== query || result.isFetching), failed: text.length >= 2 && query === text && result.isError,
+    starred: item => favorites.some(value => sameStation(value, item)) }
+}
+
+// Radio. An episode or a site's sound may be what is playing: the station then rests, and is started again.
+function RadioRow({ station, player, starred, onStar }) {
+  const t = usePluginI18n(ID)
+  const chosen = sameStation(useValue(player.station), station), episode = useValue(player.episode), status = useValue(player.status)
+  const on = chosen && !episode, live = on && status === 'live', connecting = on && status === 'connecting', failed = on && status === 'error'
+  const blurb = stationBlurb(station, t)
+  return jsxs('li', { className: 'rd-row', 'data-on': live || connecting, 'data-station-id': station.id, children: [
+    jsxs('button', { type: 'button', className: 'rd-open', 'aria-label': `${t(failed ? 'retry' : live || connecting ? 'pause' : 'play')}: ${station.name}`, 'aria-current': on ? 'true' : undefined, title: failed ? t('streamError') : undefined,
+      onClick: () => on ? player.toggle() : void player.play(station), children: [
+        jsx('span', { className: 'rd-mark', children: connecting ? jsx(GlyphSpinner, { ariaLabel: t('connecting') }) : jsx(RadioSign, { d: live ? 'pause' : 'play' }) }),
+        jsx('b', { children: station.name }),
+        blurb && jsx('span', { children: blurb })
+      ] }),
+    jsx('span', { className: 'rd-fact', children: live ? t('playing') : connecting ? t('connecting') : failed ? t('error') : station.provider || t('radio') }),
+    jsx(IconAction, { icon: 'star', className: 'hel-star rd-star', 'aria-pressed': starred, label: `${t(starred ? 'unsave' : 'save')}: ${station.name}`, onClick: () => onStar(station) })
+  ] })
+}
+const RADIO_SIGNS = { play: 'M7 4.5v15L19 12z', pause: 'M7 5h3.2v14H7zM13.8 5H17v14h-3.2z' }
+const RadioSign = ({ d }) => jsx('svg', { width: 16, height: 16, viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false', children: jsx('path', { d: RADIO_SIGNS[d] }) })
+
+// What is on, or was on last: the station, its song where it says so, its sound, and the volume.
+function OnAir({ player, ctx, small = false }) {
+  const t = usePluginI18n(ID)
+  const station = useValue(player.station), status = useValue(player.status), episode = useValue(player.episode), volume = useValue(player.volume), song = useOnAir(player, ctx)
+  const live = !episode && status === 'live', connecting = !episode && status === 'connecting', failed = !episode && status === 'error', homepage = httpsUrl(station.homepage)
+  const link = (href, title, children) => jsx('a', { href, title, target: '_blank', rel: 'noopener noreferrer', onClick: event => { event.preventDefault(); void ctx.os.openExternal(href) }, children })
+  const under = failed ? 'This station is not answering. Press play to try again.' : connecting ? t('connecting') : !episode && status === 'elsewhere' ? t('elsewhere')
+    : live && song.title ? jsxs('span', { children: [song.artist && (song.url ? link(song.url, t('artistProfile'), song.artist) : song.artist), song.artist && ', ', song.title] })
+    : [t('liveRadio'), station.provider].filter(Boolean).join(', ')
+  return jsxs('section', { className: 'rd-air', 'aria-label': t('nowPlaying'), 'data-radio-status': episode ? 'paused' : status, children: [
+    jsx('button', { type: 'button', className: 'rd-go', 'aria-label': t(failed ? 'retry' : live || connecting ? 'pause' : 'play'), title: t(failed ? 'retry' : live || connecting ? 'pause' : 'play'),
+      onClick: () => episode ? void player.play(station) : player.toggle(), children: connecting ? jsx(GlyphSpinner, { ariaLabel: t('connecting') }) : jsx(RadioSign, { d: live ? 'pause' : 'play' }) }),
+    jsxs('div', { className: 'rd-name', children: [
+      jsx('h2', { children: homepage ? jsx('button', { type: 'button', title: t('visit'), 'aria-label': `${station.name}, ${t('visit')}`, onClick: () => void ctx.os.openExternal(homepage), children: station.name }) : station.name }),
+      jsx('p', { className: 'rd-song', role: 'status', title: live && song.title ? [song.artist, song.title].filter(Boolean).join(', ') : undefined, children: under })
     ] }),
-    jsxs('div', { ref: listRef, className: 'hermes-radio-list', 'data-radio-pending': pending, children: [
-      pinned.length > 0 && group('pinned', t('pinned'), pinned),
-      ...providers.map(value => group(`provider:${value.name}`, value.name, value.items)),
-      shows.length > 0 && jsxs('div', { role: 'group', 'aria-label': t('shows'), children: [
-        jsx(GroupHeading, { label: t('shows'), count: shows.length }),
-        ...shows.map(p=>jsxs('button',{type:'button',className:'hel-station',onClick:()=>onPodcast(p),children:[jsxs('span',{children:[jsx('strong',{children:p.title}),jsx('small',{children:`${p.count} episodes, ${p.unplayed} unplayed`})]}),jsx(Glyph,{d:GLYPHS.chevron,size:11})]},p.id))
-      ] }, 'shows'),
-      searchFailed && jsx('div', { className: 'hermes-radio-error', role: 'status', children: t('searchError') }),
-      !pending && !searchFailed && text && results.length === 0 && jsx('div', { className: 'hermes-radio-error', role: 'status', children: t('noResults') })
+    !small && jsx(Meter, { player, live }),
+    !small && jsxs('div', { className: 'rd-side', children: [
+      jsx(SmallAction, { label: t('next'), icon: NextArrow, size: 'icon-xs', onClick: () => player.step(1) }),
+      jsx(SmallAction, { label: t(volume ? 'mute' : 'unmute'), icon: volume ? icons.Volume2 : icons.VolumeX, size: 'icon-xs', onClick: player.mute }),
+      jsx('input', { type: 'range', className: 'hel-range hel-vol', style: rangeFill(volume, 100), min: 0, max: 100, step: 1, value: volume, 'aria-label': t('volume'), onChange: event => player.setVolume(Number(event.target.value)) })
     ] })
   ] })
 }
 
-function Transport({ player, ctx }) {
+// A named list: its heading, how many, and what chooses among them.
+function PagePart({ name, count, picks, children }) {
+  return jsxs('section', { className: 'rd-part', 'aria-label': name, children: [
+    jsxs('div', { className: 'rd-head', children: [jsxs('h2', { children: [name, jsx('small', { children: count })] }), picks && jsx('div', { className: 'rd-picks', children: picks })] }), children] })
+}
+
+function RadioPage({ player, ctx, small, podcasts, onPodcast }) {
   const t = usePluginI18n(ID)
-  const volume = useValue(player.volume)
-  const station = useValue(player.station)
-  const status = useValue(player.status)
-  const active = status === 'live' || status === 'connecting'
-  const homepage = httpsUrl(station.homepage)
-  return jsxs('div', { className: 'hermes-radio-volume hel-transport', children: [
-    jsx(SmallAction, { label: t(active ? 'pause' : 'play'), icon: active ? icons.Pause : icons.Play, busy: status === 'connecting', size: 'icon-xs', className: 'hel-solid', onClick: player.toggle }),
-    jsxs('span', { className: 'hel-transport-copy', children: [
-      jsx('span', { children: station.name }),
-      jsx('span', { className: 'hel-row-sub', children: station.provider ? `${t('liveRadio')}, ${station.provider}` : t('liveRadio') })
-    ] }),
-    jsx(SmallAction, { label: t('next'), icon: NextArrow, size: 'icon-xs', onClick: player.next }),
-    jsx(SmallAction, { label: t(volume ? 'mute' : 'unmute'), icon: volume ? icons.Volume2 : icons.VolumeX, onClick: player.mute, size: 'icon-xs' }),
-    jsx('input', { type: 'range', className: 'hel-range hel-vol', style: rangeFill(volume, 100), min: 0, max: 100, step: 1, value: volume, 'aria-label': t('volume'), onChange: event => player.setVolume(Number(event.target.value)) }),
-    homepage && jsx('a', { className: 'hel-link', href: homepage, target: '_blank', rel: 'noopener noreferrer', onClick: event => { event.preventDefault(); void ctx.os.openExternal(station.homepage) }, children: t('visit') })
+  const current = useValue(player.station), root = useRef(null), focus = useRef(null)
+  const [opened, setOpened] = useState(() => player.station.get())
+  const { search, setSearch, text, shows, results, pending, failed, starred } = useStationSearch(player, podcasts)
+  // At rest a station from Radio Browser that is on, or was when the page opened, stands last, so that it can be starred
+  // and nothing above it moves when another is chosen.
+  const all = text ? results : uniqueStations([...results, opened, current])
+  const kept = all.filter(starred), others = all.filter(item => !starred(item))
+  // Starring moves the row to the other list; the keyboard stays on its star.
+  useEffect(() => {
+    const id = focus.current
+    focus.current = null
+    if (id !== null) [...root.current.querySelectorAll('.rd-row')].find(row => row.dataset.stationId === id)?.querySelector('.rd-star')?.focus()
+  })
+  const onStar = station => { focus.current = station.id; player.favorite(station) }
+  const part = (name, count, rows) => jsx(PagePart, { name, count, children: jsx('ul', { children: rows }) }, name)
+  const stations = (name, list) => list.length > 0 && part(name, list.length, list.map(station => jsx(RadioRow, { station, player, starred: starred(station), onStar }, station.id)))
+  return jsxs('div', { ref: root, className: 'rd', children: [
+    jsx('div', { className: 'rd-tools', children: jsx('div', { className: 'hel-searchrow rd-find', title: t('searchScope'), children: jsx(SearchField, { value: search, onChange: value => { setOpened(player.station.get()); setSearch(value) }, placeholder: t('search'), containerClassName: 'hermes-radio-search-field',
+      trailingAction: pending ? jsx('span', { className: 'hermes-radio-search-loader', children: jsx(GlyphSpinner, { ariaLabel: t('searching') }) }) : null }) }) }),
+    jsx(OnAir, { player, ctx, small }),
+    stations(t('pinned'), kept),
+    stations(t('stations'), others),
+    text && shows.length > 0 && part(t('shows'), shows.length, shows.map(show => jsxs('li', { className: 'rd-row', children: [
+      jsxs('button', { type: 'button', className: 'rd-open', onClick: () => onPodcast(show), children: [jsx('b', { children: show.title }), jsx('span', { children: `${show.count} episodes, ${show.unplayed} unplayed` })] })
+    ] }, show.id))),
+    failed && jsx('p', { className: 'rd-note', role: 'status', children: t('searchError') }),
+    text && !pending && !failed && !results.length && !shows.length && jsx('p', { className: 'rd-note', role: 'status', children: t('noResults') })
   ] })
 }
 
@@ -1522,6 +1647,426 @@ function useMacMusic(music) {
   useQuery({queryKey:[ID,'native-music'],queryFn:()=>music.refresh(),enabled:state.connected,refetchInterval:3000,staleTime:2000,retry:false,refetchOnWindowFocus:false})
   return state
 }
+// BEGIN WHOLE SONGS
+// Hermes Music, where it is installed (music-player/ in the owner's repo): Apple's own web player in an app of its own,
+// spoken to through the gateway (songs.py). Without it, here is false and songs are heard as previews.
+function createSongDesk() {
+  const state = atom({ here: null, signedIn: null })
+  async function ask(params) {
+    let told = null
+    try { told = typeof host.request === 'function' ? await host.request(`plugin.${ID}.song`, params) : { here: false } } catch (error) { if (/unknown method|not found/i.test(String(error?.message))) told = { here: false } }
+    if (typeof told?.here !== 'boolean') return null
+    const signedIn = told.open && told.ready && typeof told.signedIn === 'boolean' ? told.signedIn : told.here ? state.get().signedIn : null
+    if (told.here !== state.get().here || signedIn !== state.get().signedIn) state.set({ here: told.here, signedIn })
+    return told
+  }
+  return { state, ask }
+}
+// The songs of a playlist from one of them on, with the face of an <audio>, so that everything that plays, pauses, moves or
+// stops a sound here does the same to them. The other player goes on by itself; this one looks at it once a second.
+class SongSound extends EventTarget {
+  tagName = 'AUDIO'; dataset = {}; hidden = true; preload = ''; paused = true; ended = false; error = null; duration = NaN
+  constructor(desk, songs, at) { super(); Object.assign(this, { desk, songs, at, session: randomUuid(), loud: 1, turn: 0, begun: false, started: false, told: false, gone: false, from: 0, base: 0, baseAt: 0, runs: false, sentAt: 0, onsong: null, onblind: null, frames: [], frame: '', seen: 0, watching: false }) }
+  get song() { return this.songs[this.at] }
+  get currentTime() { const at = this.base + (this.runs ? (performance.now() - this.baseAt) / 1000 : 0); return Number.isFinite(this.duration) ? Math.min(at, this.duration) : at }
+  set currentTime(value) { this.base = value; this.baseAt = performance.now(); if (this.started) void this.tell('seek', { to: value }); else this.from = value; this.say('seeked') }
+  get volume() { return this.loud }
+  set volume(value) { this.loud = value; if (!this.started) return; clearTimeout(this.louder); this.louder = setTimeout(() => void this.tell('volume', { to: this.loud }), 80) }
+  say(name) { this.dispatchEvent(new Event(name)) }
+  // How the sound looks now, for the meter: the other player's own drawing, asked for some ten times a second while it is looked at.
+  picture(columns) {
+    this.seen = performance.now()
+    if (!this.runs) return null
+    if (!this.watching) void this.watch()
+    while (this.frames.length && this.frames[0].due <= this.seen) this.frame = this.frames.shift().line
+    const line = this.frame, level = at => (line.charCodeAt(Math.min(at, line.length - 1)) - 48) / 63
+    return line ? Array.from({ length: columns }, (_, x) => { const at = x * (line.length - 1) / Math.max(1, columns - 1), low = Math.floor(at); return level(low) + (level(low + 1) - level(low)) * (at - low) }) : null
+  }
+  async watch() {
+    this.watching = true
+    for (let after = 0, none = 0; !this.gone && this.runs && performance.now() - this.seen < 1000;) {
+      const began = performance.now(), told = await this.desk.ask({ do: 'picture', session: this.session, after }), here = performance.now(), got = told?.frames
+      if (got?.list?.length) {
+        after = got.n; none = 0
+        // Shown a thirtieth of a second apart, as they were drawn, however unevenly they come.
+        let due = Math.min(here + 120, Math.max(here, (this.frames.at(-1)?.due || 0) + 33))
+        for (const line of got.list) { this.frames.push({ due, line }); due += 33 }
+      } else if (++none === 20) this.onblind?.()
+      await new Promise(done => setTimeout(done, Math.max(20, 100 - (performance.now() - began))))
+    }
+    this.watching = false; this.frames = []; this.frame = ''
+  }
+  async tell(word, more) { this.sentAt = performance.now(); const turn = this.turn, told = await this.desk.ask({ do: word, session: this.session, ...more }); if (told && !this.gone && turn === this.turn) this.take(told) }
+  async play() {
+    if (this.gone) return
+    // After the last song, from the first.
+    if (this.ended) { this.at = 0; this.from = 0; this.duration = NaN; this.onsong?.(this.song) }
+    Object.assign(this, { paused: false, ended: false, error: null, told: false })
+    if (this.begun) void this.tell('resume'); else { this.begun = true; void this.run(++this.turn) }
+  }
+  pause() { if (this.paused) return; this.paused = true; this.base = this.currentTime; this.runs = false; if (this.started) void this.tell('pause'); this.say('pause') }
+  skip(by) { if (this.started) void this.tell(by > 0 ? 'next' : 'previous') }
+  removeAttribute() {}
+  // Read again from the start, as after a failure.
+  load() { this.turn++; Object.assign(this, { begun: false, started: false, error: null }) }
+  remove() { this.gone = true; this.turn++; clearTimeout(this.louder) }
+  // The other player is gone or belongs to someone else: the next press starts anew, from here.
+  rest() { this.from = this.currentTime; this.load(); this.runs = false; if (!this.paused) { this.paused = true; this.say('pause') } }
+  fail(why) { this.load(); Object.assign(this, { error: { message: why }, paused: true, runs: false }); this.say('error') }
+  async run(turn) {
+    const live = () => !this.gone && turn === this.turn, wait = ms => new Promise(done => setTimeout(done, ms)), since = Date.now()
+    for (let word = 'open'; ; word = 'look') {
+      const told = await this.desk.ask({ do: word })
+      if (!live()) return
+      if (told?.here === false) return this.fail('missing')
+      if (told?.open && told.ready && told.signedIn === false) return this.fail('signed out')
+      if (told?.open && told.ready && told.signedIn) break
+      if (Date.now() - since > 30000) return this.fail('silent')
+      await wait(400)
+      if (!live()) return
+    }
+    if (this.paused) { this.begun = false; return }
+    // At most 500 at once: from this one on, and what fits before it.
+    const first = this.songs.length > 500 ? Math.min(this.at, this.songs.length - 500) : 0
+    const told = await this.desk.ask({ do: 'start', songs: this.songs.slice(first, first + 500), at: this.at - first, session: this.session, volume: this.loud })
+    if (!live()) return
+    if (!told?.ok) return this.fail('silent')
+    this.started = true; this.sentAt = performance.now()
+    if (this.paused) void this.tell('pause')
+    for (let missed = 0; ;) {
+      await wait(this.told && this.paused ? 3000 : this.told ? 1000 : 400)
+      if (!live()) return
+      const now = await this.desk.ask({ do: 'look' })
+      if (!live()) return
+      if (now) { missed = 0; this.take(now) } else if (++missed > 5) return this.fail('silent')
+      if (!live()) return
+    }
+  }
+  take(now) {
+    if (now.here === false) return this.fail('missing')
+    if (!now.open || now.session !== this.session) return this.paused || now.open ? this.rest() : this.fail('silent')
+    if (now.state === 'failed') return this.fail(now.problem || 'failed')
+    const at = now.song === this.song ? this.at : this.songs.indexOf(now.song)
+    if (at >= 0 && at !== this.at) { this.at = at; this.from = 0; this.onsong?.(this.song) }
+    if (now.duration > 0 && now.duration !== this.duration) { const first = !Number.isFinite(this.duration); this.duration = now.duration; this.say(first ? 'loadedmetadata' : 'durationchange') }
+    const plays = now.state === 'playing', settled = performance.now() - this.sentAt > 1500
+    // Whole seconds come from there: our own clock goes on unless the two part.
+    if (!plays || !this.runs || Math.abs(this.currentTime - now.time) > 1.6) { this.base = now.time; this.baseAt = performance.now() }
+    this.runs = plays && !this.paused
+    if (plays && this.from > 1 && !this.paused) { const to = this.from; this.from = 0; this.currentTime = to }
+    if (plays && !this.told && !this.paused) { this.told = true; this.say('playing') }
+    else if (now.state === 'paused' && !this.paused && settled) { this.paused = true; this.say('pause') }
+    else if (now.state === 'ended' && this.told && settled) { this.load(); Object.assign(this, { ended: true, paused: true, runs: false }); this.say('ended'); return }
+    this.say('timeupdate')
+  }
+}
+// END WHOLE SONGS
+// BEGIN PLAYLISTS
+// Apple Music playlists, added by their links: Hermes reads the playlist's public page for its name, maker, number of
+// songs and cover, and a press opens it in the Music app, which plays it. Starred ones stand in the right sidebar.
+// No account, no key, nothing asked of the Music app. The list is in music-playlists.json, a cover in music-art-<id>.json,
+// its songs in music-songs-<id>.json. The page holds the songs too; Apple's open catalogue (itunes.apple.com/lookup) has a
+// preview of half a minute for each, which Hermes's own player plays where whole songs (above) cannot be had.
+const PLAYLISTS_FILE = 'music-playlists.json', PLAYLISTS_PREVIOUS = 'music-playlists.previous.json', PLAYLIST_LIMIT = 200
+const playlistArtFile = id => `music-art-${id}.json`, playlistSongsFile = id => `music-songs-${id}.json`, SONG_LIMIT = 1000
+const SHARE_HOW = 'In Music, open the playlist, choose Share and copy its link.'
+// What was pasted, as the playlist's own address: https, without anything after the path.
+function playlistAddress(raw) {
+  let text = String(raw ?? '').trim()
+  // The code Apple gives for a web page holds the same link.
+  if (/^<iframe\s/i.test(text)) text = new DOMParser().parseFromString(text, 'text/html').querySelector('iframe')?.getAttribute('src')?.trim() || ''
+  text = text.replace(/^https:\/\/embed\.music\.apple\.com\//i, 'https://music.apple.com/')
+  if (!text) feedFail(`Paste a playlist’s link first. ${SHARE_HOW}`)
+  let url
+  try { url = new URL(/^(music|itmss?):\/\//i.test(text) ? text.replace(/^\w+/, 'https') : /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`) } catch { feedFail(`That is not a playlist’s link. ${SHARE_HOW}`) }
+  if (!['http:', 'https:'].includes(url.protocol) || url.hostname !== 'music.apple.com' || url.port || url.username) feedFail(`That is not an Apple Music link. ${SHARE_HOW}`)
+  if (/^\/(?:[a-z]{2}\/)?library\//.test(url.pathname)) feedFail(`That link works only in your own library. ${SHARE_HOW}`)
+  const found = /^\/([a-z]{2})\/playlist\/(?:([^/]{1,300})\/)?(pl\.[A-Za-z0-9-]{4,80})\/?$/.exec(url.pathname)
+  if (!found) feedFail(`That is not a playlist’s link. ${SHARE_HOW}`)
+  return { key: found[3], url: `https://music.apple.com/${found[1]}/playlist/${found[2] ? `${found[2]}/` : ''}${found[3]}` }
+}
+// The songs, from what Apple's page is drawn from. Its shape is Apple's own business: whatever is not as expected is left
+// out, and a page without any leaves a playlist that only opens in Music.
+function readPlaylistSongs(doc) {
+  const words = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 300) : '', names = list => (Array.isArray(list) ? list : []).map(link => words(link?.title)).filter(Boolean), out = []
+  let maker = ''
+  let data = null
+  try { data = JSON.parse(doc.querySelector('script#serialized-server-data')?.textContent || 'null') } catch {}
+  const pages = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : []
+  for (const page of pages) for (const part of Array.isArray(page?.data?.sections) ? page.data.sections : []) {
+    if (part?.itemKind === 'containerDetailHeaderLockup') maker ||= names(part.items?.[0]?.subtitleLinks).join(', ')
+    if (part?.itemKind !== 'trackLockup' || !Array.isArray(part.items)) continue
+    for (const one of part.items) {
+      const at = one?.contentDescriptor, id = String(at?.identifiers?.storeAdamID ?? ''), title = words(one?.title)
+      if (!/^\d{1,20}$/.test(id) || !title || out.length >= SONG_LIMIT) continue
+      const url = webAddress(at.url, 'https://music.apple.com'), art = String(one.artwork?.dictionary?.url || ''), ms = Number(one.duration)
+      out.push({ id, title, artist: names(one.subtitleLinks).join(', ') || words(one.artistName), album: (names(one.tertiaryLinks)[0] || '').replace(/ - (Single|EP)$/, ''), seconds: ms > 0 && ms < 86400000 ? Math.round(ms / 1000) : 0,
+        url: /^https:\/\/music\.apple\.com\//.test(url) ? url : '', art: /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/image\/thumb\/[^{}?#]+\/\{w\}x\{h\}/.test(art) ? art.replace(/\/\{w\}x\{h\}[^/]*$/, '/96x96bb.jpg') : '' })
+    }
+  }
+  return { maker, songs: out }
+}
+function readPlaylistPage(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/html'), words = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+  let facts = {}
+  for (const node of doc.querySelectorAll('script[type="application/ld+json"]')) try { const value = JSON.parse(node.textContent); if (value?.['@type'] === 'MusicPlaylist') { facts = value; break } } catch {}
+  const meta = name => doc.querySelector(`meta[name="${name}"],meta[property="${name}"]`)?.getAttribute('content') || ''
+  const title = words(facts.name) || words(meta('apple:title'))
+  if (!title) feedFail(`Apple shows nothing at that link. ${SHARE_HOW}`)
+  const count = Number(facts.numTracks ?? meta('music:song_count')), art = webAddress(meta('og:image'), 'https://music.apple.com')
+  const held = readPlaylistSongs(doc)
+  return { title, maker: words(facts.author?.name) || held.maker, count: Number.isSafeInteger(count) && count > 0 ? count : held.songs.length, songs: held.songs,
+    // Only Apple's own picture server; the square cover instead of the wide one made for messages.
+    art: /^https:\/\/[a-z0-9-]+\.mzstatic\.com\/image\/thumb\//.test(art) ? art.replace(/\?.*$/, '').replace(/\/[^/]*$/, '/400x400bb.jpg') : '' }
+}
+function createPlaylistStore(ctx, player) {
+  const files = ctx.files, state = atom({ loaded: false, lists: [], art: {}, songs: {}, taste: null, note: '', problem: '' }), patch = values => state.set({ ...state.get(), ...values })
+  // Whether the older way, controlling the Music app itself, is offered (createMacMusic). A Mac whose security software
+  // stops that says no in music-control.json: {"allowed": false}. Not offered until that is known.
+  const control = atom(false)
+  const valid = one => one && /^m[0-9a-f]{12}$/.test(one.id) && typeof one.title === 'string' && /^https:\/\/music\.apple\.com\/[a-z]{2}\/playlist\//.test(one.url)
+  const readJson = async name => { const read = await files.readText('data', name); if (!read?.ok) return null; try { return JSON.parse(read.text) } catch { return undefined } }
+  const writeJson = async (name, value) => { const wrote = await files.writeText('data', name, JSON.stringify(value)); if (!wrote?.ok) feedFail('Hermes could not keep that. Check free disk space.') }
+  let loading = null, queue = Promise.resolve(), refreshing = false
+  const serial = work => { const next = queue.catch(() => {}).then(work); queue = next; return next }
+  const available = () => typeof files?.readText === 'function' && typeof files?.writeText === 'function'
+  const load = () => loading ??= (async () => {
+    if (!available()) { patch({ loaded: true, problem: 'This Hermes cannot keep playlists.' }); return }
+    const said = await files.readText('data', 'music-control.json').catch(() => null)
+    control.set(said?.ok ? !/"allowed"\s*:\s*false/.test(said.text) : said?.error === 'missing')
+    let data = await readJson(PLAYLISTS_FILE)
+    if (data === undefined || data && !Array.isArray(data.lists)) data = await readJson(PLAYLISTS_PREVIOUS)
+    const lists = Array.isArray(data?.lists) ? data.lists.filter(valid).slice(0, PLAYLIST_LIMIT) : [], art = {}
+    await Promise.all(lists.map(async one => { const kept = await readJson(playlistArtFile(one.id)).catch(() => null); if (ART_KEPT.test(kept?.art || '')) art[one.id] = kept.art }))
+    patch({ loaded: true, lists, art })
+  })().catch(() => patch({ loaded: true, problem: 'Your playlists could not be read.' }))
+  const save = lists => serial(async () => {
+    const before = state.get().lists
+    if (before.length) await writeJson(PLAYLISTS_PREVIOUS, { version: 1, lists: before }).catch(() => {})
+    await writeJson(PLAYLISTS_FILE, { version: 1, lists })
+    patch({ lists })
+  })
+  async function look(address) {
+    const got = await download(new URL(address.url), { as: 'page', accept: PAGE_ACCEPT }).catch(error => { if (/error 404/.test(error?.message)) feedFail(`Apple shows nothing at that link. ${SHARE_HOW}`); throw error })
+    return readPlaylistPage(decodeFeedText(got.bytes, got.type))
+  }
+  async function keepArt(id, address) {
+    const art = address ? await smallPicture(address).catch(() => '') : ''
+    if (!ART_KEPT.test(art) || art.length > 200000 || !state.get().lists.some(one => one.id === id)) return
+    await writeJson(playlistArtFile(id), { version: 1, id, art })
+    patch({ art: { ...state.get().art, [id]: art } })
+  }
+  const goodSong = one => one && /^\d{1,20}$/.test(one.id) && typeof one.title === 'string' && typeof one.artist === 'string'
+  async function keepSongs(id, songs) {
+    if (!songs?.length || !state.get().lists.some(one => one.id === id)) return
+    await writeJson(playlistSongsFile(id), { version: 1, id, songs })
+    patch({ songs: { ...state.get().songs, [id]: songs } })
+  }
+  // A playlist's songs, from their file; one added before songs were kept is read now. [] when Apple shows none.
+  async function readSongs(id) {
+    await load()
+    if (state.get().songs[id]?.length) return
+    const kept = await readJson(playlistSongsFile(id)).catch(() => null), songs = Array.isArray(kept?.songs) ? kept.songs.filter(goodSong).slice(0, SONG_LIMIT) : []
+    if (songs.length) { patch({ songs: { ...state.get().songs, [id]: songs } }); return }
+    const list = state.get().lists.find(one => one.id === id), got = list && await look(list)
+    if (got?.songs.length) await keepSongs(id, got.songs); else patch({ songs: { ...state.get().songs, [id]: [] } })
+  }
+  // Previews. Where each is, as Apple's catalogue says, asked for a whole playlist at once and only when one is wanted.
+  const previews = new Map()
+  let turn = 0
+  async function findPreviews(list, songs) {
+    const country = /^https:\/\/music\.apple\.com\/([a-z]{2})\//.exec(list.url)?.[1] || 'us', asked = songs.filter(one => !previews.has(one.id)).map(one => one.id)
+    for (let at = 0; at < asked.length; at += 150) {
+      const part = asked.slice(at, at + 150), found = await fetchJson(`https://itunes.apple.com/lookup?country=${country}&id=${part.join(',')}`, AbortSignal.timeout(15000))
+      if (!Array.isArray(found?.results)) throw Error('Apple did not answer.')
+      for (const id of part) previews.set(id, '')
+      for (const one of found.results) if (previews.has(String(one?.trackId)) && /^https:\/\/audio-ssl\.itunes\.apple\.com\/[^?#]+$/.test(one.previewUrl || '')) previews.set(String(one.trackId), one.previewUrl)
+    }
+  }
+  async function taste(listId, songId) {
+    const mine = ++turn, before = player.now(), list = state.get().lists.find(one => one.id === listId), songs = state.get().songs[listId] || [], song = songs.find(one => one.id === songId), still = () => mine === turn && (player.now() === before || (patch({ taste: null }), false))
+    if (!list || !song) return
+    patch({ taste: { list: listId, song: songId, wait: true } })
+    try {
+      if (!previews.has(songId)) await findPreviews(list, songs).catch(() => feedFail('Apple’s previews could not be reached. Try again in a moment.'))
+      if (!still()) return
+      const address = previews.get(songId)
+      if (!address) feedFail(`Apple has no preview of ${song.title}. It plays in Music.`)
+      const got = await fetch(address, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) }).catch(() => null), body = got?.ok ? await got.arrayBuffer().catch(() => null) : null
+      if (!still()) return
+      if (!body?.byteLength || body.byteLength > 8000000) feedFail(`The preview of ${song.title} could not be fetched. Try again in a moment.`)
+      if (!player.play({ owner: player.owner(), id: `song:${song.id}`, title: song.title, show: song.artist, source: song.url, mediaType: 'audio/mp4', blob: new Blob([body], { type: 'audio/mp4' }) })) feedFail(`The preview of ${song.title} could not be played.`)
+      patch({ taste: { list: listId, song: songId, wait: false } })
+    } catch (error) { if (mine !== turn) return; patch({ taste: null }); throw error }
+  }
+  // The whole song, and the rest of the playlist after it; where that cannot be, its preview, and why.
+  const WHY = { 'signed out': 'Sign in to Apple Music to hear whole songs. Until then these are previews.', silent: 'The player of whole songs did not answer. This is a preview.' }
+  async function playSong(listId, songId) {
+    if (player.desk.state.get().here === null) await player.desk.ask({ do: 'look' })
+    patch({ note: '' })
+    if (!player.desk.state.get().here) return taste(listId, songId)
+    const songs = state.get().songs[listId] || [], at = songs.findIndex(one => one.id === songId), byId = new Map(songs.map(one => [one.id, one]))
+    if (at < 0) return
+    turn++
+    const about = id => { const one = byId.get(id); if (!one) return null; patch({ taste: { list: listId, song: id, wait: false } }); return { id: `song:${id}`, title: one.title, show: one.artist, source: httpsUrl(one.url) || null } }
+    const sound = new SongSound(player.desk, songs.map(one => one.id), at), first = about(songId), fall = () => {
+      const why = sound.error?.message
+      if (!sound.gone && player.now() === `song:${sound.song}`) { patch({ note: WHY[why] || (why === 'missing' ? '' : `Apple did not play ${byId.get(sound.song)?.title || 'this song'}. This is a preview.`) }); void taste(listId, sound.song).catch(() => {}) }
+    }
+    sound.addEventListener('error', () => queueMicrotask(fall))
+    if (!player.play({ owner: player.owner(), ...first, mediaType: 'audio/mp4', sound, about })) feedFail(`${first.title} could not be played.`)
+  }
+  const hush = () => { turn++; patch({ taste: null }) }
+  // After one has ended: the next in its playlist that has a preview.
+  async function next(id) {
+    const was = state.get().taste
+    if (!was || was.wait || id !== `song:${was.song}`) return
+    const songs = state.get().songs[was.list] || [], at = songs.findIndex(one => one.id === was.song), to = songs.slice(at + 1).find(one => previews.get(one.id))
+    if (at >= 0 && to) await taste(was.list, to.id).catch(() => {})
+  }
+  async function openSong(song) {
+    player.pauseForMusic()
+    if (song.url && !await ctx.os.openExternal(song.url.replace(/^https/, 'music'))) await ctx.os.openExternal(song.url)
+  }
+  async function add(raw) {
+    const address = playlistAddress(raw)
+    await load()
+    if (!available()) feedFail('This Hermes cannot keep playlists.')
+    const had = state.get().lists.find(one => one.key === address.key)
+    if (had) return { list: had, had: true }
+    if (state.get().lists.length >= PLAYLIST_LIMIT) feedFail(`Hermes keeps at most ${PLAYLIST_LIMIT} playlists.`)
+    const { art, songs, ...facts } = await look(address), now = new Date().toISOString()
+    const list = { id: `m${randomUuid().replaceAll('-', '').slice(0, 12)}`, ...address, ...facts, starred: now, added: now, read: now }
+    await save([list, ...state.get().lists])
+    void keepArt(list.id, art).catch(() => {}); await keepSongs(list.id, songs).catch(() => {})
+    return { list, had: false }
+  }
+  const star = (id, on) => save(state.get().lists.map(one => one.id === id ? { ...one, starred: on ? new Date().toISOString() : '' } : one))
+  async function remove(id) {
+    const at = state.get().lists.findIndex(one => one.id === id), list = state.get().lists[at]
+    if (!list) return () => {}
+    await save(state.get().lists.filter(one => one.id !== id))
+    // Put back where it was; its cover is still in its file.
+    return () => { const lists = [...state.get().lists]; if (!lists.some(one => one.key === list.key)) lists.splice(at, 0, list); return save(lists) }
+  }
+  // Names, numbers and covers change: each is read again when the page opens, at most once a day, one after another.
+  async function refresh() {
+    await load()
+    if (refreshing) return
+    refreshing = true
+    try {
+      for (const one of state.get().lists) {
+        if (Date.now() - Date.parse(one.read || 0) < 86400000) continue
+        const got = await look(one).catch(() => null), read = new Date().toISOString()
+        await save(state.get().lists.map(now => now.id === one.id ? { ...now, ...(got ? { title: got.title, maker: got.maker, count: got.count } : {}), read } : now))
+        if (got) { await keepArt(one.id, got.art).catch(() => {}); await keepSongs(one.id, got.songs).catch(() => {}) }
+      }
+    } catch {} finally { refreshing = false }
+  }
+  // Straight to the Music app; an app from before that was allowed opens the page in the browser, which offers Music.
+  async function openInMusic(list) {
+    player.pauseForMusic()
+    if (!await ctx.os.openExternal(list.url.replace(/^https/, 'music'))) await ctx.os.openExternal(list.url)
+  }
+  // The first starred stands first, so none moves when another is starred.
+  const starred = () => state.get().lists.filter(one => one.starred).sort((a, b) => a.starred < b.starred ? -1 : 1)
+  return { state, control, load, add, star, remove, refresh, open: openInMusic, starred, readSongs, playSong, taste, hush, next, openSong }
+}
+const playlistFacts = list => [list.maker, list.count ? plural(list.count, 'song') : ''].filter(Boolean).join(' · ')
+function usePlaylists(store) {
+  const s = useValue(store.state)
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(null), alive = useRef(true)
+  useEffect(() => { alive.current = true; void store.refresh(); return () => { alive.current = false } }, [store])
+  const act = work => { setError(''); Promise.resolve().then(work).catch(problem => { if (alive.current) setError(feedMessage(problem)) }) }
+  const add = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true); setNotice(null); setError('')
+    try { const { list, had } = await store.add(text); if (alive.current) { setText(''); setNotice({ line: had ? `${list.title} is already here.` : `Added ${list.title}.` }) } }
+    catch (problem) { if (alive.current) setError(feedMessage(problem)) } finally { if (alive.current) setBusy(false) }
+  }
+  const line = error || (busy ? 'Reading the playlist…' : notice?.line) || s.problem || SHARE_HOW
+  const write = value => { setText(value); setError(''); setNotice(null) }
+  const remove = list => act(async () => { const back = await store.remove(list.id); setNotice({ line: `Removed ${list.title}. It is still in Music.`, back }) })
+  const putBack = notice?.back && (() => act(async () => { await notice.back(); setNotice(null) }))
+  return { s, text, write, add, busy, error, line, quiet: !error && !busy && !notice && !s.problem, act, remove, putBack }
+}
+// One song: a press plays it, whole where that can be, or stops it.
+function SongLine({ song, whole, on, playing, waiting, onPlay, onOpen }) {
+  const verb = playing ? 'Pause' : whole ? 'Play' : 'Play a preview of'
+  return jsxs('li', { className: 'rd-row pl-row', 'data-on': on, children: [
+    jsxs('button', { type: 'button', className: 'rd-open', 'aria-label': `${verb} ${song.title}, ${song.artist}`, 'aria-current': on ? 'true' : undefined, title: playing ? 'Pause' : whole ? 'Play' : 'Play a preview', onClick: onPlay, children: [
+      jsxs('span', { className: 'pl-art', children: [jsx(Cover, { art: song.art, title: song.title, size: 32 }), jsx('i', { 'aria-hidden': true, children: waiting ? jsx(GlyphSpinner, { ariaLabel: 'Loading' }) : jsx(RadioSign, { d: playing ? 'pause' : 'play' }) })] }),
+      jsx('b', { children: song.title }), jsx('span', { children: song.artist })
+    ] }),
+    song.url && jsx(IconAction, { icon: 'external', className: 'rd-bin', label: `Open ${song.title} in Music`, title: 'Open in Music', onClick: onOpen }),
+    jsx('span', { className: 'rd-fact pl-album', title: song.album, children: song.album }),
+    jsx('span', { className: 'rd-fact pl-long', children: song.seconds ? clock(song.seconds) : '' })
+  ] })
+}
+// The song that is on: its name, its sound as it moves, the place in it, its time.
+function SongNow({ player, song, whole, place = whole ? 'Place in the song' : 'Place in the preview', skips = false }) {
+  const at = useValue(player.position), status = useValue(player.status)
+  return jsxs('div', { className: 'pl-now', children: [
+    jsx('b', { children: [song.title, song.artist].filter(Boolean).join(', ') }),
+    jsxs('span', { className: 'pl-sound', children: [jsx(Meter, { player, live: status === 'playing' }),
+      jsx('input', { type: 'range', className: 'hel-range', style: rangeFill(at.time, at.duration), min: 0, max: at.duration || 0, step: 1, value: Math.min(at.time, at.duration || 0), disabled: !at.duration, 'aria-label': place, 'aria-valuetext': `${clock(at.time)} of ${clock(at.duration)}`, onChange: event => player.seek(Number(event.target.value)) })] }),
+    jsx('span', { children: at.duration ? `${clock(at.time)} of ${clock(at.duration)}` : '' }),
+    skips && jsx('span', { className: 'pl-skips', children: [[-15, SKIP.back, 'Back 15 seconds'], [30, SKIP.ahead, 'Ahead 30 seconds']].map(([by, d, name]) => jsx('button', { type: 'button', className: 'hel-icon-act rd-skip', disabled: !at.duration, 'aria-label': name, title: name, onClick: () => player.seek(player.position.get().time + by), children: jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false', children: jsx('path', { d }) }) }, name)) })
+  ] })
+}
+function PlaylistSongs({ player, list, star, onBack }) {
+  const store = player.playlists, s = useValue(store.state), desk = useValue(player.songs.state), episode = useValue(player.episode), status = useValue(player.status), songs = s.songs[list.id], root = useRef(null), alive = useRef(true)
+  const [error, setError] = useState('')
+  const act = work => { setError(''); Promise.resolve().then(work).catch(problem => { if (alive.current) setError(feedMessage(problem)) }) }
+  useEffect(() => { alive.current = true; act(() => store.readSongs(list.id)); void player.songs.ask({ do: 'look' }); if (root.current?.getBoundingClientRect().top < 0) root.current.scrollIntoView({ block: 'start' }); root.current?.querySelector('.pl-back')?.focus({ preventScroll: true }); return () => { alive.current = false } }, [store, list.id])
+  const taste = s.taste?.list === list.id ? s.taste : null, on = song => taste?.song === song.id && (taste.wait || episode?.id === `song:${song.id}`)
+  const connecting = status === 'connecting'
+  const now = taste && !taste.wait && songs?.find(song => song.id === taste.song && episode?.id === `song:${song.id}`), playing = status === 'playing' || status === 'connecting'
+  const press = song => act(() => taste?.wait && taste.song === song.id ? store.hush() : now?.id === song.id && status !== 'ended' ? player.toggle() : store.playSong(list.id, song.id)), whole = (songs || []).reduce((sum, song) => sum + song.seconds, 0)
+  return jsxs('div', { ref: root, className: 'rd', 'aria-label': list.title, onKeyDown: event => { if (event.key === 'Escape') { event.stopPropagation(); onBack() } }, children: [
+    jsx('div', { className: 'rd-tools', children: jsxs('button', { type: 'button', className: 'pl-back', onClick: onBack, children: [jsx(Icon, { name: 'back', size: 16 }), 'All playlists'] }) }),
+    jsxs('section', { className: 'pl-top', 'aria-label': 'Playlist', children: [
+      jsx('span', { className: 'pl-cover', children: jsx(Cover, { art: s.art[list.id], title: list.title, size: 148 }) }),
+      jsxs('div', { children: [jsx('h2', { children: list.title }), jsx('p', { children: [list.maker, plural(songs?.length && songs.length >= list.count ? songs.length : list.count, 'song'), whole && songs.length >= list.count ? spoken(whole) : ''].filter(Boolean).join(', ') }), now && jsx(SongNow, { player, song: now, whole: episode.whole })] }),
+      jsxs('div', { className: 'pl-act', children: [star(list), jsx('button', { type: 'button', className: 'pl-open', onClick: () => act(() => store.open(list)), children: 'Open in Music' })] })
+    ] }),
+    s.note && !error && jsxs('p', { className: 'rd-note', role: 'status', children: [s.note, desk.signedIn === false && ' ', desk.signedIn === false && jsx(TextAction, { onClick: () => void player.songs.ask({ do: 'show' }), children: 'Sign in' })] }),
+    (error || !songs || !songs.length) && jsx('p', { className: 'rd-note', role: error ? 'alert' : 'status', children: error || (songs ? 'Apple does not show this playlist’s songs. It opens in Music.' : 'Reading the songs…') }),
+    songs?.length > 0 && jsx(PagePart, { name: 'Songs', count: list.count > songs.length ? `first ${songs.length} of ${list.count}` : songs.length, children: jsx('ul', { children: songs.map((song, at) => jsx(SongLine, { song, whole: !!desk.here, on: !!on(song), playing: now?.id === song.id && playing, waiting: taste?.song === song.id && (taste.wait || now?.id === song.id && connecting), onPlay: () => press(song), onOpen: () => act(() => store.openSong(song)) }, `${song.id}:${at}`)) }) })
+  ] })
+}
+// Playlists: the starred ones as covers, the others one line each. One that is pressed shows its songs in their place.
+function PlaylistsPage({ player, side = false }) {
+  const store = player.playlists, control = useValue(store.control), { s, text, write, add, busy, error, line, quiet, act, remove, putBack } = usePlaylists(store)
+  const asked = useValue(player.sideList), [shownId, setShownId] = useState(() => side && player.sideList.get()?.tab === 'music' && player.sideList.get().id || null), shown = s.lists.find(list => list.id === shownId), from = useRef(null), root = useRef(null)
+  useEffect(() => { if (side) { from.current = null; setShownId(asked?.tab === 'music' ? asked.id : null) } }, [side, asked])
+  // Back again, the keyboard stands on the one it left.
+  useEffect(() => { if (shownId || !from.current) return; const id = from.current; from.current = null; root.current?.querySelector(`[data-list="${id}"]`)?.focus() }, [shownId])
+  const open = list => ({ type: 'button', 'data-list': list.id, title: list.title, 'aria-label': `Songs of ${list.title}`, onClick: () => { from.current = list.id; setShownId(list.id) } }), songs = list => list.count ? plural(list.count, 'song') : ''
+  const star = list => jsx(IconAction, { icon: 'star', className: 'hel-star rd-star', 'aria-pressed': !!list.starred, label: `${list.starred ? 'Unstar' : 'Star'} ${list.title}`, title: list.starred ? 'Starred: in the right sidebar' : 'Star: show in the right sidebar', onClick: () => act(() => store.star(list.id, !list.starred)) })
+  const bin = list => jsx(IconAction, { icon: 'bin', className: 'rd-bin', label: `Remove ${list.title}`, title: 'Remove from Hermes', onClick: () => remove(list) })
+  const starred = s.lists.filter(list => list.starred), others = s.lists.filter(list => !list.starred)
+  if (shown) return jsx('div', { className: 'hel-root', children: jsx(PlaylistSongs, { player, list: shown, star, onBack: () => setShownId(null) }) })
+  return jsx('div', { className: 'hel-root', children: jsxs('div', { ref: root, className: 'rd', 'aria-label': 'Playlists', children: [
+    jsx('div', { className: 'rd-tools', children: jsxs('form', { className: 'hel-searchrow rd-find', noValidate: true, onSubmit: add, children: [
+      jsx(Icon, { name: 'plus', size: 15 }),
+      jsx('input', { type: 'text', autoComplete: 'off', spellCheck: false, value: text, placeholder: 'Paste a playlist’s link', 'aria-label': 'Add a playlist', onChange: event => write(event.target.value) }),
+      text && !busy && jsx(IconAction, { icon: 'close', label: 'Clear', onClick: () => write('') })
+    ] }) }),
+    (!quiet || s.loaded && !s.lists.length) && jsxs('p', { className: 'rd-note', role: error ? 'alert' : 'status', children: [line, putBack && ' ', putBack && jsx(TextAction, { onClick: putBack, children: 'Put back' })] }),
+    starred.length > 0 && jsx(PagePart, { name: 'Starred', count: starred.length, children: jsx('ul', { className: 'rd-covers', children: starred.map(list => jsxs('li', { children: [
+      jsxs('button', { ...open(list), className: 'rd-cover', children: [jsx(Cover, { art: s.art[list.id], title: list.title, size: 184 }), jsx('b', { children: list.title }), jsx('small', { children: songs(list) || list.maker })] }),
+      jsxs('div', { className: 'rd-over', children: [star(list), bin(list)] })
+    ] }, list.id)) }) }),
+    others.length > 0 && jsx(PagePart, { name: 'Playlists', count: others.length, children: jsx('ul', { children: others.map(list => jsxs('li', { className: 'rd-row', children: [
+      jsxs('button', { ...open(list), className: 'rd-open', children: [jsx('span', { className: 'rd-thumb', children: jsx(Cover, { art: s.art[list.id], title: list.title, size: 32 }) }), jsx('b', { children: list.title }), list.maker && jsx('span', { children: list.maker })] }),
+      bin(list), jsx('span', { className: 'rd-fact', children: songs(list) }), star(list)
+    ] }, list.id)) }) }),
+    control && jsx(MacMusicView, { player })
+  ] }) })
+}
+// END PLAYLISTS
 function MacMusicView({player}) {
   const music=player.music,s=useMacMusic(music)
   const invoke=work=>{try{Promise.resolve(work()).catch(()=>{})}catch{}}
@@ -1578,7 +2123,8 @@ function MacMusicView({player}) {
 // Podcast feeds added from the Media page ("Add feed") are kept by this plugin.
 // RSS Reader (hermes-rss, a community plugin) keeps its own subscriptions in its
 // private IndexedDB and offers no way to add one from outside, so its shows and
-// these sit side by side in one list. Network access takes the same road RSS
+// these sit side by side in one list. Network access goes through this plugin's own
+// half on the gateway (feeds.py; see download below) and, without it, the road RSS
 // Reader's refresh takes: curl, run by the profile's gateway (shell.exec), pinned
 // to a public IPv4 address the gateway resolved first; http and https only, no
 // credentials, standard ports, 2 MB, 20 seconds, redirects followed one at a time
@@ -1586,11 +2132,17 @@ function MacMusicView({player}) {
 // refuses them. A feed is parsed as XML and only plain text is kept (titles, dates,
 // durations, numbers, enclosure and link addresses): nothing from a feed is ever
 // inserted as markup, and nothing about an address is logged.
-const FEED_LIMITS = { bytes: 2000000, items: 500, redirects: 4, packed: 1400000, chunk: 3100, elements: 60000, feeds: 100, stale: 6 * 3600000 }
+// The app takes in `bytes` of a feed at most. A long show's feed is larger: the gateway may download up to `download` of
+// it, and what comes over is its first `bytes`, cut after the last whole episode.
+const FEED_LIMITS = { bytes: 2000000, download: 20000000, items: 500, redirects: 4, packed: 2700000, parallel: 4, chunk: 3100, elements: 60000, feeds: 100, stale: 6 * 3600000 }
 const ITUNES_NS = 'http://www.itunes.com/dtds/podcast-1.0.dtd'
 const FEED_TEXT = {
   private: 'That address is on a private network. Feeds can only come from public web addresses.',
   big: 'That feed is larger than 2 MB, the most Hermes reads.',
+  huge: 'That feed is larger than 20 MB, the most Hermes downloads.',
+  chat: 'Open a chat first, then try again: Hermes looks through it.',
+  noServer: 'No server could be found for that address.',
+  apple: 'Apple’s directory did not answer. Try again, or paste a link to the show.',
   slow: 'That address took too long to answer.',
   notFeed: 'That address did not return a feed.',
   unreadable: 'That feed could not be read.',
@@ -1672,11 +2224,13 @@ async function feedShell() {
   const shell = async command => {
     if (host.state.profile.get() !== profile || (host.state.connectionId?.get() || 'local') !== connection) feedFail('The profile changed while the feed was being checked.')
     const send = params => host.requestProfile(route, 'shell.exec', params, 30000)
-    const session = () => host.state.focusedSessionId?.get?.() || null
+    const session = () => host.state.focusedSessionId?.get?.() || host.state.activeSessionId?.get?.() || null
     let result
     try { result = await send(withSession && session() ? { command, session_id: session() } : { command }) }
     catch (error) {
-      if (withSession || !session() || !/invalid[ _]params|extra[ _]forbidden|extra inputs|session/i.test(String(error?.message || error))) feedFail(gatewayMessage(error))
+      const wantsSession = /invalid[ _]params|extra[ _]forbidden|extra inputs|session/i.test(String(error?.message || error))
+      if (wantsSession && !session()) feedFail(FEED_TEXT.chat)
+      if (withSession || !wantsSession) feedFail(gatewayMessage(error))
       withSession = true
       try { result = await send({ command, session_id: session() }) } catch (again) { feedFail(gatewayMessage(again)) }
     }
@@ -1696,23 +2250,33 @@ async function resolvePublic(name, shell) {
     if (found.some(ip => !publicIPv4(ip))) feedFail(FEED_TEXT.private)
     return found[0]
   }
-  feedFail('No server could be found for that address.')
+  feedFail(FEED_TEXT.noServer)
 }
 // The gateway keeps only the last 4,000 characters of output and blanks anything
 // that looks like a secret, so the body comes back gzipped, in base64, a few
-// thousand characters at a time, broken into four-letter groups.
-async function readFeedBytes(file, shell) {
-  const pipe = `gzip -cn ${shq(file)} | base64 | tr -d '\\n'`
-  const size = await shell(`${pipe} | wc -c`)
+// thousand characters at a time, broken into four-letter groups. It is packed once,
+// into a file beside the download, which is emptied then.
+// Most of a podcast's feed is its show notes, which the list does not use: they are left out before the cut, so that
+// 2 MB hold the newest 500 episodes of nearly any show.
+const NO_NOTES = 'BEGIN{RS="<";ORS=""}NR==1{print;next}s{if(index($0,"/" s ">")==1){s="";print "<" $0}next}{print "<" $0}/^[^>]*\\/>/{next}match($0,/^(description|content:encoded|itunes:summary)[ >]/){s=substr($0,1,RLENGTH-1)}'
+async function readFeedBytes(file, shell, long = false) {
+  const box = shq(`${file}.b64`), parallel = long ? FEED_LIMITS.parallel : 1
+  const size = await shell(`${long ? `LC_ALL=C awk ${shq(NO_NOTES)} ${shq(file)} | head -c ${FEED_LIMITS.bytes}` : `head -c ${FEED_LIMITS.bytes} ${shq(file)}`} | gzip -cn | base64 | tr -d '\\n' > ${box} && : > ${shq(file)} && wc -c < ${box}`)
   const length = Number(size.stdout.trim())
   if (size.code !== 0 || !Number.isSafeInteger(length) || length < 1) feedFail('That address returned nothing.')
   if (length > FEED_LIMITS.packed) feedFail(FEED_TEXT.big)
-  let packed = ''
-  for (let at = 0; at < length; at += FEED_LIMITS.chunk) {
-    const part = await shell(`${pipe} | tail -c +${at + 1} | head -c ${FEED_LIMITS.chunk} | fold -w 4 | tr '\\n' ' '`)
-    if (part.code !== 0) feedFail('The download came back damaged. Try again.')
-    packed += part.stdout
+  const parts = Array(Math.ceil(length / FEED_LIMITS.chunk))
+  let next = 0
+  const lane = async () => {
+    while (next < parts.length) {
+      const at = next++
+      const part = await shell(`tail -c +${at * FEED_LIMITS.chunk + 1} ${box} | head -c ${FEED_LIMITS.chunk} | fold -w 4 | tr '\\n' ' '`)
+      if (part.code !== 0) { next = parts.length; feedFail('The download came back damaged. Try again.') }
+      parts[at] = part.stdout
+    }
   }
+  await Promise.all(Array.from({ length: parallel }, lane))
+  let packed = parts.join('')
   packed = packed.replace(/\s+/g, '')
   if (packed.length !== length || !/^[A-Za-z0-9+/]+={0,2}$/.test(packed)) feedFail('The download came back damaged. Try again.')
   const zipped = Uint8Array.from(atob(packed), char => char.charCodeAt(0))
@@ -1731,6 +2295,7 @@ const VALID_ETAG = /^(?:W\/)?"[\x21\x23-\x7e]{0,200}"$/
 const VALID_HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/
 async function fetchFeedBytes(start, shell, options = {}) {
   const conditional = options.conditional || null, validators = !!options.validators
+  const most = options.long ? FEED_LIMITS.download : FEED_LIMITS.bytes, tooBig = options.long ? FEED_TEXT.huge : FEED_TEXT.big
   let folder = FEED_FOLDERS.get(shell.key)
   if (!folder) {
     const made = await shell('mktemp -d "${TMPDIR:-/tmp}/pm-feed.XXXXXXXX"')
@@ -1738,7 +2303,7 @@ async function fetchFeedBytes(start, shell, options = {}) {
     if (made.code !== 0 || !/^\/[A-Za-z0-9._/-]*\/pm-feed\.[A-Za-z0-9]{8}$/.test(folder)) feedFail('Hermes could not make a private folder for the download.')
     FEED_FOLDERS.set(shell.key, folder)
   }
-  // News fetches run a few at a time, so each takes its own file (news-0, news-1…).
+  // Fetches run a few at a time, so each takes its own file (news-0, news-1…; see withNewsSlot).
   const file = /^news-\d{1,2}$/.test(options.slot || '') ? `${folder}/${options.slot}` : `${folder}/body`
   let url = start
   for (let hop = 0; hop <= FEED_LIMITS.redirects; hop++) {
@@ -1749,18 +2314,18 @@ async function fetchFeedBytes(start, shell, options = {}) {
     if (conditional?.lastModified && VALID_HTTP_DATE.test(conditional.lastModified)) extra.push('--header', shq(`If-Modified-Since: ${conditional.lastModified}`))
     const out = await shell([
       'curl --disable --silent --show-error --noproxy', shq('*'), '--proto', shq('=http,https'), '--max-redirs 0 --connect-timeout 8 --max-time 20',
-      '--max-filesize', FEED_LIMITS.bytes, '--resolve', shq(`${url.hostname}:${port}:${ip}`), '--user-agent', shq('HermesMedia/1.0'),
+      '--max-filesize', most, '--resolve', shq(`${url.hostname}:${port}:${ip}`), '--user-agent', shq('HermesMedia/1.0'),
       '--header', shq(options.accept || 'Accept: application/rss+xml, application/atom+xml, application/xml, text/xml, text/html, */*'), '--header', shq('Accept-Encoding: identity'), ...extra,
       '--output', shq(file), '--write-out', shq(validators ? '%{http_code} %{size_download} %{redirect_url} %{content_type}\\n%header{etag}\\n%header{last-modified}' : '%{http_code} %{size_download} %{redirect_url} %{content_type}'), '--url', shq(url.href)
     ].join(' '))
-    if (out.code === 63) feedFail(FEED_TEXT.big)
+    if (out.code === 63) feedFail(tooBig)
     if (out.code === 28) feedFail(FEED_TEXT.slow)
     if (out.code === 23) { FEED_FOLDERS.delete(shell.key); feedFail('Hermes could not write the download. Try again.') }
     if (out.code !== 0) feedFail('That address could not be reached.')
     const lines = out.stdout.split('\n'), status = validators ? lines[0] : out.stdout
     const m = /^(\d{3}) (\d+)(?: (\S*))?(?: (.*))?$/.exec(status.replace(/\s+$/, ''))
     if (!m) feedFail('That address answered in a way Hermes could not read.')
-    if (Number(m[2]) > FEED_LIMITS.bytes) feedFail(FEED_TEXT.big)
+    if (Number(m[2]) > most) feedFail(tooBig)
     if (/^30[12378]$/.test(m[1])) {
       if (!m[3]) feedFail('That address redirects without saying where.')
       let next
@@ -1772,7 +2337,7 @@ async function fetchFeedBytes(start, shell, options = {}) {
     if (m[1] === '304' && conditional) return { notModified: true, url }
     if (m[1] !== '200') feedFail(`That address answered with error ${m[1]}.`)
     const etag = validators ? (lines[1] || '').trim() : '', lastModified = validators ? (lines[2] || '').trim() : ''
-    return { bytes: await readFeedBytes(file, shell), url, type: String(m[4] || '').slice(0, 200),
+    return { bytes: await readFeedBytes(file, shell, !!options.long), url, type: String(m[4] || '').slice(0, 200),
       ...(validators ? { etag: VALID_ETAG.test(etag) ? etag : '', lastModified: VALID_HTTP_DATE.test(lastModified) ? lastModified : '' } : {}) }
   }
   feedFail('That address redirects too many times.')
@@ -1793,6 +2358,14 @@ function feedStart(text) {
     if (end < 0) return ''
     i = end + close.length
   }
+}
+// The first part of a long feed, ended after its last whole episode so that it can be read as XML.
+function endFeed(text) {
+  const m = /^<((?:[A-Za-z_][\w.-]*:)?(rss|feed|RDF))[\s>/]/.exec(feedStart(text))
+  if (!m) return text
+  const last = m[2] === 'feed' ? `</${m[1].replace(/feed$/, 'entry')}>` : '</item>', at = text.lastIndexOf(last)
+  if (at < 0) feedFail(FEED_TEXT.unreadable)
+  return text.slice(0, at + last.length) + (m[2] === 'rss' ? '</channel>' : '') + `</${m[1]}>`
 }
 // Titles are text. Atom may declare type="html": its markup is read in an inert
 // document (DOMParser runs no scripts and loads nothing) and only the text is kept.
@@ -1826,7 +2399,7 @@ function enclosureOf(entry, base) {
 }
 // RSS 2.0, RSS 1.0 and Atom, with a podcast's iTunes fields. A page that is HTML
 // comes back as { site: true } so its <link rel="alternate"> feeds can be offered.
-function parseFeedText(text, base, type = '') {
+function parseFeedText(text, base, type = '', cut = false) {
   const start = feedStart(text)
   if (/^<!doctype\s+html|^<html[\s>]/i.test(start)) return { site: true }
   if (/^<!doctype/i.test(start)) feedFail(FEED_TEXT.unreadable)
@@ -1846,13 +2419,14 @@ function parseFeedText(text, base, type = '') {
   if (!channel) feedFail(FEED_TEXT.notFeed)
   const holder = rdf ? root : channel
   const entries = [...holder.children].filter(child => child.localName === (atom ? 'entry' : 'item'))
-  const items = []
-  for (const entry of entries.slice(0, FEED_LIMITS.items)) {
+  const items = [], dateOf = entry => plain(entry, 'pubDate', 'published', 'updated', 'issued') || [...entry.children].find(child => child.localName === 'date')
+  // Feeds are written newest first; where one is not, the newest are at its end.
+  const dates = [entries[0], entries.at(-1)].map(entry => entry && Date.parse(dateOf(entry)?.textContent?.trim() || '')), rising = dates[0] < dates[1], more = entries.length > FEED_LIMITS.items
+  for (const entry of more && rising && !cut ? entries.slice(-FEED_LIMITS.items) : entries.slice(0, FEED_LIMITS.items)) {
     const title = plainText(plain(entry, 'title')).slice(0, 500) || 'Untitled'
     const linkNode = atom ? [...entry.children].find(child => child.localName === 'link' && ['', 'alternate'].includes(child.getAttribute('rel') || '')) : plain(entry, 'link')
     const link = webAddress(atom ? linkNode?.getAttribute('href') : linkNode?.textContent, base)
-    const dateNode = plain(entry, 'pubDate', 'published', 'updated', 'issued') || [...entry.children].find(child => child.localName === 'date')
-    const when = Date.parse(dateNode?.textContent?.trim() || '')
+    const when = Date.parse(dateOf(entry)?.textContent?.trim() || '')
     const key = (plain(entry, 'guid', 'id')?.textContent || '').trim().slice(0, 2048) || link || `${title}\n${Number.isFinite(when) ? when : ''}`
     items.push({ key, title, link, published: Number.isFinite(when) ? new Date(when).toISOString() : null, duration: durationSeconds(tune(entry, 'duration')?.textContent),
       season: digitsOf(tune(entry, 'season')?.textContent, 4), episode: digitsOf(tune(entry, 'episode')?.textContent, 6), media: enclosureOf(entry, base) })
@@ -1861,7 +2435,10 @@ function parseFeedText(text, base, type = '') {
   const itunes = !!(tune(channel, 'author') || tune(channel, 'category') || tune(channel, 'image') || tune(channel, 'explicit'))
   // A podcast has audio or video enclosures; one with no episodes yet is known by its iTunes fields.
   return { title, format: atom ? 'Atom' : rdf ? 'RSS 1.0' : `RSS ${/^\d(\.\d+)?$/.test(root.getAttribute('version') || '') ? root.getAttribute('version') : '2.0'}`,
-    kind: items.some(item => item.media) || !items.length && itunes ? 'podcast' : 'news', itunes, total: entries.length, items }
+    kind: items.some(item => item.media) || !items.length && itunes ? 'podcast' : 'news', itunes, total: entries.length, items,
+    // Which part of the show this is, when it is not all of it; and the show's picture.
+    partial: cut && rising ? 'oldest' : cut || more ? 'newest' : '',
+    image: webAddress(tune(channel, 'image')?.getAttribute('href') || [...(plain(channel, 'image')?.children || [])].find(child => child.localName === 'url')?.textContent, base) }
 }
 // A site's own pointers to its feeds, read from an inert document.
 function discoverFeeds(text, base) {
@@ -1879,17 +2456,101 @@ function discoverFeeds(text, base) {
   }
   return found
 }
+// One public address, downloaded. The plugin's own half on the gateway (feeds.py) does this and nothing else, so it needs no
+// chat. Where that is not installed, the road is the gateway's shell, which a current Hermes opens only for an open chat.
+const OWN_ERRORS = { address: FEED_TEXT.noWeb, private: FEED_TEXT.private, noServer: FEED_TEXT.noServer, slow: FEED_TEXT.slow, nothing: 'That address returned nothing.',
+  redirect: 'That address redirects without saying where.', redirects: 'That address redirects too many times.' }
+async function ownFetch(url, { as = 'feed', long = false, conditional = null, validators = false } = {}) {
+  let got
+  try { got = await host.request('plugin.pm-radio-podcasts.fetch', { url: url.href, as, long, etag: conditional?.etag || '', modified: conditional?.lastModified || '' }) }
+  catch (error) {
+    if (typeof host.request !== 'function' || /unknown[ _]method|method not found|-32601/i.test(String(error?.message || error))) return null
+    feedFail(gatewayMessage(error))
+  }
+  if (got?.error) feedFail(got.error === 'big' ? long ? FEED_TEXT.huge : FEED_TEXT.big : OWN_ERRORS[got.error] || 'That address could not be reached.')
+  if (!Number.isInteger(got?.status)) return null
+  const at = feedAddress(got.url)
+  if (got.status === 304 && conditional) return { notModified: true, url: at }
+  if (got.status !== 200) feedFail(`That address answered with error ${got.status}.`)
+  let bytes
+  try { bytes = new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(got.body), char => char.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) }
+  catch { feedFail('The download came back damaged. Try again.') }
+  return { bytes, url: at, type: String(got.type || ''), ...(validators ? { etag: String(got.etag || ''), lastModified: String(got.modified || '') } : {}) }
+}
+async function download(url, options = {}) {
+  return await ownFetch(url, options) || withNewsSlot(async slot => fetchFeedBytes(url, await feedShell(), { ...options, slot }))
+}
 // Fetch an address and say what it is: a feed (parsed), or a page with the feeds it lists.
 async function inspectFeedAddress(url) {
-  const shell = await feedShell()
-  const got = await fetchFeedBytes(url, shell)
-  const text = decodeFeedText(got.bytes, got.type)
-  const parsed = parseFeedText(text, got.url.href, got.type)
+  const got = await download(url, { long: true })
+  const cut = got.bytes.length >= FEED_LIMITS.bytes, whole = decodeFeedText(got.bytes, got.type), text = cut ? endFeed(whole) : whole
+  const parsed = parseFeedText(text, got.url.href, got.type, cut)
   if (parsed.site) return { site: true, url: got.url.href, options: discoverFeeds(text, got.url.href) }
-  // A news feed pasted here can go straight to News: read it the way News reads it.
-  let news = null
-  if (parsed.kind === 'news') try { news = parseNewsText(text, got.url.href, got.type) } catch {}
-  return { feed: parsed, url: got.url.href, ...(news && !news.site ? { news } : {}) }
+  return { feed: parsed, url: got.url.href }
+}
+
+// ── Finding a show. A name goes to Apple's public podcast directory (no account, no key), over the same road as a feed;
+// nothing is sent before Return. An Apple link carries the show's number there. The other apps do not say where a feed is.
+const CLOSED_LINKS = [['Spotify', /(^|\.)spotify\.(com|link)$/], ['Pocket Casts', /(^|\.)(pca\.st|pocketcasts\.com)$/], ['Overcast', /(^|\.)overcast\.fm$/], ['Amazon Music', /^music\.amazon\./], ['Audible', /(^|\.)audible\.com$/]]
+// What was typed: { name }, { apple: number } or { url }. `soft` is a bare word with a dot, which may be a show's name.
+function showQuery(raw) {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) feedFail('Type the name of a show first.')
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text)?.[1]?.toLowerCase()
+  const plainly = /^https?:/i.test(text) || !text.includes(' ') && (/^[a-z][a-z0-9+.-]*:(\/\/|\d)/i.test(text) || OTHER_SCHEMES.includes(scheme) || /^[^/]+\.[^/]+\//.test(text) || /^\d+(\.\d+){3}$/.test(text))
+  const soft = !plainly && !text.includes(' ') && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(text)
+  if (!plainly && !soft) return { name: text.slice(0, 200) }
+  const url = feedAddress(text), at = url.hostname.toLowerCase()
+  const apple = /^(podcasts|itunes)\.apple\.com$/.test(at) ? /\/id(\d{1,15})(?:\/|$)/.exec(url.pathname) : at === 'overcast.fm' ? /^\/itunes(\d{1,15})(?:\/|$)/.exec(url.pathname) : null
+  if (apple) return { apple: apple[1] }
+  const closed = CLOSED_LINKS.find(([, host]) => host.test(at))
+  if (closed) feedFail(`${closed[0]} links do not say where a show’s feed is. Type the show’s name instead.`)
+  return { url, ...(soft ? { soft: text } : {}) }
+}
+async function appleShows({ name, apple }) {
+  const url = new URL(apple ? 'https://itunes.apple.com/lookup' : 'https://itunes.apple.com/search')
+  const country = /-([A-Z]{2})\b/.exec(navigator.language || '')?.[1]
+  url.search = new URLSearchParams(apple ? { id: apple, entity: 'podcast' } : { term: name, media: 'podcast', entity: 'podcast', limit: '12', ...(country ? { country } : {}) })
+  let results
+  try {
+    const got = await download(url, { as: 'json', accept: 'Accept: application/json' })
+    results = JSON.parse(new TextDecoder().decode(got.bytes)).results
+  } catch (error) { feedFail(error?.message === FEED_TEXT.chat ? FEED_TEXT.chat : FEED_TEXT.apple) }
+  const shows = [], words = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 300) : ''
+  for (const item of Array.isArray(results) ? results : []) {
+    let address
+    try { address = feedAddress(item?.feedUrl || '').href } catch { continue }
+    if (!words(item.collectionName) || shows.some(show => sameAddress(show.url, address))) continue
+    // Only Apple's own picture server, in the size that is shown and kept.
+    const art = webAddress(item.artworkUrl100), when = Date.parse(item.releaseDate || '')
+    shows.push({ url: address, title: words(item.collectionName), maker: words(item.artistName), count: Number.isSafeInteger(item.trackCount) && item.trackCount > 0 ? item.trackCount : 0, newest: when <= Date.now() ? new Date(when) : null,
+      art: /^https:\/\/[a-z0-9-]+\.mzstatic\.com\//.test(art) ? art.replace(/\/\d+x\d+bb\.(jpg|jpeg|png|webp)$/i, '/200x200bb.$1') : '' })
+  }
+  return shows
+}
+// A show's picture as it is kept: read once, cut square to 200 px, a few KB. '' where its server does not let it be read.
+const ART_KEPT = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
+async function smallPicture(address) {
+  const url = feedAddress(address)
+  if (url.protocol !== 'https:') return ''
+  const response = await fetch(url.href, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) })
+  if (!response.ok || !/^image\/(png|jpe?g|webp)\b/.test(response.headers.get('content-type') || '') || Number(response.headers.get('content-length')) > 12000000) return ''
+  return squarePicture(await response.blob())
+}
+async function squarePicture(blob) {
+  const picture = await createImageBitmap(blob)
+  try {
+    const side = Math.min(picture.width, picture.height), canvas = document.createElement('canvas'), pen = canvas.getContext('2d')
+    canvas.width = canvas.height = 200
+    pen.imageSmoothingQuality = 'high'
+    pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 200, 200)
+    return canvas.toDataURL('image/webp', .85)
+  } finally { picture.close() }
+}
+function pictureBlob(kept) {
+  if (!ART_KEPT.test(kept || '')) return null
+  const [head, body] = kept.split(',')
+  return new Blob([Uint8Array.from(atob(body), char => char.charCodeAt(0))], { type: head.slice(5, -7) })
 }
 function feedHash(text) {
   let a = 0x811c9dc5, b = 0x9747b28c
@@ -1897,23 +2558,23 @@ function feedHash(text) {
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
 }
 const FEEDS_FILE = 'podcast-feeds.json', FEEDS_PREVIOUS = 'podcast-feeds.previous.json'
-const feedItemsFile = id => `podcast-feed-${id}.json`
+const feedItemsFile = id => `podcast-feed-${id}.json`, feedArtFile = id => `podcast-art-${id}.json`
 const validFeedRecord = feed => feed && /^f[0-9a-f]{12}$/.test(feed.id) && typeof feed.owner === 'string' && typeof feed.title === 'string' && !!webAddress(feed.url)
 const validFeedItem = item => item && typeof item.id === 'string' && item.id.startsWith('pmf:') && typeof item.title === 'string'
 // Added feeds live in this plugin's data folder (ctx.files): the list in
 // podcast-feeds.json (the copy before the last change in podcast-feeds.previous.json)
-// and each feed's episodes in podcast-feed-<id>.json. Listening progress for their
+// and each feed's episodes in podcast-feed-<id>.json, its picture in podcast-art-<id>.json. Listening progress for their
 // episodes is in this plugin's storage under feed-progress.<owner>.<episode id>.
 function createFeedStore(ctx) {
   const files = ctx.files
-  const state = atom({ loaded: false, feeds: [], items: {}, stamp: 0, problem: '' })
+  const state = atom({ loaded: false, feeds: [], items: {}, art: {}, covers: {}, sites: null, stamp: 0, problem: '' })
   const patch = values => state.set({ ...state.get(), ...values, stamp: state.get().stamp + 1 })
   const available = () => typeof files?.readText === 'function' && typeof files?.writeText === 'function'
   let loading = null, queue = Promise.resolve()
   const refreshing = new Set()
   const serial = work => { const next = queue.catch(() => {}).then(work); queue = next; return next }
   const readJson = async name => { const read = await files.readText('data', name); if (!read?.ok) return null; try { return JSON.parse(read.text) } catch { return undefined } }
-  const writeJson = async (name, value) => { const wrote = await files.writeText('data', name, JSON.stringify(value)); if (!wrote?.ok) feedFail('Hermes could not save the feed. Check free disk space.') }
+  const writeJson = async (name, value) => { const wrote = await files.writeText('data', name, JSON.stringify(value)); if (!wrote?.ok) feedFail(wrote?.error === 'unavailable' ? 'This Hermes build cannot keep added feeds.' : 'Hermes could not save the feed. Check free disk space.') }
   function load() {
     if (loading) return loading
     loading = (async () => {
@@ -1921,9 +2582,13 @@ function createFeedStore(ctx) {
       let data = await readJson(FEEDS_FILE)
       if (data === undefined || data && !Array.isArray(data.feeds)) data = await readJson(FEEDS_PREVIOUS)
       const feeds = Array.isArray(data?.feeds) ? data.feeds.filter(validFeedRecord).slice(0, FEED_LIMITS.feeds) : []
-      const items = {}
-      for (const feed of feeds) { const saved = await readJson(feedItemsFile(feed.id)); items[feed.id] = Array.isArray(saved?.items) ? saved.items.filter(validFeedItem).slice(0, FEED_LIMITS.items) : [] }
-      patch({ loaded: true, feeds, items })
+      const items = {}, art = {}
+      for (const feed of feeds) {
+        const [saved, kept] = await Promise.all([readJson(feedItemsFile(feed.id)), readJson(feedArtFile(feed.id))])
+        items[feed.id] = Array.isArray(saved?.items) ? saved.items.filter(validFeedItem).slice(0, FEED_LIMITS.items) : []
+        if (ART_KEPT.test(kept?.art || '')) art[feed.id] = kept.art
+      }
+      patch({ loaded: true, feeds, items, art: { ...state.get().art, ...art } })
     })().catch(() => patch({ loaded: true, problem: 'Added feeds could not be read.' }))
     return loading
   }
@@ -1943,7 +2608,18 @@ function createFeedStore(ctx) {
     return out
   }
   const feedsFor = owner => state.get().feeds.filter(feed => feed.owner === owner)
-  function add(owner, { url, parsed }) {
+  // The picture comes after the show, and a show without one is no failure. Apple's is small already; a feed's own may not be.
+  async function keepArt(id, addresses) {
+    for (const address of addresses) {
+      const art = address ? await smallPicture(address).catch(() => '') : ''
+      if (!ART_KEPT.test(art) || art.length > 200000) continue
+      if (!state.get().feeds.some(feed => feed.id === id)) return
+      await writeJson(feedArtFile(id), { version: 1, id, art })
+      patch({ art: { ...state.get().art, [id]: art } })
+      return
+    }
+  }
+  function add(owner, { url, parsed, art = '' }) {
     return serial(async () => {
       await load()
       if (!available()) feedFail('This Hermes build cannot keep added feeds.')
@@ -1952,10 +2628,11 @@ function createFeedStore(ctx) {
       const id = `f${randomUuid().replaceAll('-', '').slice(0, 12)}`, now = new Date().toISOString()
       const items = keep(id, parsed.items)
       await writeJson(feedItemsFile(id), { version: 1, id, items })
-      const feed = { id, owner, url: feedAddress(url).href, title: parsed.title, format: parsed.format, total: parsed.total, added: now, refreshed: now, error: '' }
+      const feed = { id, owner, url: feedAddress(url).href, title: parsed.title, format: parsed.format, total: parsed.total, partial: parsed.partial || '', added: now, refreshed: now, error: '' }
       const feeds = [...state.get().feeds, feed]
       await saveFeeds(feeds)
       patch({ feeds, items: { ...state.get().items, [id]: items } })
+      void keepArt(id, [art, parsed.image]).catch(() => {})
       return feed
     })
   }
@@ -1967,9 +2644,10 @@ function createFeedStore(ctx) {
       // The episode list goes to the Trash, where it can still be found.
       const trashed = await files.trash?.('data', feedItemsFile(id)).catch(() => null)
       if (!trashed?.ok) await files.writeText('data', feedItemsFile(id), JSON.stringify({ version: 1, id, items: [] })).catch(() => {})
-      const items = { ...state.get().items }
-      delete items[id]
-      patch({ feeds, items })
+      if (state.get().art[id]) await files.trash?.('data', feedArtFile(id)).catch(() => null)
+      const items = { ...state.get().items }, art = { ...state.get().art }
+      delete items[id]; delete art[id]
+      patch({ feeds, items, art })
     })
   }
   async function refresh(owner, id) {
@@ -1981,7 +2659,7 @@ function createFeedStore(ctx) {
     try {
       const found = await inspectFeedAddress(feedAddress(feed.url))
       if (!found.feed) feedFail('That address no longer returns a feed.')
-      update = { title: found.feed.title, format: found.feed.format, total: found.feed.total, refreshed: new Date().toISOString(), error: '', items: keep(id, found.feed.items) }
+      update = { title: found.feed.title, format: found.feed.format, total: found.feed.total, partial: found.feed.partial, refreshed: new Date().toISOString(), error: '', items: keep(id, found.feed.items) }
     } catch (error) { update = { error: feedMessage(error), refreshed: new Date().toISOString() } }
     finally { refreshing.delete(id) }
     await serial(async () => {
@@ -1992,14 +2670,61 @@ function createFeedStore(ctx) {
       patch({ feeds, ...(items ? { items: { ...state.get().items, [id]: items } } : {}) })
     }).catch(error => patch({ problem: feedMessage(error) }))
   }
+  // Sites in Artifacts whose sounds are a show (workbench, site-shows.mjs), under the site's name. Nothing of them is kept
+  // here but how far each was heard: the site is asked again whenever the list opens. The newest picture is the cover.
+  const sites = () => globalThis.hermesWorkbench?.shows
+  let looking = null, wanted = null
+  function lookAtSites(owner) {
+    if (!sites()) { wanted = owner; return Promise.resolve() }
+    wanted = null
+    return looking ??= (async () => {
+      const shows = await sites().list()
+      if (owner !== ownerNow()) return
+      patch({ sites: { owner, shows } })
+      for (const show of shows) {
+        const image = show.episodes.map(one => one.image).find(Boolean), id = `site:${show.file}`
+        if (!image || state.get().covers[id] === image) continue
+        const picture = await sites()?.picture(show.file, image), kept = picture ? await squarePicture(picture).catch(() => '') : ''
+        if (ART_KEPT.test(kept)) patch({ art: { ...state.get().art, [id]: kept }, covers: { ...state.get().covers, [id]: image } })
+      }
+    })().catch(() => {}).finally(() => { looking = null })
+  }
+  // Artifacts may start after this plugin; it says when it is there.
+  ctx.addEventListener(window, 'hermes:drive-changed', () => { if (wanted && sites()) void lookAtSites(wanted) })
+  const kept = name => { const value = ctx.storage.get(name, null); return value && typeof value === 'object' && !Array.isArray(value) ? value : {} }
+  // length: heard to the end; 0: begun again; null: no change.
+  function keepHeard(id, length) {
+    if (length === null) return
+    const { [id]: had, ...rest } = kept('site.heard')
+    if (!length && !had) return
+    ctx.storage.set('site.heard', Object.fromEntries([...(length ? [[id, { duration: length, at: Date.now() }]] : []), ...Object.entries(rest)].slice(0, 1000)))
+  }
+  function siteProgress(id) {
+    const place = kept('site.places')[id], heard = kept('site.heard')[id]
+    return place ? { time: Number(place.time) || 0, duration: Number(place.duration) || 0, updatedAt: place.at } : heard ? { time: Number(heard.duration) || 0, duration: Number(heard.duration) || 0, completed: true, updatedAt: heard.at } : null
+  }
+  function siteRows(owner) {
+    const { sites } = state.get()
+    return sites?.owner !== owner ? [] : sites.shows.flatMap(show => show.episodes.map(one => { const id = `site:${show.file}:${one.sound}`
+      return { id, title: one.title, feed: show.title, feedId: `site:${show.file}`, owned: true, site: { file: show.file, ...one }, isRead: true, season: '', episodeNumber: '', published: one.published, duration: one.duration, progress: siteProgress(id), downloaded: false, video: false, media: null, link: '' } }))
+  }
+  const siteOf = id => state.get().sites?.shows.find(show => String(id).startsWith(`site:${show.file}:`))?.title || ''
   // Called when the episode list opens: feeds not checked for six hours, one at a time.
   async function refreshStale(owner) {
+    void lookAtSites(owner)
     await load()
     for (const feed of feedsFor(owner)) if (!(Date.now() - Date.parse(feed.refreshed || 0) < FEED_LIMITS.stale)) await refresh(owner, feed.id)
   }
   const progressKey = (owner, id) => `feed-progress.${owner}.${id}`
   const progressOf = (owner, id) => { const value = ctx.storage.get(progressKey(owner, id), null); return value && typeof value === 'object' ? value : null }
   function saveProgress(owner, id, value) {
+    if (typeof id === 'string' && id.startsWith('site:')) {
+      const { [id]: _, ...rest } = kept('site.places')
+      ctx.storage.set('site.places', rest)
+      keepHeard(id, value.completed ? Number(value.duration) || 1 : 0)
+      patch({})
+      return
+    }
     if (typeof id !== 'string' || !id.startsWith('pmf:') || id.length > 200) return
     const time = Number(value.time), duration = Number(value.duration)
     if (!Number.isFinite(time) || !Number.isFinite(duration) || time < 0 || duration < 0 || time > 604800 || duration > 604800) return
@@ -2013,9 +2738,9 @@ function createFeedStore(ctx) {
       for (const item of s.items[feed.id] || []) out.push({ id: item.id, title: item.title, feed: feed.title, feedId: feed.id, owned: true, isRead: true, season: item.season || '', episodeNumber: item.episode || '',
         published: item.published, duration: item.duration || 0, progress: progressOf(owner, item.id), downloaded: false, video: /^video\//.test(item.media?.type || ''), media: item.media, link: item.link })
     }
-    return out
+    return [...out, ...siteRows(owner)]
   }
-  return { state, load, add, remove, refresh, refreshStale, feedsFor, rows, saveProgress, progressOf, isRefreshing: id => refreshing.has(id), inspect: inspectFeedAddress }
+  return { state, load, add, remove, refresh, refreshStale, lookAtSites, siteOf, keepHeard, touch: () => patch({}), feedsFor, rows, saveProgress, progressOf, isRefreshing: id => refreshing.has(id), inspect: inspectFeedAddress, search: appleShows }
 }
 // END ADDED PODCAST FEEDS
 
@@ -2024,6 +2749,8 @@ const LISTEN_STATES = [['all', 'All episodes'], ['unplayed', 'Unplayed'], ['prog
 const EPISODE_WINDOW = 80
 const ownerNow = () => JSON.stringify([host.state.connectionId.get() || 'local', host.state.profile.get()])
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+// A site's sound comes from the site; every other added episode needs a secure address.
+const canPlay = row => !row.owned || !!row.site || !!streamingSource(row.media?.url)
 function progressState(row) { const p = row.progress || {}; return p.completed ? 'played' : p.time > 0 ? 'progress' : 'unplayed' }
 function episodeDate(row) { const date = row.published ? new Date(row.published) : null; return date && Number.isFinite(date.getTime()) ? date : null }
 // One muted line under the title: show (when several are listed), episode, date, time.
@@ -2031,7 +2758,7 @@ function episodeMeta(row, withShow) {
   const p = row.progress || {}, duration = p.duration || row.duration || 0, state = progressState(row), date = episodeDate(row)
   const time = state === 'progress' ? `${clock(p.time)}${duration ? ` of ${clock(duration)}` : ''}` : duration ? clock(duration) : ''
   return [withShow ? row.feed : '', row.episodeNumber ? `Episode ${row.episodeNumber}` : '', date ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '',
-    time, state === 'played' ? (row.video ? 'Watched' : 'Played') : '', row.downloaded ? 'Downloaded' : '', row.owned && !streamingSource(row.media?.url) ? 'Cannot play here (not https)' : ''].filter(Boolean).join(' · ')
+    time, state === 'played' ? (row.video ? 'Watched' : 'Played') : '', row.downloaded ? 'Downloaded' : '', canPlay(row) ? '' : 'Cannot play here (not https)'].filter(Boolean).join(' · ')
 }
 const primaryIcon = label => label === 'Pause' ? 'pause' : label === 'Replay' ? 'replay' : label === 'Retry' ? 'retry' : 'play'
 function primaryLabel(row, { active, status, pending }) {
@@ -2039,15 +2766,6 @@ function primaryLabel(row, { active, status, pending }) {
   if (active?.id === row.id) return status === 'playing' ? 'Pause' : status === 'connecting' ? 'Loading…' : status === 'error' ? 'Retry' : status === 'ended' ? 'Replay' : 'Resume'
   const state = progressState(row)
   return state === 'played' ? 'Replay' : state === 'progress' ? 'Resume' : 'Play'
-}
-// Unplayed, in progress and played differ in shape as well as in tone: a ring, a
-// half-filled ring, a tick.
-const STATE_MARK = { unplayed: 'M12 5.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13', progress: 'M12 5.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M12 5.5v13', played: 'm5.5 12.5 4 4 9-9.5' }
-function StateMark({ state }) {
-  return jsxs('svg', { className: 'hel-mark', viewBox: '0 0 24 24', width: 16, height: 16, role: 'img', 'aria-label': state === 'played' ? 'Played' : state === 'progress' ? 'In progress' : 'Unplayed', children: [
-    jsx('path', { d: STATE_MARK[state], fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-    state === 'progress' && jsx('path', { d: 'M12 5.5a6.5 6.5 0 0 1 0 13z', fill: 'currentColor' })
-  ] })
 }
 // Plain upright text buttons, for the few actions that read better as words (Remove / Keep,
 // Clear filters, Show more). Everything frequent is a line icon (IconAction).
@@ -2106,95 +2824,256 @@ function selectEpisodes(rows, { query = '', from = '', to = '', state = 'all', o
 }
 // One episode. The row itself takes focus (arrow keys move between rows, Enter plays);
 // its buttons are in the tab order only while it is the focused row.
-function EpisodeRow({ row, index, withShow, focused, standalone = false, current, label, onPlay, onMark, onDownload, downloadLabel = '', busy, onFocus }) {
-  const state = progressState(row), p = row.progress || {}, duration = p.duration || row.duration || 0, tab = standalone || focused ? 0 : -1
-  const playable = !row.owned || !!streamingSource(row.media?.url)
-  return jsxs('article', { className: 'hel-ep', 'data-ep-index': index, 'data-state': state, 'data-current': current ? 'true' : undefined, tabIndex: standalone ? undefined : tab, 'aria-label': `${row.title}. ${episodeMeta(row, withShow)}`, onFocus, children: [
-    jsx(StateMark, { state }),
-    jsxs('div', { className: 'hel-ep-copy', children: [
-      jsx('h4', { className: 'hel-ep-title', children: row.title }),
-      jsx('span', { className: 'hel-ep-meta', children: episodeMeta(row, withShow) }),
-      state === 'progress' && duration > 0 && jsx('span', { className: 'hel-ep-line', 'aria-hidden': true, children: jsx('span', { style: { width: `${Math.min(100, p.time / duration * 100)}%` } }) })
-    ] }),
-    jsxs('div', { className: 'hel-ep-more', children: [
-      onDownload && jsx(IconAction, { icon: 'download', tabIndex: tab, disabled: busy || !!downloadLabel, onClick: onDownload, label: downloadLabel ? `${downloadLabel} ${row.title}` : `Download ${row.title}`, title: downloadLabel || 'Download' }),
-      jsx(IconAction, { icon: 'check', tabIndex: tab, disabled: busy, onClick: onMark, 'aria-pressed': state === 'played', label: state === 'played' ? `Mark ${row.title} as unplayed` : `Mark ${row.title} as played`, title: state === 'played' ? 'Mark unplayed' : 'Mark played' })
-    ] }),
-    jsx(IconAction, { className: 'hel-ep-go', icon: primaryIcon(label), tabIndex: tab, disabled: busy || !playable || label === 'Loading…', 'aria-busy': label === 'Preparing…' || label === 'Loading…' ? true : undefined, label: `${label.replace('…', '')} ${row.title}`.replace(/\s+/g, ' '), title: playable ? label : 'Cannot play here (not https)', onClick: onPlay })
-  ] })
+// A show's picture, or its first letter where there is none.
+function Cover({ art, title, size }) {
+  const [broken, setBroken] = useState('')
+  return jsx('span', { className: 'hel-cover', 'aria-hidden': true, style: { width: size, height: size, borderRadius: Math.round(size * .2), fontSize: Math.round(size * .5) },
+    children: art && broken !== art ? jsx('img', { src: art, alt: '', decoding: 'async', loading: art.startsWith('data:') ? undefined : 'lazy', draggable: false, referrerPolicy: 'no-referrer', onError: () => setBroken(art) }) : [...title.trim()][0]?.toUpperCase() || '' })
 }
-// In-place "Add feed" row: one field, Add and Cancel; the address is fetched, its
-// title and count shown, and only then saved.
-function AddFeed({ player, owner, shows, onAdded, onClose, onNews }) {
-  const [text, setText] = useState(''), [phase, setPhase] = useState({ step: 'edit' }), input = useRef(null), run = useRef(0)
-  useEffect(() => { input.current?.focus(); return () => { run.current++ } }, [])
+// One field for a show's name, a link to it, or the address of a feed or a site. What is found stands in rows: plus reads
+// the feed and keeps the show, and the same place then plays its newest episode.
+function FindShow({ player, owner, rows, onPlay, labelOf, onUse, onAdded, onOpen, onBrought, onClose, onNews }) {
+  const [text, setText] = useState(''), [phase, setPhase] = useState({ step: 'edit' }), [work, setWork] = useState({}), input = useRef(null), file = useRef(null), run = useRef(0), alive = useRef(true)
+  const feeds = player.feeds, store = useValue(feeds.state)
+  useEffect(() => {
+    alive.current = true
+    // Not away from the page's tabs while the arrow keys move along them.
+    if (!document.activeElement?.matches?.('[role=tab]:focus-visible')) input.current?.focus({ preventScroll: true })
+    return () => { alive.current = false; run.current++ }
+  }, [])
+  const mine = store.feeds.filter(feed => feed.owner === owner), keptOf = url => mine.find(feed => sameAddress(feed.url, url))
   const fail = message => setPhase({ step: 'error', message })
-  const feeds = player.feeds
-  const already = (url, title) => feeds.feedsFor(owner).some(feed => sameAddress(feed.url, url)) || title && shows.some(show => show.title.trim().toLowerCase() === title.trim().toLowerCase())
-  const check = async raw => {
+  const byName = async (query, token) => {
+    setPhase({ step: 'looking', what: query.apple ? 'the show' : `“${query.name}”` })
+    const shows = await feeds.search(query)
+    if (token !== run.current) return
+    setWork({})
+    if (shows.length) setPhase({ step: 'found', shows }); else fail(query.apple ? 'Apple does not say where that show’s feed is. Try its name.' : `No show found for “${query.name}”. Check the spelling, or paste a link to it.`)
+  }
+  const look = async raw => {
     const token = ++run.current
-    let url
-    try { url = feedAddress(raw) } catch (error) { fail(feedMessage(error)); return }
-    if (already(url.href)) { fail('That feed is already in your shows.'); return }
-    setPhase({ step: 'checking', host: url.hostname })
+    let query
     try {
+      query = showQuery(raw)
+      if (!query.url) { await byName(query, token); return }
+      const { url } = query, had = keptOf(url.href)
+      if (had) { setWork({}); setPhase({ step: 'found', shows: [{ url: had.url, title: had.title, maker: '', count: had.total, newest: null, art: '' }] }); return }
+      setPhase({ step: 'looking', what: url.hostname })
       const found = await feeds.inspect(url)
       if (token !== run.current) return
       if (found.site) { found.options.length ? setPhase({ step: 'choose', options: found.options, host: url.hostname }) : fail('That page does not point to any feed.'); return }
-      if (already(found.url) || already(url.href, found.feed.title)) { fail(`“${found.feed.title}” is already in your shows.`); return }
-      setPhase({ step: found.feed.kind === 'podcast' ? 'confirm' : 'news', feed: found.feed, news: found.news || null, url: url.href })
+      if (found.feed.kind !== 'podcast') { setPhase({ step: 'news', feed: found.feed, url: url.href }); return }
+      if (keptOf(found.url) || mine.some(feed => feed.title.trim().toLowerCase() === found.feed.title.trim().toLowerCase())) { fail(`“${found.feed.title}” is already in your shows.`); return }
+      setWork({})
+      // The address of a feed says which show is meant: it is added, and its episodes come up. A name still asks which.
+      const show = { url: url.href, title: found.feed.title, maker: '', count: found.feed.total, newest: null, art: '', parsed: found.feed }
+      setPhase({ step: 'found', shows: [show] })
+      if (await add(show) && token === run.current) onOpen()
+    } catch (error) {
+      if (token !== run.current) return
+      // "vox.com" may be a site or a show's name.
+      if (query?.soft && error?.message === FEED_TEXT.noServer) { try { await byName({ name: query.soft }, token) } catch (again) { if (token === run.current) fail(feedMessage(again)) } return }
+      fail(feedMessage(error))
+    }
+  }
+  const add = async show => {
+    if (work[show.url]?.busy) return
+    const tell = value => { if (alive.current) setWork(old => ({ ...old, [show.url]: value })) }
+    tell({ busy: true })
+    try {
+      const parsed = show.parsed || (await feeds.inspect(feedAddress(show.url))).feed
+      if (parsed?.kind !== 'podcast') feedFail('Nothing to listen to was found at this show’s address.')
+      const record = await feeds.add(owner, { url: show.url, parsed, art: show.art })
+      tell({}); onAdded(record); return record
+    } catch (error) { tell({ error: feedMessage(error) }) }
+  }
+  // A news feed goes to News, this plugin's own reader, which reads it with its text.
+  const toNews = async () => {
+    const token = ++run.current, { url } = phase
+    if (player.news.feedsFor(owner).some(feed => sameAddress(feed.url, url))) { fail('That feed is already in News.'); return }
+    setPhase({ step: 'looking', what: phase.feed.title })
+    try {
+      const news = await player.news.inspect(feedAddress(url))
+      if (!news.feed) feedFail('That feed could not be read as news.')
+      const record = await player.news.add(owner, { url, parsed: news.feed, etag: news.etag, lastModified: news.lastModified }); if (token === run.current) onNews?.(record)
     } catch (error) { if (token === run.current) fail(feedMessage(error)) }
   }
-  // A news feed goes to News, this plugin's own reader, already read once.
-  const toNews = async () => {
-    const token = ++run.current, { news, url } = phase
-    if (!news) { fail('That feed could not be read as news.'); return }
-    if (player.news.feedsFor(owner).some(feed => sameAddress(feed.url, url))) { fail('That feed is already in News.'); return }
-    setPhase({ ...phase, step: 'saving' })
-    try { const record = await player.news.add(owner, { url, parsed: news }); if (token === run.current) onNews?.(record) }
-    catch (error) { if (token === run.current) fail(feedMessage(error)) }
+  // A list another app exported: three shows at a time, none started once this is closed.
+  const bring = async picked => {
+    if (!picked) return
+    onUse()
+    const token = ++run.current, failed = [], added = []
+    let news = 0, had = 0, done = 0, next = 0
+    try {
+      if (picked.size > NEWS_LIMITS.opmlBytes) feedFail('That OPML file is larger than 1 MB, the most Hermes reads.')
+      const list = parseOpml(await picked.text()), going = () => token === run.current
+      const lane = async () => {
+        while (going() && next < list.feeds.length) {
+          const { url, title } = list.feeds[next++]
+          setPhase({ step: 'bringing', done, total: list.feeds.length })
+          if (feeds.feedsFor(owner).some(feed => sameAddress(feed.url, url))) had++
+          else try {
+            const found = await feeds.inspect(feedAddress(url))
+            if (!going()) return
+            if (found.feed?.kind === 'podcast') added.push(await feeds.add(owner, { url, parsed: found.feed }))
+            else if (found.feed) news++
+            else failed.push(title || url)
+          } catch (error) {
+            if (error?.message === FEED_TEXT.chat) { next = list.feeds.length; throw error }
+            failed.push(title || url)
+          }
+          done++
+          if (going()) setPhase({ step: 'bringing', done, total: list.feeds.length })
+        }
+      }
+      await Promise.all([lane(), lane(), lane()])
+      if (!going()) return
+      failed.push(...list.refused.map(one => one.address))
+      const line = [added.length ? `Brought over ${plural(added.length, 'show')}.` : 'No shows were brought over.', had ? `${had} already here.` : '', news ? `${plural(news, 'news feed')} left out.` : '',
+        failed.length ? `${failed.length} could not be read: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}.` : ''].filter(Boolean).join(' ')
+      if (added.length) onBrought(line); else fail(line)
+    } catch (error) { if (token === run.current) fail(feedMessage(error)) }
   }
-  const save = async () => {
-    const token = ++run.current, { feed, url } = phase
-    setPhase({ ...phase, step: 'saving' })
-    try { const record = await feeds.add(owner, { url, parsed: feed }); if (token === run.current) onAdded(record) }
-    catch (error) { if (token === run.current) fail(feedMessage(error)) }
-  }
-  const busy = phase.step === 'checking' || phase.step === 'saving'
-  const count = feed => feed.kind === 'podcast' ? plural(feed.total, 'episode') : plural(feed.total, 'article')
-  const line = phase.step === 'checking' ? `Checking ${phase.host}…`
+  const busy = phase.step === 'looking' || phase.step === 'bringing', clear = () => { run.current++; setText(''); setPhase({ step: 'edit' }); input.current?.focus() }
+  const line = phase.step === 'looking' ? `Looking for ${phase.what}…`
+    : phase.step === 'bringing' ? `Reading your shows, ${phase.done} of ${phase.total}…`
     : phase.step === 'choose' ? `${phase.host} lists ${plural(phase.options.length, 'feed')}. Choose one:`
-    : phase.step === 'confirm' ? `${phase.feed.title} · ${count(phase.feed)} · ${phase.feed.format}${phase.feed.itunes ? ' podcast' : ''}`
-    : phase.step === 'news' ? `${phase.feed.title} is a news feed with ${count(phase.feed)}. News feeds are read under News.`
-    : phase.step === 'saving' ? `Adding ${phase.feed.title}…`
+    : phase.step === 'news' ? `${phase.feed.title} is a news feed with ${plural(phase.feed.total, 'article')}. News feeds are read under News.`
     : phase.step === 'error' ? phase.message
-    : 'The address of a podcast or news feed, or of a site that links to one.'
-  return jsxs('form', { className: 'hel-addfeed', 'aria-label': 'Add a feed', 'data-step': phase.step, noValidate: true,
-    onSubmit: event => { event.preventDefault(); if (phase.step === 'confirm') void save(); else if (!busy) void check(text) },
-    onKeyDown: event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }, children: [
-      jsxs('div', { className: 'hel-addrow', children: [
-        jsxs('label', { className: 'hel-addfield', children: [
-          jsx('input', { ref: input, type: 'text', inputMode: 'url', autoComplete: 'off', spellCheck: false, value: text, disabled: busy, placeholder: 'Feed or site address, https://…', 'aria-label': 'Feed or site address', title: 'Feed or site address', onChange: event => { setText(event.target.value); if (!['edit', 'checking', 'saving'].includes(phase.step)) setPhase({ step: 'edit' }) } })
-        ] }),
-        phase.step === 'confirm' ? jsx(IconAction, { type: 'submit', icon: 'check', label: 'Add this show' })
-          : phase.step === 'news' ? (onNews ? jsx(TextAction, { onClick: toNews, children: 'Add to News' }) : jsx(TextAction, { onClick: () => { onClose(); host.navigate('/media?tab=podcasts&view=news') }, children: 'Open News' }))
-          : jsx(IconAction, { type: 'submit', icon: 'go', label: 'Look up this address', disabled: busy || !text.trim() }),
-        jsx(IconAction, { icon: 'close', label: 'Cancel', onClick: onClose })
+    : phase.step === 'found' ? '' : store.problem || 'Looks in Apple’s podcast directory. No account needed.'
+  const showRow = show => {
+    const kept = keptOf(show.url), now = work[show.url] || {}, art = kept && store.art[kept.id] || show.art
+    let newest = null
+    if (kept) for (const row of rows) if (row.feedId === kept.id && (!newest || (Date.parse(row.published) || 0) > (Date.parse(newest.published) || 0))) newest = row
+    const label = newest && labelOf(newest), length = newest && left(newest)
+    return jsxs('li', { className: 'hel-found', children: [
+      jsx(Cover, { art, title: show.title, size: 56 }),
+      jsxs('div', { className: 'hel-found-copy', children: [
+        jsx('span', { className: 'hel-found-name', children: show.title }),
+        kept ? jsxs('span', { className: 'hel-found-meta', role: 'status', children: [jsx('span', { className: 'hel-found-done', children: 'Added.' }), newest ? ` Newest: ${newest.title}${length ? `, ${length}` : ''}` : ' No episodes yet.'] })
+          : now.error ? jsx('span', { className: 'hel-found-meta hel-found-done', role: 'alert', children: now.error })
+          : jsx('span', { className: 'hel-found-meta', children: now.busy ? 'Adding…' : [show.maker, show.count || show.parsed ? plural(show.count, 'episode') : '', show.newest ? `newest ${show.newest.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(show.newest.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}` : ''].filter(Boolean).join(' · ') })
       ] }),
-      jsx('p', { className: 'hel-addline', role: phase.step === 'error' ? 'alert' : 'status', children: line }),
-      phase.step === 'choose' && jsx('ul', { className: 'hel-addoptions', children: phase.options.map(option => jsx('li', { children: jsxs('button', { type: 'button', className: 'hel-addoption', onClick: () => { setText(option.url); void check(option.url) }, children: [
-        jsx('span', { children: option.title || option.type + ' feed' }), jsx('small', { children: `${option.type} · ${option.url}` })
-      ] }) }, option.url)) })
-    ] })
+      newest ? jsx(IconAction, { className: 'hel-found-play', icon: primaryIcon(label), label: `${label.replace('…', '')} ${newest.title}`, title: label, disabled: !streamingSource(newest.media?.url), onClick: () => onPlay(newest) })
+        : !kept && jsx(IconAction, { icon: now.busy ? 'refresh' : now.error ? 'retry' : 'plus', className: now.busy ? 'hel-spin' : '', label: `Add ${show.title}`, title: now.error ? 'Try again' : 'Add', 'aria-busy': now.busy || undefined, onClick: () => void add(show) })
+    ] }, show.url)
+  }
+  return jsxs('section', { className: 'hel-find', 'aria-label': 'Find a show', 'data-step': phase.step, onKeyDown: event => { if (event.key !== 'Escape') return; if (onClose) { event.preventDefault(); event.stopPropagation(); onClose() } else if (text) { event.preventDefault(); clear() } }, children: [
+    jsx('header', { className: 'hel-show', children: jsx('h2', { className: 'hel-show-title', children: 'Find a show' }) }),
+    jsxs('form', { className: 'hel-searchrow hel-findrow', noValidate: true, onSubmit: event => { event.preventDefault(); if (!busy) void look(text) }, children: [
+      jsx(Glyph, { d: GLYPHS.search, size: 16, width: 1.8 }),
+      jsx('input', { ref: input, type: 'text', autoComplete: 'off', spellCheck: false, value: text, placeholder: 'A show’s name, or a link to it', 'aria-label': 'Find a show', onChange: event => { onUse(); setText(event.target.value); if (phase.step === 'error' || busy && phase.step !== 'bringing') { run.current++; setPhase({ step: 'edit' }) } } }),
+      onClose ? jsx(IconAction, { icon: 'close', label: 'Done', onClick: onClose }) : text && jsx(IconAction, { icon: 'close', label: 'Clear', onClick: clear })
+    ] }),
+    line && jsxs('p', { className: 'hel-findline', role: phase.step === 'error' ? 'alert' : 'status', children: [line, phase.step === 'news' && ' ', phase.step === 'news' && (onNews ? jsx(TextAction, { onClick: toNews, children: 'Add to News' }) : jsx(TextAction, { onClick: () => host.navigate('/media?tab=podcasts&view=news'), children: 'Open News' }))] }),
+    phase.step === 'found' && jsx('ul', { className: 'hel-foundlist', 'aria-label': `${plural(phase.shows.length, 'show')} found`, children: phase.shows.map(showRow) }),
+    phase.step === 'choose' && jsx('ul', { className: 'hel-addoptions', children: phase.options.map(option => jsx('li', { children: jsxs('button', { type: 'button', className: 'hel-addoption', onClick: () => { setText(option.url); void look(option.url) }, children: [
+      jsx('span', { children: option.title || option.type + ' feed' }), jsx('small', { children: `${option.type} · ${option.url}` })
+    ] }) }, option.url)) }),
+    ['edit', 'error'].includes(phase.step) && jsxs('div', { className: 'hel-bring', children: [
+      jsxs('button', { type: 'button', className: 'hel-bring-act', 'aria-describedby': 'hel-bring-how', onClick: () => file.current?.click(), children: [jsx(Icon, { name: 'download', size: 16 }), jsx('span', { children: 'Bring your shows from another app' })] }),
+      jsx('p', { className: 'hel-bring-how', id: 'hel-bring-how', children: 'With the list it exports, an OPML file. RSS Reader can make one too.' })
+    ] }),
+    jsx('input', { ref: file, type: 'file', accept: '.opml,.xml,text/x-opml,text/xml,application/xml', hidden: true, 'aria-label': 'OPML file', onChange: event => { const picked = event.target.files?.[0]; event.target.value = ''; void bring(picked) } })
+  ] })
 }
 async function playRow(player, owner, row, { restart = false, presentation } = {}) {
   if (!row.owned) { await libraryRequest('play', owner, { id: row.id, restart, presentation }); return }
+  if (row.site) {
+    const shows = globalThis.hermesWorkbench?.shows
+    if (!shows) throw Error('This comes from Artifacts, which is not ready yet. Try again in a moment.')
+    const { file, sound, title, image } = row.site
+    try { await shows.play(file, { sound, title, image, at: restart || row.progress?.completed ? 0 : row.progress?.time || 0 }) } catch { throw Error('This episode could not be played.') }
+    return
+  }
   const src = streamingSource(row.media?.url)
   if (!src) throw Error('This episode is not on a secure (https) address, so it cannot play here.')
   const saved = row.progress
-  if (!player.playEpisode({ owner, id: row.id, title: row.title, source: row.link, src, mediaType: row.media.type, resumeAt: restart || saved?.completed ? 0 : saved?.time || 0, presentation })) throw Error('This episode could not be played.')
+  if (!player.playEpisode({ owner, id: row.id, title: row.title, show: row.feed, picture: pictureBlob(player.feeds.state.get().art[row.feedId]), source: row.link, src, mediaType: row.media.type, resumeAt: restart || saved?.completed ? 0 : saved?.time || 0, presentation })) throw Error('This episode could not be played.')
 }
-function EpisodesView({ player, owner, embedded, rows, shows, list, selectedFeed, setSelectedFeed, query, setQuery, season, setSeason, onNews }) {
+// ── Podcasts.
+function PageSearch({ label, placeholder, value, onChange }) {
+  return jsxs('label', { className: 'hel-searchrow rd-find', children: [jsx(Glyph, { d: GLYPHS.search, size: 14, width: 1.8 }), jsx('input', { className: 'hel-search', type: 'search', placeholder, 'aria-label': label, title: label, value, onChange: event => onChange(event.target.value) })] })
+}
+const spoken = seconds => { const all = Math.max(1, Math.round(seconds / 60)), h = Math.floor(all / 60); return h ? [`${h} hr`, all % 60 ? `${all % 60} min` : ''].filter(Boolean).join(' ') : `${all} min` }
+// How long it is, or how much of it is left.
+function howLong(row) {
+  const p = row.progress || {}, duration = p.duration || row.duration || 0
+  return progressState(row) === 'progress' && duration > p.time ? `${spoken(duration - p.time)} left` : duration ? spoken(duration) : ''
+}
+const shortDay = date => date ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : ''
+// The episode that is on, else the one listened to last, else the newest not yet played.
+function PodcastAir({ player, ctx, small = false, episode, row, label, busy, onPlay }) {
+  const status = useValue(player.status), live = useValue(player.position), video = useRef(null)
+  useEffect(() => episode && !small ? player.mountVideo(video.current) : undefined, [player, episode, small])
+  const saved = row?.progress || {}, at = episode ? live : { time: saved.completed ? 0 : saved.time || 0, duration: saved.duration || row.duration || 0 }
+  const playing = episode && status === 'playing', loading = busy || episode && status === 'connecting', failed = episode && status === 'error', verb = failed ? 'Try again' : playing || loading ? 'Pause' : label
+  const title = episode ? episode.title : row.title, show = episode ? episode.show || row?.feed : row.feed, source = httpsUrl(episode ? episode.source : row.link), far = at.duration - at.time
+  const under = failed ? 'This episode stopped. Press play to try again.' : episode && status === 'elsewhere' ? 'Playing in another window' : [show, at.duration > 0 && far > 0 ? `${spoken(far)}${at.time > 0 ? ' left' : ''}` : ''].filter(Boolean).join(', ')
+  const skip = (by, d, name) => jsx('button', { type: 'button', className: `hel-icon-act rd-skip${episode?.whole ? ' rd-solid' : ''}`, disabled: !episode || !at.duration, 'aria-label': name, title: name, onClick: () => episode.whole ? player.skip(by) : player.seek(player.position.get().time + by), children: jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false', children: jsx('path', { d }) }) })
+  return jsxs('div', { children: [
+    jsxs('section', { className: 'rd-air rd-pod', 'aria-label': episode ? 'Now playing' : 'Up next', 'data-episode-status': episode ? status : 'resting', children: [
+      jsx('button', { type: 'button', className: 'rd-go', 'aria-label': `${verb} ${title}`, title: verb, disabled: busy, onClick: () => episode ? player.toggle() : onPlay(), children: loading ? jsx(GlyphSpinner, { ariaLabel: 'Loading' }) : jsx(RadioSign, { d: playing ? 'pause' : 'play' }) }),
+      jsxs('div', { className: 'rd-name', children: [
+        jsx('h2', { title, children: source ? jsx('button', { type: 'button', 'aria-label': `${title}, open its page`, onClick: () => void ctx.os.openExternal(source), children: title }) : jsx('span', { children: title }) }),
+        jsx('p', { className: 'rd-song', role: 'status', children: under })
+      ] }),
+      !small && jsxs('div', { className: 'rd-sound', children: [jsx(Meter, { player, live: playing }), jsxs('div', { className: 'rd-seek', children: [
+        jsx('span', { children: clock(at.time) }),
+        jsx('input', { type: 'range', className: 'hel-range', style: rangeFill(at.time, at.duration), min: 0, max: at.duration || 0, step: 1, value: Math.min(at.time, at.duration || 0), disabled: !episode || !at.duration, 'aria-label': 'Place in the episode', 'aria-valuetext': `${clock(at.time)} of ${clock(at.duration)}`, onChange: event => player.seek(Number(event.target.value)) }),
+        jsx('span', { children: at.duration ? `-${clock(far)}` : '' })
+      ] })] }),
+      !small && jsxs('div', { className: 'rd-side', children: episode?.whole ? [skip(-1, SKIP.previous, 'Previous song'), skip(1, SKIP.next, 'Next song')] : [skip(-15, SKIP.back, 'Back 15 seconds'), skip(30, SKIP.ahead, 'Ahead 30 seconds')] })
+    ] }),
+    !small && jsx('div', { ref: video, className: 'rd-video' })
+  ] })
+}
+// One line an episode. The line plays it; marking and downloading stand over its length and day while it is pointed at.
+function EpisodeLine({ row, index, withShow, focused, current, label, busy, onPlay, onMark, onDownload, downloadLabel = '', onFocus }) {
+  const state = progressState(row), tab = focused ? 0 : -1, playable = canPlay(row), waiting = label === 'Preparing…' || label === 'Loading…'
+  const note = [withShow ? row.feed : row.episodeNumber ? `Episode ${row.episodeNumber}` : '', row.downloaded ? 'Downloaded' : '', playable ? '' : 'Cannot play here (not https)'].filter(Boolean).join(', ')
+  return jsxs('li', { className: 'rd-row', 'data-ep-index': index, 'data-state': state, 'data-on': current, tabIndex: tab, 'aria-label': `${row.title}. ${episodeMeta(row, withShow)}`, onFocus, children: [
+    jsxs('button', { type: 'button', className: 'rd-open', tabIndex: tab, disabled: busy || !playable, title: row.title, 'aria-label': `${label.replace('…', '')} ${row.title}`.replace(/\s+/g, ' '), 'aria-busy': waiting || undefined, onClick: onPlay, children: [
+      jsx('span', { className: 'rd-mark', children: waiting ? jsx(GlyphSpinner, { ariaLabel: label }) : state === 'played' && !current ? jsx(Icon, { name: 'check' }) : jsx(RadioSign, { d: label === 'Pause' ? 'pause' : 'play' }) }),
+      jsx('b', { children: row.title }), note && jsx('span', { children: note })
+    ] }),
+    jsx('span', { className: 'rd-fact rd-long', 'data-begun': state === 'progress' ? '' : undefined, children: howLong(row) }),
+    jsx('span', { className: 'rd-fact rd-day', children: shortDay(episodeDate(row)) }),
+    jsxs('div', { className: 'rd-more', children: [
+      onDownload && jsx(IconAction, { icon: 'download', tabIndex: tab, disabled: busy || !!downloadLabel, onClick: onDownload, label: downloadLabel ? `${downloadLabel} ${row.title}` : `Download ${row.title}`, title: downloadLabel || 'Download' }),
+      jsx(IconAction, { icon: state === 'played' ? 'unread' : 'check', tabIndex: tab, disabled: busy, onClick: onMark, label: state === 'played' ? `Mark ${row.title} as unplayed` : `Mark ${row.title} as played`, title: state === 'played' ? 'Mark unplayed' : 'Mark played' })
+    ] })
+  ] })
+}
+// The shows the episodes are of, and those added that have none yet.
+function showsOf(rows, feeds) {
+  const shows = [], byId = new Map()
+  for (const row of rows) {
+    let entry = byId.get(row.feedId)
+    if (!entry) { entry = { id: row.feedId, title: row.feed || 'Podcast', owned: !!row.owned, count: 0, unplayed: 0 }; byId.set(row.feedId, entry); shows.push(entry) }
+    entry.count++
+    if (progressState(row) === 'unplayed') entry.unplayed++
+  }
+  for (const feed of feeds) if (!byId.has(feed.id)) { const entry = { id: feed.id, title: feed.title, owned: true, count: 0, unplayed: 0 }; byId.set(feed.id, entry); shows.push(entry) }
+  return shows
+}
+const latestBegun = rows => rows.filter(row => progressState(row) === 'progress' && canPlay(row)).sort((a, b) => (b.progress?.updatedAt || b.progress?.at || 0) - (a.progress?.updatedAt || a.progress?.at || 0))[0]
+const left = row => { const p = row.progress || {}; return p.time > 0 && p.duration > p.time ? `${Math.max(1, Math.round((p.duration - p.time) / 60))} min left` : row.duration ? `${Math.max(1, Math.round(row.duration / 60))} min` : '' }
+// A show's page, set like a playlist's: its cover and name, the episode of it that is on, and what to play of it next.
+function ShowTop({ player, small, show, art, on, next, label, busy, onPlay }) {
+  const video = useRef(null)
+  useEffect(() => on && !small ? player.mountVideo(video.current) : undefined, [player, on, small])
+  const verb = label.replace('…', '')
+  return jsxs('div', { children: [
+    jsxs('section', { className: 'pl-top', 'aria-label': 'Show', children: [
+      jsx('span', { className: 'pl-cover', children: jsx(Cover, { art, title: show.title, size: 148 }) }),
+      jsxs('div', { children: [jsx('h2', { title: show.title, children: show.title }), jsx('p', { children: [plural(show.count, 'episode'), show.unplayed > 0 && show.unplayed < show.count ? `${show.unplayed} unplayed` : ''].filter(Boolean).join(', ') }), on && jsx(SongNow, { player, song: { title: on.title }, place: 'Place in the episode', skips: !small })] }),
+      next && jsx('div', { className: 'pl-act', children: jsx('button', { type: 'button', className: 'pl-open', disabled: busy, title: `${verb} ${next.title}`, 'aria-label': `${verb} ${next.title}`, onClick: onPlay, children: verb }) })
+    ] }),
+    !small && jsx('div', { ref: video, className: 'rd-video' })
+  ] })
+}
+function EpisodesView({ player, ctx, owner, embedded, rows, shows, list, selectedFeed, setSelectedFeed, query, setQuery, season, setSeason, onNews }) {
   const [listen, setListen] = useState('all'), [orders, setOrders] = useState({}), [from, setFrom] = useState(''), [to, setTo] = useState(''), [datesOpen, setDatesOpen] = useState(false)
   const [panel, setPanel] = useState(null), [pending, setPending] = useState(null), [downloading, setDownloading] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [range, setRange] = useState({ start: 0, end: EPISODE_WINDOW }), [focus, setFocus] = useState(-1)
@@ -2214,6 +3093,15 @@ function EpisodesView({ player, owner, embedded, rows, shows, list, selectedFeed
   const filterKey = [owner, selectedFeed, query, from, to, season, listen, order].join('\u0001')
   useEffect(() => { setRange({ start: 0, end: EPISODE_WINDOW }); setFocus(-1) }, [filterKey])
   useEffect(() => { setPanel(null) }, [selectedFeed])
+  // One show alone: its page. Back again, the keyboard stands on the show it left.
+  const alone = selectedFeed ? show : null
+  const root = useRef(null), leftShow = useRef(null), aloneId = alone?.id
+  useEffect(() => {
+    if (aloneId) { leftShow.current = aloneId; if (root.current?.getBoundingClientRect().top < 0) root.current.scrollIntoView({ block: 'start' }); root.current?.querySelector('.pl-back')?.focus({ preventScroll: true }); return }
+    const id = leftShow.current
+    leftShow.current = null
+    if (id) [...root.current?.querySelectorAll('[data-show]') || []].find(node => node.dataset.show === id)?.focus()
+  }, [aloneId])
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 8000); return () => clearTimeout(timer) }, [notice])
   // More rows as the end of the list comes near.
   const end = Math.min(range.end, visible.length)
@@ -2265,7 +3153,7 @@ function EpisodesView({ player, owner, embedded, rows, shows, list, selectedFeed
     catch (e) { if (current()) setError(e.message) }
     finally { if (current()) setDownloading(null) }
   }
-  const refresh = () => { void list.refetch(); for (const value of player.feeds.feedsFor(owner)) if (!selectedFeed || value.id === selectedFeed) void player.feeds.refresh(owner, value.id) }
+  const refresh = () => { void list.refetch(); void player.feeds.lookAtSites(owner); for (const value of player.feeds.feedsFor(owner)) if (!selectedFeed || value.id === selectedFeed) void player.feeds.refresh(owner, value.id) }
   const onKeyDown = event => {
     const node = event.target.closest?.('[data-ep-index]')
     if (!node || !listRef.current?.contains(node)) return
@@ -2280,87 +3168,77 @@ function EpisodesView({ player, owner, embedded, rows, shows, list, selectedFeed
   }
   const roving = focus >= 0 && focus < visible.length ? focus : Math.max(0, visible.findIndex(row => row.id === active?.id))
   // Downloaded rows say so in their meta line and offer no Download; added feeds have no download service.
-  const rowElement = (row, index) => jsx(EpisodeRow, { row, index, withShow, focused: index === roving, current: active?.id === row.id,
+  const rowProps = (row, index) => ({ row, index, withShow, focused: index === roving, current: active?.id === row.id,
     label: primaryLabel(row, { active, status, pending }), busy: !!pending, onFocus: event => { if (event.target === event.currentTarget) setFocus(index) },
     onPlay: () => play(row), onMark: () => mark(row), onDownload: row.owned || row.downloaded ? null : () => download(row),
-    downloadLabel: downloading === row.id ? 'Downloading…' : '' }, row.id)
-  // Month groups over the rendered window; each heading counts its whole month.
-  const counts = new Map(), monthOf = row => { const date = episodeDate(row); return date ? date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Date unavailable' }
-  for (const row of visible) counts.set(monthOf(row), (counts.get(monthOf(row)) || 0) + 1)
-  const months = []
-  for (let index = range.start; index < end; index++) {
-    const row = visible[index], label = monthOf(row), last = months[months.length - 1]
-    if (last && last.label === label) last.items.push([row, index]); else months.push({ label, items: [[row, index]] })
-  }
-  const resumable = embedded ? (single ? scoped : rows).filter(row => progressState(row) === 'progress').sort((a, b) => (b.progress?.updatedAt || 0) - (a.progress?.updatedAt || 0)).slice(0, single ? 2 : 3) : []
-  const totalSeasons = seasons.length, unplayed = scoped.filter(row => progressState(row) === 'unplayed').length
-  const summary = show
-    ? [plural(scoped.length, 'episode'), totalSeasons ? plural(totalSeasons, 'season') : '', `${unplayed} unplayed`].filter(Boolean).join(' · ')
-    : [plural(shows.length, 'show'), plural(scoped.length, 'episode'), `${unplayed} unplayed`].join(' · ')
+    downloadLabel: downloading === row.id ? 'Downloading…' : '' })
   const loading = list.isLoading && !rows.length
   const canJump = order === 'oldest' && visible.length > 40 && !filtered
   const jump = () => { setRange({ start: Math.max(0, visible.length - EPISODE_WINDOW), end: visible.length }); setFocus(visible.length - 1); wantFocus.current = visible.length - 1 }
   const searchLabel = show ? `Search episode titles in ${show.title}` : 'Search episode titles and show names'
+  // With no shows the page is the field to find one, at once: RSS Reader may never answer. Once
+  // used it stays, also when the first show is in.
+  const kept = player.feeds.state.get(), finding = panel === 'add' || !shows.length && kept.loaded, lastAdded = useRef(null)
+  const stopFinding = () => { setPanel(null); if (lastAdded.current) { setSelectedFeed(lastAdded.current); setSeason(''); lastAdded.current = null } }
   const emptyLine = loading ? jsx('p', { className: 'hel-empty', role: 'status', children: 'Loading episodes…' })
-    : list.isError && !rows.length ? jsx('p', { className: 'hel-empty', role: 'alert', children: embedded ? 'No shows here yet. RSS Reader no longer shares its podcasts, so add a show by its feed address.' : 'The episode list did not load. RSS Reader may be turned off.' })
-    : !shows.length ? jsx('p', { className: 'hel-empty', children: 'No shows yet. Add a feed to start.' })
+    : !shows.length ? null
     : !scoped.length ? jsx('p', { className: 'hel-empty', children: feed?.error ? `${show.title} could not be refreshed. ${feed.error}` : player.feeds.isRefreshing(single) ? `Fetching episodes of ${show.title}…` : 'This show has no episodes yet.' })
     : !visible.length ? jsxs('p', { className: 'hel-empty', children: ['No episodes match these filters. ', jsx(TextAction, { onClick: clearFilters, children: 'Clear filters' })] })
     : null
-  return jsxs('div', { className: 'hel-episodes', children: [
-    resumable.length > 0 && jsxs('section', { className: 'hel-continue', 'aria-label': 'Continue listening', children: [
-      jsx('h3', { className: 'hel-month hel-month-static', children: jsx('span', { children: 'Continue listening' }) }),
-      ...resumable.map(row => jsx(EpisodeRow, { row, index: -1, withShow: true, standalone: true, current: active?.id === row.id, label: primaryLabel(row, { active, status, pending }), busy: !!pending,
-        onPlay: () => play(row), onMark: () => mark(row), onDownload: null }, `continue:${row.id}`))
-    ] }),
-    jsxs('header', { className: 'hel-show', children: [
-      jsxs('div', { className: 'hel-show-text', children: [
-        jsx('h2', { className: 'hel-show-title', children: show ? show.title : 'All shows' }),
-        shows.length > 0 && jsx('p', { className: 'hel-show-sum', children: summary }),
-        feed?.error && scoped.length > 0 && jsx('p', { className: 'hel-show-sum', children: `Last refresh failed. ${feed.error}` })
-      ] }),
-      jsxs('div', { className: 'hel-acts', children: [
-        jsx(IconAction, { icon: 'plus', label: 'Add feed', 'aria-expanded': panel === 'add', onClick: () => setPanel(panel === 'add' ? null : 'add') }),
-        jsx(IconAction, { icon: 'refresh', className: list.isFetching || feed && player.feeds.isRefreshing(feed.id) ? 'hel-spin' : '', onClick: refresh, disabled: list.isFetching || !!(feed && player.feeds.isRefreshing(feed.id)), label: list.isFetching || feed && player.feeds.isRefreshing(feed.id) ? 'Refreshing' : 'Refresh' }),
-        show && jsx(IconAction, { icon: 'bin', label: 'Remove show', 'aria-expanded': panel === 'remove', onClick: () => setPanel(panel === 'remove' ? null : 'remove') })
-      ] })
-    ] }),
-    panel === 'add' && jsx(AddFeed, { player, owner, shows, onNews, onClose: () => setPanel(null), onAdded: record => { setPanel(null); setSelectedFeed(record.id); setSeason(''); setNotice(`Added ${record.title}.`) } }),
-    panel === 'remove' && show && jsx('div', { className: 'hel-addfeed', role: 'group', 'aria-label': `Remove ${show.title}`, children: feed ? jsxs('p', { className: 'hel-addline', children: [
-      `Remove ${show.title} and its ${plural(show.count, 'episode')} from Hermes? `,
-      jsx(TextAction, { onClick: async () => { try { await player.feeds.remove(owner, feed.id); setPanel(null); setSelectedFeed(null); setNotice(`Removed ${show.title}.`) } catch (e) { setError(feedMessage(e)) } }, children: 'Remove' }), ' ',
-      jsx(TextAction, { onClick: () => setPanel(null), children: 'Keep' })
-    ] }) : jsxs('p', { className: 'hel-addline', children: [
-      `${show.title} is kept by Articles. Unsubscribe from it there, in Articles, under Edit. `,
-      jsx(TextAction, { onClick: () => { setPanel(null); host.navigate('/media?tab=articles') }, children: 'Open Articles' }), ' ',
-      jsx(TextAction, { onClick: () => setPanel(null), children: 'Close' })
-    ] }) }),
-    notice && jsx('p', { className: 'hel-note', role: 'status', children: notice }),
-    rows.length > 0 && jsxs('label', { className: 'hel-searchrow', children: [jsx(Glyph, { d: GLYPHS.search, size: 14, width: 1.8 }), jsx('input', { className: 'hel-search', type: 'search', placeholder: searchLabel, 'aria-label': searchLabel, value: query, onChange: event => setQuery(event.target.value) })] }),
-    rows.length > 0 && jsxs('div', { className: 'hel-filterbar', role: 'group', 'aria-label': 'Filter episodes', children: [
-      shows.length > 1 && jsx(Pick, { label: 'Show', value: selectedFeed || '', onChange: value => { setSelectedFeed(value || null); setSeason('') }, options: [['', 'All shows'], ...shows.map(value => [value.id, value.title])] }),
-      seasons.length > 0 && jsx(Pick, { label: 'Season', value: season, onChange: setSeason, options: [['', 'All seasons'], ...seasons.map(value => [value, `Season ${value} (${scoped.filter(row => row.season === value).length})`])] }),
-      jsx(Pick, { label: 'Listening', value: listen, onChange: setListen, options: LISTEN_STATES }),
-      jsx(Pick, { label: 'Order', value: order, onChange: value => setOrders(old => ({ ...old, [sortKey]: value })), options: [['newest', 'Newest first'], ['oldest', 'Oldest first']] }),
-      jsx(IconAction, { icon: 'calendar', className: from || to ? 'hel-on' : '', label: from || to ? 'Dates (set)' : 'Dates', 'aria-expanded': datesOpen, onClick: () => setDatesOpen(!datesOpen) }),
-      filtered && jsx(TextAction, { onClick: clearFilters, children: 'Clear filters' }),
-      jsx('span', { className: 'hel-grow', 'aria-hidden': true }),
-      filtered && jsx('span', { className: 'hel-shown', role: 'status', children: `${visible.length} of ${scoped.length} shown` }),
-      canJump && jsx(IconAction, { icon: 'latestDown', label: 'Jump to latest', onClick: jump })
-    ] }),
-    datesOpen && jsxs('div', { className: 'hel-dates', children: [
-      jsxs('label', { className: 'hel-pick hel-date', children: [jsx('span', { className: 'hel-date-label', children: 'From' }), jsx('input', { type: 'date', 'aria-label': 'From date', value: from, onChange: event => setFrom(event.target.value) })] }),
-      jsxs('label', { className: 'hel-pick hel-date', children: [jsx('span', { className: 'hel-date-label', children: 'To' }), jsx('input', { type: 'date', 'aria-label': 'To date', value: to, min: from || undefined, onChange: event => setTo(event.target.value) })] })
-    ] }),
+  if (selectedFeed && !show && (list.isLoading || !kept.loaded)) return jsx('div', { className: 'rd', children: jsx('p', { className: 'rd-note', role: 'status', children: 'Loading episodes…' }) })
+  if (finding) return jsxs('div', { className: 'rd rd-finding', children: [
+    jsx(FindShow, { player, owner, rows, onPlay: row => void play(row), labelOf: row => primaryLabel(row, { active, status, pending }), onNews, onOpen: stopFinding, onClose: shows.length ? stopFinding : null,
+      onUse: () => setPanel('add'), onAdded: record => { lastAdded.current = record.id }, onBrought: line => { lastAdded.current = null; setPanel(null); setSelectedFeed(null); setNotice(line) } }),
+    error && jsx('p', { className: 'hel-error', role: 'alert', children: error })
+  ] })
+  const refreshAction = jsx(IconAction, { icon: 'refresh', className: list.isFetching || feed && player.feeds.isRefreshing(feed.id) ? 'hel-spin' : '', onClick: refresh, disabled: list.isFetching || !!(feed && player.feeds.isRefreshing(feed.id)), label: list.isFetching || feed && player.feeds.isRefreshing(feed.id) ? 'Refreshing' : 'Refresh' })
+  const binAction = jsx(IconAction, { icon: 'bin', label: 'Remove show', 'aria-expanded': panel === 'remove', onClick: () => setPanel(panel === 'remove' ? null : 'remove') })
+  const removePanel = panel === 'remove' && show && jsx('div', { className: 'hel-addfeed', role: 'group', 'aria-label': `Remove ${show.title}`, children: feed ? jsxs('p', { className: 'hel-addline', children: [
+    `Remove ${show.title} and its ${plural(show.count, 'episode')} from Hermes? `,
+    jsx(TextAction, { onClick: async () => { try { await player.feeds.remove(owner, feed.id); setPanel(null); setSelectedFeed(null); setNotice(`Removed ${show.title}.`) } catch (e) { setError(feedMessage(e)) } }, children: 'Remove' }), ' ',
+    jsx(TextAction, { onClick: () => setPanel(null), children: 'Keep' })
+  ] }) : jsxs('p', { className: 'hel-addline', children: [
+    `${show.title} is kept by Articles. Unsubscribe from it there, in Articles, under Edit. `,
+    jsx(TextAction, { onClick: () => { setPanel(null); host.navigate('/media?tab=articles') }, children: 'Open Articles' }), ' ',
+    jsx(TextAction, { onClick: () => setPanel(null), children: 'Close' })
+  ] }) })
+  const picks = [
+    shows.length > 1 && !selectedFeed && jsx(Pick, { label: 'Show', value: selectedFeed || '', onChange: value => { setSelectedFeed(value || null); setSeason('') }, options: [['', 'All shows'], ...shows.map(value => [value.id, value.title])] }),
+    seasons.length > 0 && jsx(Pick, { label: 'Season', value: season, onChange: setSeason, options: [['', 'All seasons'], ...seasons.map(value => [value, `Season ${value} (${scoped.filter(row => row.season === value).length})`])] }),
+    jsx(Pick, { label: 'Listening', value: listen, onChange: setListen, options: LISTEN_STATES }),
+    jsx(Pick, { label: 'Order', value: order, onChange: value => setOrders(old => ({ ...old, [sortKey]: value })), options: [['newest', 'Newest first'], ['oldest', 'Oldest first']] }),
+    jsx(IconAction, { icon: 'calendar', className: from || to ? 'hel-on' : '', label: from || to ? 'Dates (set)' : 'Dates', 'aria-expanded': datesOpen, onClick: () => setDatesOpen(!datesOpen) }),
+    filtered && jsx(TextAction, { onClick: clearFilters, children: 'Clear filters' })
+  ]
+  const jumpAction = canJump && jsx(IconAction, { icon: 'latestDown', label: 'Jump to latest', onClick: jump })
+  const datesPanel = datesOpen && jsxs('div', { className: 'hel-dates', children: [
+    jsxs('label', { className: 'hel-pick hel-date', children: [jsx('span', { className: 'hel-date-label', children: 'From' }), jsx('input', { type: 'date', 'aria-label': 'From date', value: from, onChange: event => setFrom(event.target.value) })] }),
+    jsxs('label', { className: 'hel-pick hel-date', children: [jsx('span', { className: 'hel-date-label', children: 'To' }), jsx('input', { type: 'date', 'aria-label': 'To date', value: to, min: from || undefined, onChange: event => setTo(event.target.value) })] })
+  ] })
+  const earlierLine = range.start > 0 && jsx('p', { className: 'hel-window', children: jsx(TextAction, { onClick: () => setRange(value => ({ ...value, start: Math.max(0, value.start - EPISODE_WINDOW) })), children: `Show ${plural(Math.min(EPISODE_WINDOW, range.start), 'earlier episode')}` }) })
+  const moreLine = end < visible.length && jsx('p', { ref: moreRef, className: 'hel-window', children: jsx(TextAction, { onClick: () => setRange(value => ({ ...value, end: value.end + EPISODE_WINDOW })), children: `Show ${plural(Math.min(EPISODE_WINDOW, visible.length - end), 'more episode')}` }) })
+  const lines = []
+  for (let index = range.start; index < end; index++) { const row = visible[index]; lines.push(jsx(EpisodeLine, { ...rowProps(row, index) }, row.id)) }
+  const top = active ? rows.find(row => row.id === active.id) : latestBegun(rows) || selectEpisodes(rows, { state: 'unplayed' }).find(canPlay)
+  const on = alone && active && scoped.some(row => row.id === active.id) ? active : null
+  const next = alone && (on ? scoped.find(row => row.id === on.id) : latestBegun(scoped) || selectEpisodes(scoped, { state: 'unplayed', order }).find(canPlay) || selectEpisodes(scoped, { order }).find(canPlay))
+  const goBack = () => { setSelectedFeed(null); setSeason(''); setQuery('') }
+  return jsxs('div', { ref: root, className: 'rd', 'aria-label': alone ? alone.title : undefined, onKeyDown: event => { if (event.key === 'Escape' && alone && !event.defaultPrevented) { event.stopPropagation(); goBack() } }, children: [
+    jsxs('div', { className: 'rd-tools', children: [
+      rows.length > 0 && jsx(PageSearch, { label: searchLabel, placeholder: 'Find an episode', value: query, onChange: setQuery }),
+      !alone && jsx(IconAction, { icon: 'plus', label: 'Find a show', onClick: () => setPanel('add') }), refreshAction,
+      alone && jsxs('button', { type: 'button', className: 'pl-back', onClick: goBack, children: [jsx(Icon, { name: 'back', size: 16 }), 'All podcasts'] })
+    ].filter(Boolean).map((node, at) => jsx(Fragment, { children: node }, at)) }),
+    alone && jsx(ShowTop, { player, small: !embedded, show: alone, art: kept.art[alone.id], on, next, label: next ? primaryLabel(next, { active, status, pending }) : '', busy: !!pending, onPlay: () => play(next) }),
+    !alone && (active || top) && jsx(PodcastAir, { player, ctx, small: !embedded, episode: active, row: top, label: top ? primaryLabel(top, { active, status, pending }) : 'Play', busy: !!pending, onPlay: () => play(top) }),
+    !alone && shows.length > 0 && jsx(PagePart, { name: 'Shows', count: shows.length, children: jsx('ul', { className: 'rd-shelf', children: shows.map(value => jsx('li', { children:
+      jsxs('button', { type: 'button', className: 'rd-cover', 'data-show': value.id, title: value.title, onClick: () => { setSelectedFeed(value.id); setSeason(''); setQuery('') }, children: [
+        jsx(Cover, { art: kept.art[value.id], title: value.title, size: 124 }), jsx('b', { children: value.title }), jsx('small', { children: plural(value.count, 'episode') })] }) }, value.id)) }) }),
+    notice && jsx('p', { className: 'rd-note', role: 'status', children: notice }),
     error && jsx('p', { className: 'hel-error', role: 'alert', children: error }),
-    jsxs('div', { ref: listRef, className: 'hel-list', role: 'region', 'aria-label': 'Episodes', onKeyDown, children: [
-      range.start > 0 && jsx('p', { className: 'hel-window', children: jsx(TextAction, { onClick: () => setRange(value => ({ ...value, start: Math.max(0, value.start - EPISODE_WINDOW) })), children: `Show ${plural(Math.min(EPISODE_WINDOW, range.start), 'earlier episode')}` }) }),
-      emptyLine,
-      ...months.map((month, index) => jsxs('section', { 'aria-label': month.label, children: [
-        jsxs('h3', { className: 'hel-month', children: [jsx('span', { children: month.label }), jsx('span', { className: 'hel-month-count', children: plural(counts.get(month.label), 'episode') })] }),
-        ...month.items.map(([row, at]) => rowElement(row, at))
-      ] }, `${month.label}:${index}`)),
-      end < visible.length && jsx('p', { ref: moreRef, className: 'hel-window', children: jsx(TextAction, { onClick: () => setRange(value => ({ ...value, end: value.end + EPISODE_WINDOW })), children: `Show ${plural(Math.min(EPISODE_WINDOW, visible.length - end), 'more episode')}` }) })
+    jsxs(PagePart, { name: 'Episodes', count: filtered ? `${visible.length} of ${scoped.length}` : feed?.partial ? `${feed.partial === 'oldest' ? 'oldest' : 'newest'} ${scoped.length}` : scoped.length, picks: rows.length > 0 && [...picks, jumpAction, show && !show.id.startsWith('site:') && binAction].filter(Boolean).map((node, at) => jsx(Fragment, { children: node }, at)), children: [
+      removePanel, datesPanel, feed?.error && scoped.length > 0 && jsx('p', { className: 'rd-note', role: 'status', children: `Last refresh failed. ${feed.error}` }), earlierLine, emptyLine,
+      jsx('ul', { ref: listRef, 'aria-label': 'Episodes', onKeyDown, children: lines }), moreLine
     ] })
   ] })
 }
@@ -2369,40 +3247,37 @@ function EpisodeLibrary({ player, ctx, initialTab = 'stations', hideMusic = fals
   return jsx(EpisodeLibraryOwner, { player, ctx, owner, initialTab, hideMusic, embedded, view, onView }, `${owner}:${initialTab}:${hideMusic}:${embedded}`)
 }
 function EpisodeLibraryOwner({ player, ctx, owner, initialTab = 'stations', hideMusic = false, embedded = false, view, onView }) {
-  const [query, setQuery] = useState(''), [season, setSeason] = useState(''), [ownTab, setOwnTab] = useState(hideMusic && initialTab === 'music' || !embedded && initialTab === 'news' ? 'stations' : initialTab), tab = view || ownTab, setTab = view ? onView : setOwnTab, [selectedFeed, setSelectedFeed] = useState(null)
+  const [query, setQuery] = useState(''), [season, setSeason] = useState(''), [ownTab, setOwnTab] = useState(hideMusic && initialTab === 'music' || !embedded && initialTab === 'news' ? 'stations' : initialTab), tab = view || ownTab, setTab = view ? onView : setOwnTab, [selectedFeed, setSelectedFeed] = useState(() => !embedded && player.sideList.get()?.tab === 'episodes' ? player.sideList.get().id : null)
   const [newsFeed, setNewsFeed] = useState(null)
   const active = useValue(player.episode), position = useValue(player.position), status = useValue(player.status)
   useValue(player.feeds.state)
   useEffect(() => { void player.feeds.load() }, [player])
+  // A playlist or a show asked for while the side view stands open on something else.
+  const asked = useValue(player.sideList)
+  useEffect(() => { if (!asked || embedded) return; setOwnTab(asked.tab); setSelectedFeed(asked.tab === 'episodes' ? asked.id : null); setQuery(''); setSeason('') }, [asked, embedded])
   const list = useQuery({ queryKey: ['pm-radio-podcasts', 'library', owner], queryFn: () => libraryRequest('list', owner), staleTime: 0, retry: false, refetchOnWindowFocus: false })
   useEffect(() => { const refresh = event => { if (event.detail?.owner === owner) void list.refetch?.() }; window.addEventListener('hermes-rss-library-changed', refresh); return () => window.removeEventListener('hermes-rss-library-changed', refresh) }, [owner, list.refetch])
   useEffect(() => { if (tab === 'episodes') void player.feeds.refreshStale(owner) }, [tab, owner, player])
   const rows = [...(list.data?.episodes || []), ...player.feeds.rows(owner)].map(row => active?.id === row.id ? { ...row, progress: { ...row.progress, time: position.time, duration: position.duration, completed: status === 'ended' } } : row)
-  const shows = [], byId = new Map()
-  for (const row of rows) {
-    let entry = byId.get(row.feedId)
-    if (!entry) { entry = { id: row.feedId, title: row.feed || 'Podcast', owned: !!row.owned, count: 0, unplayed: 0 }; byId.set(row.feedId, entry); shows.push(entry) }
-    entry.count++
-    if (progressState(row) === 'unplayed') entry.unplayed++
-  }
-  for (const feed of player.feeds.feedsFor(owner)) if (!byId.has(feed.id)) { const entry = { id: feed.id, title: feed.title, owned: true, count: 0, unplayed: 0 }; byId.set(feed.id, entry); shows.push(entry) }
+  const shows = showsOf(rows, player.feeds.feedsFor(owner))
   // News is a third tab on the Media page only: the Media shell (hermes-rss) has a
   // fixed Articles | Podcasts | Music switch and no way for another plugin to add one.
   const tabs = [...(hideMusic ? ['stations', 'episodes'] : ['stations', 'episodes', 'music']), ...(embedded ? ['news'] : [])]
-  const name = value => value === 'episodes' ? 'Podcast episodes' : value === 'music' ? 'Music' : value === 'news' ? 'News' : 'Radio'
+  const name = value => value === 'episodes' ? 'Podcasts' : value === 'music' ? 'Music' : value === 'news' ? 'News' : 'Radio'
+  const openShow = feed => { setSelectedFeed(feed.id); setTab('episodes'); setQuery(''); setSeason('') }
   const pick = value => { if (value !== tab) { setSelectedFeed(null); setSeason('') } setTab(value) }
   return jsxs('section', { className: 'hermes-episode-library hel-root', 'data-embedded': embedded ? 'true' : undefined, 'aria-label': 'Audio library', children: [
-    !embedded && jsxs('header', { className: 'hel-heading', children: [jsx('h2', { children: 'Your library' }), jsx('p', { children: hideMusic ? 'Radio and podcast episodes' : 'Radio, podcast episodes and music' })] }),
     !view && jsx('div', { className: 'hel-tabs', role: 'tablist', 'aria-label': 'Library source', onKeyDown: event => {
       const at = tabs.indexOf(tab), next = event.key === 'ArrowRight' ? (at + 1) % tabs.length : event.key === 'ArrowLeft' ? (at + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
       if (next < 0) return
       event.preventDefault(); pick(tabs[next]); event.currentTarget.querySelectorAll('[role=tab]')[next]?.focus()
     }, children: tabs.map(value => jsx('button', { type: 'button', role: 'tab', 'aria-selected': tab === value, tabIndex: tab === value ? 0 : -1, onClick: () => pick(value), children: name(value) }, value)) }),
-    tab === 'music' ? jsx(MacMusicView, { player })
-      : tab === 'stations' ? jsxs('div', { children: [jsx(Stations, { player, podcasts: shows, onPodcast: feed => { setSelectedFeed(feed.id); setTab('episodes'); setQuery(''); setSeason('') } }), jsx(Transport, { player, ctx })] })
+    tab === 'music' ? jsx(PlaylistsPage, { player, side: !embedded })
+      : tab === 'stations' ? jsx(RadioPage, { player, ctx, small: !embedded, podcasts: shows, onPodcast: openShow })
       : tab === 'news' ? jsx(NewsView, { player, owner, ctx, initialFeed: newsFeed, onPodcastAdded: record => { setSelectedFeed(record.id); setSeason(''); setQuery(''); setTab('episodes') } })
-      : jsx(EpisodesView, { player, owner, embedded, rows, shows, list, selectedFeed, setSelectedFeed, query, setQuery, season, setSeason, onNews: embedded ? record => { setNewsFeed(record.id); setTab('news') } : null }),
-    active && jsx(EpisodePanel, { player, ctx }),
+      : jsx(EpisodesView, { player, ctx, owner, embedded, rows, shows, list, selectedFeed, setSelectedFeed, query, setQuery, season, setSeason, onNews: embedded ? record => { setNewsFeed(record.id); setTab('news') } : null }),
+    // While an episode is on it stays at the foot of the other tabs, and of the page of another show; the small window has the player beside it.
+    active && embedded && (tab !== 'episodes' || selectedFeed && shows.some(show => show.id === selectedFeed) && rows.find(row => row.id === active.id)?.feedId !== selectedFeed) && jsx('div', { className: 'rd rd-foot', children: jsx(PodcastAir, { player, ctx, episode: active, row: rows.find(row => row.id === active.id), label: 'Play', busy: false }) }),
     tab !== 'music' && player.music.state.get().error && jsx('p', { className: 'hel-error', role: 'alert', children: player.music.state.get().error })
   ] })
 }
@@ -2580,8 +3455,7 @@ async function withNewsSlot(work) {
   try { return await work(`news-${slot}`) } finally { newsSlots.delete(slot) }
 }
 async function fetchNewsAddress(url, { conditional = null } = {}) {
-  const shell = await feedShell()
-  const got = await withNewsSlot(slot => fetchFeedBytes(url, shell, { conditional, validators: true, accept: NEWS_ACCEPT, slot }))
+  const got = await download(url, { as: 'news', conditional, validators: true, accept: NEWS_ACCEPT })
   if (got.notModified) return { notModified: true, url: got.url.href }
   const text = decodeFeedText(got.bytes, got.type)
   const parsed = parseNewsText(text, got.url.href, got.type)
@@ -2731,9 +3605,8 @@ function extractArticle(html, base) {
 }
 async function fetchArticlePage(link) {
   const url = feedAddress(link)
-  const shell = await feedShell()
   let got
-  try { got = await withNewsSlot(slot => fetchFeedBytes(url, shell, { accept: PAGE_ACCEPT, slot })) }
+  try { got = await download(url, { as: 'page', accept: PAGE_ACCEPT }) }
   catch (error) { if (error instanceof FeedError && error.message === FEED_TEXT.big) feedFail('That page is larger than 2 MB, the most Hermes reads.'); throw error }
   const text = decodeFeedText(got.bytes, got.type), start = feedStart(text)
   if (!/html/i.test(got.type) && !/^<!doctype\s+html|^<html[\s>]/i.test(start) && !/<(html|body|article|p)[\s>]/i.test(text.slice(0, 20000))) feedFail('That address did not return a web page.')
@@ -3059,7 +3932,6 @@ const feedName = feed => feed.name || feed.title
 const hostOf = address => { try { return new URL(address).hostname.replace(/^www\./, '') } catch { return '' } }
 // Shortcuts never fire while typing: fields, selects and editable text keep their keys.
 const isTyping = node => !!(node instanceof Element && (node.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || node.isContentEditable))
-const UNREAD_DOT = jsx('svg', { viewBox: '0 0 12 12', width: 12, height: 12, 'aria-hidden': true, focusable: 'false', children: jsx('circle', { cx: 6, cy: 6, r: 3.6, fill: 'currentColor' }) })
 
 // Article HTML: built by buildArticle into this element, never assigned as markup.
 // A link opens outside the app, the way the plugin opens every outside link.
@@ -3076,18 +3948,23 @@ function SafeArticle({ html, base, ctx, className = 'hn-body' }) {
   return jsx('div', { ref, className, onClick: follow, onAuxClick: follow })
 }
 
-function NewsRow({ row, index, focused, withFeed, onOpen, onStar, onFocus }) {
-  const date = newsDate(row), meta = [withFeed ? row.feed : '', timeOf(date), row.author].filter(Boolean).join(' · '), tab = focused ? 0 : -1
-  return jsxs('article', { className: 'hn-row', 'data-news-index': index, 'data-read': row.isRead ? 'true' : 'false', tabIndex: tab, 'aria-label': `${row.isRead ? '' : 'Unread. '}${row.title}. ${meta}`,
-    onFocus, onClick: event => { if (!(event.target instanceof Element && event.target.closest('button'))) onOpen() }, children: [
-      jsx('span', { className: 'hn-dot', title: row.isRead ? undefined : 'Unread', children: UNREAD_DOT }),
-      jsxs('div', { className: 'hn-row-copy', children: [
-        jsx('h4', { className: 'hn-row-title', children: row.title }),
-        jsx('span', { className: 'hn-row-meta', children: meta }),
-        row.summary && jsx('p', { className: 'hn-row-sum', children: row.summary })
-      ] }),
-      jsx(IconAction, { icon: 'star', className: 'hn-star', tabIndex: tab, 'aria-pressed': row.starred, label: `${row.starred ? 'Unstar' : 'Star'} ${row.title}`, title: row.starred ? 'Unstar (s)' : 'Star (s)', onClick: onStar })
-    ] })
+function NewsRow({ row, index, focused, withFeed, lead = false, onOpen, onStar, onFocus }) {
+  const date = newsDate(row), from = withFeed ? row.feed : row.author, tab = focused ? 0 : -1, time = timeOf(date)
+  const star = jsx(IconAction, { icon: 'star', className: 'hn-star rd-star', tabIndex: tab, 'aria-pressed': row.starred, label: `${row.starred ? 'Unstar' : 'Star'} ${row.title}`, title: row.starred ? 'Unstar (s)' : 'Star (s)', onClick: onStar })
+  const dot = jsx('i', { className: 'hn-dot', title: row.isRead ? undefined : 'Unread', 'aria-hidden': true })
+  const shared = { 'data-news-index': index, 'data-read': row.isRead ? 'true' : 'false', tabIndex: tab, 'aria-label': `${row.isRead ? '' : 'Unread. '}${row.title}. ${[from, time].filter(Boolean).join(', ')}`,
+    onFocus, onClick: event => { if (!(event.target instanceof Element && event.target.closest('button'))) onOpen() } }
+  if (lead) return jsxs('article', { ...shared, className: 'hn-row hn-lead', children: [
+    jsx('h2', { className: 'hn-row-title', children: row.title }),
+    row.summary && jsx('p', { className: 'hn-row-sum', children: row.summary }),
+    jsxs('div', { children: [dot, jsx('span', { className: 'hn-row-meta', children: [from, dayLabel(date) === dayLabel(new Date()) ? time : `${dayLabel(date)}, ${time}`].filter(Boolean).join(', ') }), star] })
+  ] })
+  return jsxs('article', { ...shared, className: 'hn-row rd-row', title: row.title, children: [
+    jsx('span', { className: 'rd-mark', children: dot }),
+    jsx('h3', { className: 'hn-row-title', children: row.title }),
+    jsx('p', { className: 'hn-row-sum', children: row.summary }),
+    jsx('span', { className: 'rd-fact hn-row-from', children: from }), jsx('span', { className: 'rd-fact rd-day', children: time }), star
+  ] })
 }
 
 function ArticleView({ row, feed, news, owner, ctx, onBack, onStep, canPrevious, canNext, onRead, onStar, onOriginal }) {
@@ -3163,11 +4040,11 @@ function NewsAddFeed({ player, owner, onAdded, onPodcast, onClose }) {
     try { const record = await player.news.add(owner, { url, parsed: feed, etag, lastModified }); if (token === run.current) onAdded(record) }
     catch (error) { if (token === run.current) fail(feedMessage(error)) }
   }
-  // A podcast pasted here belongs in Podcast episodes.
+  // A podcast pasted here belongs in Podcasts.
   const toPodcasts = async () => {
     const token = ++run.current, { podcast, url } = phase
-    if (!podcast) { fail('That podcast could not be read for Podcast episodes.'); return }
-    if (player.feeds.feedsFor(owner).some(feed => sameAddress(feed.url, url))) { fail('That show is already in Podcast episodes.'); return }
+    if (!podcast) { fail('That podcast could not be read for Podcasts.'); return }
+    if (player.feeds.feedsFor(owner).some(feed => sameAddress(feed.url, url))) { fail('That show is already in Podcasts.'); return }
     setPhase({ ...phase, step: 'saving' })
     try { const record = await player.feeds.add(owner, { url, parsed: podcast }); if (token === run.current) onPodcast(record) }
     catch (error) { if (token === run.current) fail(feedMessage(error)) }
@@ -3177,7 +4054,7 @@ function NewsAddFeed({ player, owner, onAdded, onPodcast, onClose }) {
   const line = phase.step === 'checking' ? `Checking ${phase.host}…`
     : phase.step === 'choose' ? `${phase.host} lists ${plural(phase.options.length, 'feed')}. Choose one:`
     : phase.step === 'confirm' ? [phase.feed.title, plural(phase.feed.total, 'article'), phase.feed.format, kept(phase.feed)].filter(Boolean).join(' · ')
-    : phase.step === 'podcast' ? `${phase.feed.title} is a podcast with ${plural(phase.feed.total, 'episode')}. Podcasts are kept under Podcast episodes.`
+    : phase.step === 'podcast' ? `${phase.feed.title} is a podcast with ${plural(phase.feed.total, 'episode')}. Podcasts are kept under Podcasts.`
     : phase.step === 'saving' ? `Adding ${phase.feed.title}…`
     : phase.step === 'error' ? phase.message
     : 'The address of a news feed (RSS, Atom or JSON Feed), or of a site that links to one.'
@@ -3261,9 +4138,15 @@ function NewsView({ player, owner, ctx, initialFeed = null, onPodcastAdded }) {
   const scoped = []
   for (const feed of feeds) if (!selected || feed.id === selected.id) for (const item of s.items[feed.id] || []) scoped.push({ ...item, feedId: feed.id, feed: feedName(feed), isRead: !!s.read[item.id], starred: !!s.starred[item.id] })
   const q = query.trim().toLocaleLowerCase()
-  const visible = scoped.filter(row => (show === 'all' || show === 'unread' && (!row.isRead || kept.has(row.id)) || show === 'starred' && (row.starred || kept.has(row.id))) && (!q || row.title.toLocaleLowerCase().includes(q)))
+  const sorted = scoped.filter(row => (show === 'all' || show === 'unread' && (!row.isRead || kept.has(row.id)) || show === 'starred' && (row.starred || kept.has(row.id))) && (!q || row.title.toLocaleLowerCase().includes(q)))
     .sort((a, b) => (newsDate(b)?.getTime() || 0) - (newsDate(a)?.getTime() || 0) || a.title.localeCompare(b.title))
   const filterKey = [owner, feedId, show, q].join('\u0001')
+  // The newest story not yet read leads. Once it is opened it keeps its place, so the page is as it was on coming back.
+  const held = useRef({}), leads = show === 'all' && !q
+  if (held.current.key !== filterKey) held.current = { key: filterKey, id: null }
+  const first = leads ? sorted.find(row => row.id === held.current.id && row.isRead) || sorted.find(row => !row.isRead) || null : null
+  held.current.id = first?.id || null
+  const visible = first ? [first, ...sorted.filter(row => row !== first)] : sorted
   useEffect(() => { setLimit(NEWS_WINDOW); setFocus(-1); setKept(new Set()) }, [filterKey])
   const current = openId ? scoped.find(row => row.id === openId) || null : null
   useEffect(() => { if (openId && s.loaded && !current) setOpenId(null) })
@@ -3381,20 +4264,16 @@ function NewsView({ player, owner, ctx, initialFeed = null, onPodcastAdded }) {
     catch (e) { setError(feedMessage(e)) }
   }
   const pickMenu = action => { setMenu(false); action() }
-  const unread = scoped.filter(row => !row.isRead).length
-  const summary = selected
-    ? [plural(scoped.length, 'article'), `${unread} unread`, selected.refreshed ? `updated ${whenText(selected.refreshed)}` : ''].filter(Boolean).join(' · ')
-    : [plural(feeds.length, 'feed'), plural(scoped.length, 'article'), `${unread} unread`].join(' · ')
   const filtered = !!(q || show !== 'all')
   const clearFilters = () => { setQuery(''); setShow('all') }
   const shown = visible.slice(0, limit)
   const groups = []
-  for (let index = 0; index < shown.length; index++) {
+  for (let index = first ? 1 : 0; index < shown.length; index++) {
     const label = dayLabel(newsDate(shown[index])), last = groups[groups.length - 1]
     if (last && last.label === label) last.items.push(index); else groups.push({ label, items: [index] })
   }
   const counts = new Map()
-  for (const row of visible) { const label = dayLabel(newsDate(row)); counts.set(label, (counts.get(label) || 0) + 1) }
+  for (const row of visible) { if (row === first) continue; const label = dayLabel(newsDate(row)); counts.set(label, (counts.get(label) || 0) + 1) }
   const roving = focus >= 0 && focus < shown.length ? focus : 0
   const anyRefreshing = feeds.some(feed => s.refreshing.includes(feed.id))
   const emptyLine = !s.loaded ? jsx('p', { className: 'hel-empty', role: 'status', children: 'Loading News…' })
@@ -3408,25 +4287,28 @@ function NewsView({ player, owner, ctx, initialFeed = null, onPodcastAdded }) {
   if (current) return jsxs('div', { ref: root, className: 'hn', children: [fileInput, jsx(ArticleView, { row: current, feed: byId.get(current.feedId), news, owner, ctx,
     onBack: back, onStep: step, canPrevious: visible.findIndex(row => row.id === openId) > 0, canNext: (() => { const at = visible.findIndex(row => row.id === openId); return at >= 0 && at < visible.length - 1 })(),
     onRead: () => toggleRead(current), onStar: () => toggleStar(current), onOriginal: () => openOriginal(current) })] })
-  return jsxs('div', { ref: root, className: 'hn', children: [
+  const rowOf = (index, lead = false) => { const row = shown[index]; return jsx(NewsRow, { row, index, lead, focused: index === roving, withFeed: !selected, onFocus: event => { if (event.target === event.currentTarget) setFocus(index) },
+    onOpen: () => openRow(index), onStar: () => toggleStar(row) }, row.id) }
+  const picks = feeds.length > 0 && [
+    filtered && jsx('span', { className: 'hel-shown', role: 'status', children: `${visible.length} of ${scoped.length} shown` }, 'shown'), filtered && jsx(TextAction, { onClick: clearFilters, children: 'Clear filters' }, 'clear'),
+    jsx(Pick, { label: 'Feed', value: selected?.id || '', onChange: value => setFeedId(value || null), options: [['', 'All feeds'], ...feeds.map(feed => [feed.id, feed.error ? `${feedName(feed)} (not refreshed)` : feedName(feed)])] }, 'feed'),
+    jsx(Pick, { label: 'Show', value: show, onChange: setShow, options: NEWS_SHOW }, 'show'),
+    jsx(IconAction, { icon: 'checks', label: 'Mark all shown as read', disabled: !visible.some(row => !row.isRead), onClick: () => { const ids = visible.filter(row => !row.isRead).map(row => row.id); for (const id of ids) keep(id); news.setRead(ids, true) } }, 'mark')
+  ]
+  const part = (label, count, rows, at) => jsx(PagePart, { name: label, count, picks: at === 0 && picks, children: rows }, `${label}:${at}`)
+  return jsxs('div', { ref: root, className: 'hn rd', children: [
     fileInput,
-    jsxs('header', { className: 'hel-show', children: [
-      jsxs('div', { className: 'hel-show-text', children: [
-        jsx('h2', { className: 'hel-show-title', children: selected ? feedName(selected) : 'News' }),
-        feeds.length > 0 && jsx('p', { className: 'hel-show-sum', children: summary }),
-        selected?.error && scoped.length > 0 && jsx('p', { className: 'hel-show-sum hn-feed-problem', children: `Last refresh failed. ${selected.error}` })
-      ] }),
-      jsxs('div', { className: 'hel-acts', children: [
-        jsx(IconAction, { icon: 'plus', label: 'Add feed', 'aria-expanded': panel === 'add', onClick: () => setPanel(panel === 'add' ? null : 'add') }),
-        jsx(IconAction, { icon: 'refresh', className: refreshing ? 'hel-spin' : '', label: refreshing ? 'Refreshing' : selected ? `Refresh ${feedName(selected)}` : 'Refresh all feeds', title: refreshing ? 'Refreshing' : 'Refresh', disabled: refreshing || !feeds.length, onClick: refresh }),
-        jsxs('span', { className: 'hn-menu-wrap', children: [
-          jsx('button', { ref: moreRef, type: 'button', className: 'hel-icon-act', 'aria-label': 'More', title: 'More', 'aria-haspopup': 'menu', 'aria-expanded': menu, onClick: () => setMenu(!menu), children: jsx(Icon, { name: 'more' }) }),
-          menu && jsxs('div', { className: 'hn-menu', role: 'menu', 'aria-label': 'More', onKeyDown: menuKeys, children: [
-            jsxs('button', { type: 'button', role: 'menuitem', onClick: () => pickMenu(() => setPanel(panel === 'feeds' ? null : 'feeds')), children: [jsx(Icon, { name: 'list' }), jsx('span', { children: panel === 'feeds' ? 'Hide feeds' : 'Manage feeds' })] }),
-            jsx('hr', { 'aria-hidden': true }),
-            jsxs('button', { type: 'button', role: 'menuitem', onClick: () => pickMenu(() => fileRef.current?.click()), children: [jsx(Icon, { name: 'download' }), jsx('span', { children: 'Import OPML…' })] }),
-            jsxs('button', { type: 'button', role: 'menuitem', disabled: !feeds.length, onClick: () => pickMenu(exportFile), children: [jsx(Icon, { name: 'export' }), jsx('span', { children: 'Export OPML' })] })
-          ] })
+    jsxs('div', { className: 'rd-tools hel-acts', children: [
+      feeds.length > 0 && jsx(PageSearch, { label: selected ? `Search article titles in ${feedName(selected)}` : 'Search article titles', placeholder: 'Find an article', value: query, onChange: setQuery }),
+      jsx(IconAction, { icon: 'plus', label: 'Add feed', 'aria-expanded': panel === 'add', onClick: () => setPanel(panel === 'add' ? null : 'add') }),
+      jsx(IconAction, { icon: 'refresh', className: refreshing ? 'hel-spin' : '', label: refreshing ? 'Refreshing' : selected ? `Refresh ${feedName(selected)}` : 'Refresh all feeds', title: refreshing ? 'Refreshing' : 'Refresh', disabled: refreshing || !feeds.length, onClick: refresh }),
+      jsxs('span', { className: 'hn-menu-wrap', children: [
+        jsx('button', { ref: moreRef, type: 'button', className: 'hel-icon-act', 'aria-label': 'More', title: 'More', 'aria-haspopup': 'menu', 'aria-expanded': menu, onClick: () => setMenu(!menu), children: jsx(Icon, { name: 'more' }) }),
+        menu && jsxs('div', { className: 'hn-menu', role: 'menu', 'aria-label': 'More', onKeyDown: menuKeys, children: [
+          jsxs('button', { type: 'button', role: 'menuitem', onClick: () => pickMenu(() => setPanel(panel === 'feeds' ? null : 'feeds')), children: [jsx(Icon, { name: 'list' }), jsx('span', { children: panel === 'feeds' ? 'Hide feeds' : 'Manage feeds' })] }),
+          jsx('hr', { 'aria-hidden': true }),
+          jsxs('button', { type: 'button', role: 'menuitem', onClick: () => pickMenu(() => fileRef.current?.click()), children: [jsx(Icon, { name: 'download' }), jsx('span', { children: 'Import OPML…' })] }),
+          jsxs('button', { type: 'button', role: 'menuitem', disabled: !feeds.length, onClick: () => pickMenu(exportFile), children: [jsx(Icon, { name: 'export' }), jsx('span', { children: 'Export OPML' })] })
         ] })
       ] })
     ] }),
@@ -3436,50 +4318,18 @@ function NewsView({ player, owner, ctx, initialFeed = null, onPodcastAdded }) {
     panel === 'feeds' && jsx(NewsFeeds, { feeds, items: s.items, news, owner, onRemove: removeFeed, onClose: () => setPanel(null) }),
     noticeLine,
     error && jsx('p', { className: 'hel-error', role: 'alert', children: error }),
-    feeds.length > 0 && jsxs('label', { className: 'hel-searchrow', children: [jsx(Glyph, { d: GLYPHS.search, size: 14, width: 1.8 }), jsx('input', { className: 'hel-search', type: 'search', placeholder: selected ? `Search article titles in ${feedName(selected)}` : 'Search article titles', 'aria-label': 'Search article titles', value: query, onChange: event => setQuery(event.target.value) })] }),
-    feeds.length > 0 && jsxs('div', { className: 'hel-filterbar', role: 'group', 'aria-label': 'Filter articles', children: [
-      jsx(Pick, { label: 'Feed', value: selected?.id || '', onChange: value => setFeedId(value || null), options: [['', 'All feeds'], ...feeds.map(feed => [feed.id, feed.error ? `${feedName(feed)} (not refreshed)` : feedName(feed)])] }),
-      jsx(Pick, { label: 'Show', value: show, onChange: setShow, options: NEWS_SHOW }),
-      filtered && jsx(TextAction, { onClick: clearFilters, children: 'Clear filters' }),
-      jsx('span', { className: 'hel-grow', 'aria-hidden': true }),
-      filtered && jsx('span', { className: 'hel-shown', role: 'status', children: `${visible.length} of ${scoped.length} shown` }),
-      jsx(IconAction, { icon: 'checks', label: 'Mark all shown as read', disabled: !visible.some(row => !row.isRead), onClick: () => { const ids = visible.filter(row => !row.isRead).map(row => row.id); for (const id of ids) keep(id); news.setRead(ids, true) } })
-    ] }),
+    selected?.error && scoped.length > 0 && jsx('p', { className: 'rd-note hn-feed-problem', role: 'status', children: `Last refresh failed. ${selected.error}` }),
     jsxs('div', { className: 'hn-list', role: 'region', 'aria-label': 'Articles', children: [
-      emptyLine,
-      ...groups.map((group, at) => jsxs('section', { 'aria-label': group.label, children: [
-        jsxs('h3', { className: 'hel-month hn-day', children: [jsx('span', { children: group.label }), jsx('span', { className: 'hel-month-count', children: plural(counts.get(group.label), 'article') })] }),
-        ...group.items.map(index => { const row = shown[index]; return jsx(NewsRow, { row, index, focused: index === roving, withFeed: !selected, onFocus: event => { if (event.target === event.currentTarget) setFocus(index) },
-          onOpen: () => openRow(index), onStar: () => toggleStar(row) }, row.id) })
-      ] }, `${group.label}:${at}`)),
+      first && rowOf(0, true),
+      ...groups.map((group, at) => part(group.label, counts.get(group.label), group.items.map(index => rowOf(index)), at)),
+      !groups.length && feeds.length > 0 && part('Articles', visible.length, emptyLine, 0),
+      !feeds.length && emptyLine,
       limit < visible.length && jsx('p', { className: 'hel-window', children: jsx(TextAction, { onClick: () => setLimit(value => value + NEWS_WINDOW), children: `Show ${plural(Math.min(NEWS_WINDOW, visible.length - limit), 'more article')}` }) })
     ] })
   ] })
 }
 // END NEWS READER
 
-function EpisodePanel({ player, ctx }) {
-  const episode = useValue(player.episode)
-  const position = useValue(player.position)
-  const status = useValue(player.status)
-  const volume = useValue(player.volume)
-  const video = useRef(null)
-  useEffect(() => player.mountVideo(video.current), [player, episode])
-  const stamp = value => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`
-  if (!episode) return null
-  return jsxs('section', { className:'hel-now', 'aria-label': 'Podcast playback', children: [
-    jsx('div', {className:'hel-now-title', children: episode.title }),
-    jsx('div', { ref: video }),
-    jsx('div', {className:'hel-now-meta', role: 'status', children: status === 'error' ? 'Episode playback failed. Retry or open the source.' : `${status} · ${stamp(position.time)} / ${stamp(position.duration)}` }),
-    jsx('input', { type: 'range', min: 0, max: position.duration || 0, step: .1, value: position.time, disabled: !position.duration, 'aria-label': 'Seek episode', className: 'hel-range', style: { width: '100%', ...rangeFill(position.time, position.duration) }, onChange: e => player.seek(Number(e.target.value)) }),
-    jsxs('div', { className: 'hermes-radio-volume', children: [
-      jsx(SmallAction, { label: status === 'playing' ? 'Pause episode' : 'Resume episode', icon: status === 'playing' ? icons.Pause : icons.Play, className: 'hel-solid', onClick: player.toggle }),
-      jsx('input', { type: 'range', className: 'hel-range hel-vol', style: rangeFill(volume, 100), min: 0, max: 100, value: volume, 'aria-label': 'Episode volume', onChange: e => player.setVolume(Number(e.target.value)) }),
-      episode.source && jsx('a', { href: episode.source, target: '_blank', rel: 'noopener noreferrer', onClick: e => { e.preventDefault(); void ctx.os.openExternal(episode.source) }, children: 'Source ↗' })
-    ] }),
-    jsx('button', { type: 'button',className:'hel-return', onClick: () => player.stop(), children: 'Return to radio' })
-  ] })
-}
 // BEGIN SIDEBAR AUDIO
 // The Audio section of the Workspace sidebar: what is on, one meter, the controls for it, then what to put on next.
 // These are the player's only controls: nothing sits in the status bar. What is playing goes on while the sidebar is closed.
@@ -3528,10 +4378,10 @@ function AudButton({ d, label, className = '', busy = false, ...rest }) {
   return jsx('button', { type: 'button', className: `aud-act ${className}`, 'aria-label': label, title: label, ...rest,
     children: busy ? jsx(GlyphSpinner, { ariaLabel: label }) : jsx('svg', { viewBox: '0 0 24 24', 'aria-hidden': true, focusable: 'false', children: jsx('path', { d }) }) })
 }
-function AudRow({ title, sub, hint = title, on, playing, label, ...rest }) {
+function AudRow({ title, sub, hint = title, on, playing, label, icon, cover, ...rest }) {
   return jsx('li', { children: jsxs('button', { type: 'button', className: 'aud-row', 'aria-current': on ? 'true' : undefined, 'aria-label': label, title: hint, ...rest, children: [
-    jsxs('span', { className: 'aud-row-copy', children: [jsx('span', { className: 'aud-row-title', children: title }), sub && jsx('span', { className: 'aud-row-sub', children: sub })] }),
-    jsx('span', { className: 'aud-row-mark', 'aria-hidden': true, children: on && playing ? jsxs('i', { className: 'aud-beat', children: [jsx('b', {}), jsx('b', {}), jsx('b', {})] }) : jsx('svg', { viewBox: '0 0 24 24', children: jsx('path', { d: ICON.play }) }) })
+    jsx('span', { className: 'aud-row-mark', 'aria-hidden': true, children: on && playing ? jsxs('i', { className: 'aud-beat', children: [jsx('b', {}), jsx('b', {}), jsx('b', {})] }) : cover ? jsx(Cover, { ...cover, size: 20 }) : jsx('svg', { className: icon ? 'aud-line' : undefined, viewBox: '0 0 24 24', children: jsx('path', { d: ICON[icon || 'play'] }) }) }),
+    jsxs('span', { className: 'aud-row-copy', children: [jsx('span', { className: 'aud-row-title', children: title }), sub && jsx('span', { className: 'aud-row-sub', children: sub })] })
   ] }) })
 }
 function RadioPicks({ player }) {
@@ -3544,45 +4394,39 @@ function RadioPicks({ player }) {
     return jsx(AudRow, { title: item.name, hint: [item.name, item.provider].filter(Boolean).join(', '), on, playing, label: `${playing ? 'Pause' : 'Play'} ${item.name}`, onClick: () => on ? player.toggle() : void player.play(item) }, item.id)
   }) })
 }
-const left = row => { const p = row.progress || {}; return p.time > 0 && p.duration > p.time ? `${Math.max(1, Math.round((p.duration - p.time) / 60))} min left` : row.duration ? `${Math.max(1, Math.round(row.duration / 60))} min` : '' }
-// What was begun comes first, the latest listened to at the top; then the newest not yet played.
-function episodePicks(rows, count = 4) {
-  const time = row => Date.parse(row.published || '') || 0
-  const begun = rows.filter(row => progressState(row) === 'progress').sort((a, b) => (b.progress?.updatedAt || b.progress?.at || 0) - (a.progress?.updatedAt || a.progress?.at || 0) || time(b) - time(a))
-  return [...begun, ...rows.filter(row => progressState(row) === 'unplayed').sort((a, b) => time(b) - time(a))].slice(0, count)
-}
-function EpisodePicks({ player }) {
+// The shows, by name; a press opens the side view on its episodes, as a playlist does on its songs.
+function ShowPicks({ player, browse }) {
   const profile = useValue(host.state.profile), connection = useValue(host.state.connectionId), owner = JSON.stringify([connection || 'local', profile])
-  const active = useValue(player.episode), status = useValue(player.status)
-  const [pending, setPending] = useState(null), [error, setError] = useState('')
-  useValue(player.feeds.state)
-  useEffect(() => { void player.feeds.load() }, [player])
+  const active = useValue(player.episode), status = useValue(player.status), kept = useValue(player.feeds.state)
+  useEffect(() => { void player.feeds.refreshStale(owner) }, [owner, player])
   const list = useQuery({ queryKey: ['pm-radio-podcasts', 'library', owner], queryFn: () => libraryRequest('list', owner), staleTime: 0, retry: false, refetchOnWindowFocus: false })
   useEffect(() => { const refresh = event => { if (event.detail?.owner === owner) void list.refetch?.() }; window.addEventListener('hermes-rss-library-changed', refresh); return () => window.removeEventListener('hermes-rss-library-changed', refresh) }, [owner, list.refetch])
-  const rows = [...(list.data?.episodes || []), ...player.feeds.rows(owner)]
-  // The choice is made when the list comes, not at every tick of what is playing, so rows do not trade places.
-  const picks = episodePicks(rows), known = rows.find(row => row.id === active?.id)
-  if (known && !picks.some(row => row.id === known.id)) picks.splice(3, 1, known)
-  const play = async row => {
-    if (pending) return
-    if (active?.id === row.id && status !== 'ended' && status !== 'error') { player.toggle(); return }
-    setPending(row.id); setError('')
-    try { await playRow(player, owner, row, { restart: progressState(row) === 'played' }) } catch (e) { setError(e.message) } finally { setPending(null) }
-  }
-  if (!picks.length) return jsx('p', { className: 'aud-note', children: list.isLoading ? 'Finding episodes…' : rows.length ? 'You are all caught up.' : 'No episodes yet. Add a show in the library.' })
+  const rows = [...(list.data?.episodes || []), ...player.feeds.rows(owner)], shows = showsOf(rows, player.feeds.feedsFor(owner)), playing = rows.find(row => row.id === active?.id)?.feedId
+  if (!shows.length && kept.loaded) return jsx('ul', { className: 'aud-list', children: jsx(AudRow, { icon: 'plus', title: 'Find a show', label: 'Find a show', onClick: () => host.navigate('/media?tab=podcasts') }) })
+  if (!shows.length) return jsx('p', { className: 'aud-note', children: 'Finding your shows…' })
+  return jsx('ul', { className: 'aud-list', children: shows.slice(0, 8).map(show => jsx(AudRow, { title: show.title, hint: `${show.title}, ${plural(show.count, 'episode')}`, label: `Episodes of ${show.title}`, on: playing === show.id, playing: status === 'playing', cover: { art: kept.art[show.id], title: show.title }, 'data-side-view': '', onClick: () => browse(show) }, show.id)) })
+}
+// The starred playlists; a press opens the side view on its songs. Up to eight; the rest are a press on All music away.
+function MusicPicks({ player, browse }) {
+  const store = player.playlists, s = useValue(store.state), control = useValue(store.control), episode = useValue(player.episode), status = useValue(player.status)
+  const on = list => s.taste?.list === list.id && episode?.id === `song:${s.taste.song}`
+  useEffect(() => { void store.load() }, [store])
+  const picks = store.starred().slice(0, 8)
+  if (!s.loaded) return null
   return jsxs('div', { children: [
-    jsx('ul', { className: 'aud-list', children: picks.map(row => { const on = active?.id === row.id
-      return jsx(AudRow, { title: row.title, sub: [row.feed, pending === row.id ? 'Starting' : left(row)].filter(Boolean).join(', '), on, playing: on && status === 'playing', label: `${on && status === 'playing' ? 'Pause' : 'Play'} ${row.title}`, onClick: () => void play(row) }, row.id) }) }),
-    error && jsx('p', { className: 'aud-note', role: 'alert', children: error })
+    picks.length > 0 && jsx('ul', { className: 'aud-list', children: picks.map(list => jsx(AudRow, { title: list.title, hint: [list.title, playlistFacts(list)].filter(Boolean).join(', '), label: `Songs of ${list.title}`, on: on(list), playing: status === 'playing', cover: { art: s.art[list.id], title: list.title }, 'data-side-view': '', onClick: () => browse(list) }, list.id)) }),
+    !picks.length && (s.lists.length ? jsx('p', { className: 'aud-note', children: 'Star a playlist to keep it here.' })
+      : jsx('ul', { className: 'aud-list', children: jsx(AudRow, { icon: 'plus', title: 'Add a playlist', label: 'Add a playlist', onClick: () => host.navigate('/media?tab=music') }) })),
+    control && jsx('div', { className: 'aud-mac', children: jsx(MacMusicPicks, { player, browse }) })
   ] })
 }
-function MusicPicks({ player, browse }) {
+function MacMusicPicks({ player, browse }) {
   const music = useMacMusic(player.music), quiet = work => { try { Promise.resolve(work()).catch(() => {}) } catch {} }
   if (!music.connected) return jsxs('div', { children: [jsx('p', { className: 'aud-note', children: music.error || 'Play from the Music app on this Mac.' }), jsx('button', { type: 'button', className: 'aud-more', disabled: music.pending, onClick: () => quiet(() => player.music.connect()), children: music.pending ? 'Connecting…' : 'Connect Music' })] })
   if (!music.selected.length) return jsx('p', { className: 'aud-note', children: 'Choose the playlists to keep here in the library.' })
   return jsx('ul', { className: 'aud-list', children: music.selected.slice(0, 5).map(list => jsx(AudRow, { title: list.name, on: music.owned?.playlistId === list.id, playing: music.owned?.playlistId === list.id && music.now?.state === 'playing', label: `Open ${list.name}`, onClick: () => { browse(); quiet(() => player.music.browse(list.id)) } }, list.id)) })
 }
-const SOURCES = [['stations', 'Radio', 'All stations'], ['episodes', 'Podcasts', 'All episodes'], ['music', 'Music', 'All music']]
+const SOURCES = [['stations', 'Radio', 'All stations'], ['episodes', 'Podcasts', 'All podcasts'], ['music', 'Music', 'All music']]
 function SidebarAudio({ player, ctx }) {
   const t = usePluginI18n(ID)
   const shows = useSidebarShows(player)
@@ -3592,25 +4436,30 @@ function SidebarAudio({ player, ctx }) {
   const video = useRef(null)
   useEffect(() => shows ? player.mountVideo(video.current) : undefined, [player, episode, shows])
   const pick = id => { setSource(id); ctx.storage.set('sidebar.source', id) }
-  const browse = () => { player.libraryTab.set(source); player.open.set(true) }
+  const browse = list => { player.libraryTab.set(source); player.sideList.set(list ? { tab: source, id: list.id } : null); player.open.set(true) }
   const active = status === 'live' || status === 'playing' || status === 'connecting', busy = status === 'connecting', failed = status === 'error'
   const native = music.connected && !active && music.owned && music.now?.trackId === music.owned.trackId ? music.now : null
   const playing = native ? native.state === 'playing' : active
   const control = (action, value) => { void player.music.control(action, value).catch(() => {}) }
   const title = native ? native.title : episode ? episode.title : station.name
   const under = failed ? (episode ? `This ${episode.id.startsWith('site:') ? 'recording' : 'episode'} stopped. Press play to try again.` : 'This station is not answering. Press play to try again.')
-    : native ? native.artist : episode ? null : status === 'elsewhere' ? 'Playing in another window'
+    : native ? native.artist : episode ? episode.show || null : status === 'elsewhere' ? 'Playing in another window'
     : onAir.title ? jsxs('span', { children: [onAir.artist && (onAir.url ? jsx('a', { href: onAir.url, target: '_blank', rel: 'noopener noreferrer', title: `About ${onAir.artist}`, onClick: event => { event.preventDefault(); void ctx.os.openExternal(onAir.url) }, children: onAir.artist }) : onAir.artist), onAir.artist && ', ', onAir.title] })
     : station.provider || t('liveRadio')
   const span = native ? { time: native.time, duration: native.duration } : episode ? position : null
+  const picture = !native && episode?.picture
   const seek = value => native ? control('seek', value) : player.seek(value)
-  const step = by => native ? control(by > 0 ? 'next' : 'previous') : episode ? player.seek(position.time + (by > 0 ? 30 : -15)) : player.step(by)
-  const names = native ? ['Previous track', 'Next track'] : episode ? ['Back 15 seconds', 'Ahead 30 seconds'] : ['Previous station', 'Next station']
+  const song = !native && episode?.whole
+  const step = by => native ? control(by > 0 ? 'next' : 'previous') : song ? player.skip(by) : episode ? player.seek(position.time + (by > 0 ? 30 : -15)) : player.step(by)
+  const names = native ? ['Previous track', 'Next track'] : song ? ['Previous song', 'Next song'] : episode ? ['Back 15 seconds', 'Ahead 30 seconds'] : ['Previous station', 'Next station']
   const verb = failed ? 'Try again' : playing ? 'Pause' : 'Play'
   return jsxs('div', { className: 'aud', 'data-tour': 'radio-player', 'data-radio-status': status, children: [
-    jsxs('div', { className: 'aud-now', role: 'group', 'aria-label': t('nowPlaying'), children: [
-      jsx('p', { className: 'aud-title', title, children: title }),
-      under && jsx('p', { className: 'aud-under', role: 'status', children: under })
+    jsxs('div', { className: 'aud-now', role: 'group', 'aria-label': t('nowPlaying'), 'data-art': picture ? '' : undefined, children: [
+      picture && jsx('img', { className: 'aud-art', src: picture, alt: '', onError: event => { event.currentTarget.hidden = true } }, picture),
+      jsxs('div', { children: [
+        jsx('p', { className: 'aud-title', title, children: title }),
+        under && jsx('p', { className: 'aud-under', role: 'status', children: under })
+      ] })
     ] }),
     jsx('div', { ref: video, className: 'aud-video' }),
     jsx(Meter, { player, live: status === 'live' || status === 'playing' }),
@@ -3619,9 +4468,9 @@ function SidebarAudio({ player, ctx }) {
       jsxs('div', { className: 'aud-times', children: [jsx('span', { children: clock(span.time) }), jsx('span', { children: span.duration ? `-${clock(span.duration - span.time)}` : '' })] })
     ] }),
     jsxs('div', { className: 'aud-controls', children: [
-      jsx(AudButton, { d: episode && !native ? SKIP.back : SKIP.previous, label: names[0], className: episode && !native ? '' : 'aud-solid', onClick: () => step(-1) }),
+      jsx(AudButton, { d: episode && !native && !song ? SKIP.back : SKIP.previous, label: names[0], className: episode && !native && !song ? '' : 'aud-solid', onClick: () => step(-1) }),
       jsx(AudButton, { d: playing ? ICON.pause : ICON.play, label: `${verb}: ${title}`, className: `aud-play ${playing ? '' : 'aud-solid'}`, busy, onClick: () => native ? control(playing ? 'pause' : 'resume') : player.toggle() }),
-      jsx(AudButton, { d: episode && !native ? SKIP.ahead : SKIP.next, label: names[1], className: episode && !native ? '' : 'aud-solid', onClick: () => step(1) }),
+      jsx(AudButton, { d: episode && !native && !song ? SKIP.ahead : SKIP.next, label: names[1], className: episode && !native && !song ? '' : 'aud-solid', onClick: () => step(1) }),
       jsxs('div', { className: 'aud-volume', children: [
         jsx(AudButton, { d: (native ? native.volume : volume) ? SKIP.volume : SKIP.muted, label: volume ? 'Mute' : 'Unmute', disabled: Boolean(native), onClick: player.mute }),
         jsx('input', { type: 'range', className: 'aud-range', style: rangeFill(native ? native.volume : volume, 100), min: 0, max: 100, step: 1, value: native ? native.volume : volume, 'aria-label': t('volume'), onChange: event => native ? control('volume', Number(event.target.value)) : player.setVolume(Number(event.target.value)) })
@@ -3632,10 +4481,10 @@ function SidebarAudio({ player, ctx }) {
       if (to < 0) return
       event.preventDefault(); pick(SOURCES[to][0]); event.currentTarget.querySelectorAll('[role=tab]')[to]?.focus()
     }, children: SOURCES.map(([id, name]) => jsx('button', { type: 'button', role: 'tab', 'aria-selected': source === id, tabIndex: source === id ? 0 : -1, onClick: () => pick(id), children: name }, id)) }),
-    jsx('div', { role: 'tabpanel', 'aria-label': SOURCES.find(([id]) => id === source)[1], children: source === 'episodes' ? jsx(EpisodePicks, { player }) : source === 'music' ? jsx(MusicPicks, { player, browse }) : jsx(RadioPicks, { player }) }),
+    jsx('div', { role: 'tabpanel', 'aria-label': SOURCES.find(([id]) => id === source)[1], children: source === 'episodes' ? jsx(ShowPicks, { player, browse }) : source === 'music' ? jsx(MusicPicks, { player, browse }) : jsx(RadioPicks, { player }) }),
     jsxs(Popover, { open: shows && open, onOpenChange: value => { if (value) browse(); else player.open.set(false) }, children: [
       jsx(PopoverTrigger, { asChild: true, children: jsx('button', { type: 'button', className: 'aud-more', children: SOURCES.find(([id]) => id === source)[2] }) }),
-      jsx(PopoverContent, { side: 'left', align: 'end', sideOffset: 14, className: 'hermes-radio-panel', 'aria-label': t('radio'), 'data-tour': 'radio-panel', children: jsx(EpisodeLibrary, { player, ctx, initialTab: libraryTab }) })
+      jsx(PopoverContent, { side: 'left', align: 'end', sideOffset: 14, className: 'hermes-radio-panel', onInteractOutside: event => { if (event.detail?.originalEvent?.target?.closest?.('[data-side-view]')) event.preventDefault() }, 'aria-label': t('radio'), 'data-tour': 'radio-panel', children: jsx(EpisodeLibrary, { player, ctx, initialTab: libraryTab }) })
     ] })
   ] })
 }

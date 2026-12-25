@@ -1,6 +1,8 @@
 // Hermes Desktop plugin `workbench`: Artifacts at /drive and a doc at /spaces?page=…, plus the Ask and
 // UniversalPropose rails shared with the artifact viewer through globalThis.hermesWorkbench (see ../CONTRACT.md).
-import { host, PALETTE_AREA } from '@hermes/plugin-sdk';
+import { createSiteAudio } from './site-audio.mjs';
+import { createSiteShows } from './site-shows.mjs';
+import { host as appHost, PALETTE_AREA } from '@hermes/plugin-sdk';
 import * as sdk from '@hermes/plugin-sdk';
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNAVAILABLE, createApi, ownerKey, ownerOk, readError } from './api.mjs';
@@ -36,6 +38,12 @@ import { CAN_READ } from './books/library.mjs';
 import { BookTab, BooksRoute } from './books/reader.mjs';
 import { BOOKS_ROUTE, BOOKS_TAB, buildBooksRoute } from './books/route.mjs';
 import { createBookTabs } from './books/tabs.mjs';
+import { createHomeLink, homeHost, homeRest } from '../../../_shared/home-link.mjs';
+import { awayText } from './home-pick.mjs';
+
+// Artifacts' link to its home computer, and the app's host as seen through it. Everything here takes its store from
+// `host`; `appHost` is for what belongs to a chat of this computer.
+const link = createHomeLink(), host = homeHost(appHost,link);
 
 // A doc just made opens ready to type. It is made on /drive and opens on /spaces, which the app draws as two pages.
 const intent = {current:null};
@@ -59,10 +67,12 @@ function ReadOnly({api, reason}) {
     h('button',{type:'button', className:'wb-btn', disabled:state === 'busy', onClick:() => void run()},state === 'busy' ? 'Exporting…' : 'Export docs')));
 }
 
-function Unavailable({onRetry, checking}) {
+function Unavailable({onRetry, checking, problem}) {
+  const home = link.get();
   return h('div',{className:'wb__inner'},h('h1',{className:'wb__title'},'Artifacts'),
-    h('p',{className:'wb-state wb-state--big', role:'alert', 'data-unavailable':''},h('span',null,`${UNAVAILABLE}.`),
-      h('button',{type:'button', className:'wb-btn', disabled:checking, onClick:onRetry},checking ? 'Checking…' : 'Retry')));
+    h('p',{className:'wb-state wb-state--big', role:'alert', 'data-unavailable':''},h('span',null,home ? awayText(home,problem) : `${UNAVAILABLE}.`),
+      h('button',{type:'button', className:'wb-btn', disabled:checking, onClick:onRetry},checking ? 'Checking…' : 'Retry'),
+      home && h('button',{type:'button', className:'wb-btn', onClick:() => link.set(null)},'Use this Mac’s')));
 }
 
 // Everything below the owner check. It is remounted when the owner changes, so no Page text, draft,
@@ -85,7 +95,7 @@ function Workbench({ctx, api, route, tabs, siteTabs, panel}) {
     return () => { live = false };
   },[attempt]);
   const app = useMemo(() => ({
-    ctx, host, api, siteTabs, panel, caps:caps ?? new Set(), routeFor:routeForNode, bookLimits:offer?.bookLimits ?? null, driveLimits:offer?.driveLimits ?? null,
+    ctx, host, api, siteTabs, panel, home:{link, appHost}, caps:caps ?? new Set(), routeFor:routeForNode, bookLimits:offer?.bookLimits ?? null, driveLimits:offer?.driveLimits ?? null,
     // Read-only: the store is shown and exported, and no control that would write is drawn.
     readOnly:offer ? offer.mode !== 'write' : true, can:name => Boolean(caps?.has(name)),
     setDown:problem => { guard.current = null; setDown(problem) },
@@ -103,7 +113,7 @@ function Workbench({ctx, api, route, tabs, siteTabs, panel}) {
     takeIntent(id) { const hit = intent.current?.edit === id; if (hit) intent.current = null; return hit }
   }),[ctx,api,offer,tabs,siteTabs,panel]);
   let view = null;
-  if (down) view = h(Unavailable,{checking, onRetry:() => { setOffer(null); setAttempt(n => n + 1) }});
+  if (down) view = h(Unavailable,{checking, problem:down, onRetry:() => { setOffer(null); setAttempt(n => n + 1) }});
   else if (!caps) view = h('div',{className:'wb__inner'},h('p',{className:'wb-state wb-state--big', role:'status'},'Opening Artifacts…'));
   else if (route.view === 'drive') view = h(DriveHome,{route});
   else if (route.view === 'drive-file') view = h(DriveFileView,{fileId:route.file, rev:route.rev, key:route.file});
@@ -130,7 +140,7 @@ export default {
   id:'workbench',
   name:'Artifacts',
   register(ctx) {
-    const api = createApi(ctx,host);
+    const api = createApi({rest:homeRest('workbench',(path, options) => ctx.rest(path,options),link)},host,{link});
     const driveApi = createDriveApi(api);
     // Book tabs (books/tabs.mjs): a book opens in its own top-level tab, through host.openWorkspace where the app has it.
     const tabs = createBookTabs({host, storage:ctx.storage, owner:() => ownerKey(api.owner()), render:tab => h(BookTab,{ctx, api, host, tab}),
@@ -141,7 +151,18 @@ export default {
     // The side panel (drive-panel.mjs): a site or a doc beside the chat, in the Browser's column.
     const panel = createDrivePanel({host, onFront, owner:() => ownerKey(api.owner()), lead:panelLead, render:tab => h(PanelTab,{ctx, api, host, tab, panel, siteTabs, showBook:spec => { if (tabs.supported()) void tabs.open(spec); else host.navigate(buildBooksRoute(spec)) }})});
     const stopNews = listenForNews(host), stopNav = offerNavRow(ctx,{path:DRIVE_ROUTE});
-    registerSiteCard(ctx,{api, drive:driveApi, siteTabs, panel, host});
+    // A card in a chat points at what that chat made, which lies on the chat's own computer. While Artifacts is linked to
+    // a home elsewhere the cards read and open it there, with a set of their own; without a link the two are one.
+    let chatSet = null;
+    const chatSide = () => {
+      if (chatSet) return chatSet;
+      const api = createApi(ctx,appHost), drive = createDriveApi(api), owner = () => ownerKey(api.owner());
+      const siteTabs = createSiteTabs({host:appHost, owner, render:tab => h(SiteTab,{ctx, api, host:appHost, tab, extra:tab.extra ??= () => ({place:'tab', panel, closeTab:() => siteTabs.close(tab.fileId)})})});
+      const panel = createDrivePanel({host:appHost, owner, lead:panelLead, render:tab => h(PanelTab,{ctx, api, host:appHost, tab, panel, siteTabs, showBook:() => {}})});
+      return chatSet = {api, drive, siteTabs, panel, host:appHost};
+    };
+    ctx.onDispose?.(() => { chatSet?.siteTabs.dispose(); chatSet?.panel.dispose(); chatSet?.api.dispose() });
+    registerSiteCard(ctx,{link, deps:() => link.get() ? chatSide() : {api, drive:driveApi, siteTabs, panel, host}});
     ctx.register({id:'drive', area:'routes', title:'Artifacts', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Artifacts'})});
     ctx.register({id:'spaces', area:'routes', title:'Doc', data:{path:ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Doc'})});
     // The book reader's route: an app without tabs reads there; with tabs, an old link to it opens the book's tab.
@@ -205,8 +226,11 @@ export default {
     ];
     // Its own things in the app's Browser: cards on the start page, titles in the address field (browser-library.mjs).
     const stopLibrary = offerToBrowser(ctx,{api, drive:driveApi, pictures, host, title:'Artifacts', openBeside:spec => panel.open(spec), showBook});
+    const shows = createSiteShows({drive:driveApi, audio:fileId => createSiteAudio({drive:driveApi, fileId, owner:() => JSON.stringify([host.state?.connectionId?.get() || 'local',host.state?.profile?.get()])})});
     const handshake = {
       v:1,
+      // Whose store all of this is: the home computer chosen on this device, else the window's connection.
+      owner:() => api.owner(),
       capabilities:async () => [...(await offered())].sort(),
       AskRail:SharedAskRail,
       UniversalProposeRail:SharedUniversalProposeRail,
@@ -222,6 +246,8 @@ export default {
         chosen:() => readChosen(ctx.storage),
         set:(bookId, coverId) => writeChosen(ctx.storage,{...readChosen(ctx.storage), [bookId]:coverId})
       },
+      // Sites whose sounds are a show, for Radio + Podcasts (site-shows.mjs).
+      shows:{list:shows.list, picture:shows.picture, play:shows.play},
       drive:{
         tree:driveApi.tree,
         items:driveApi.items,
@@ -251,6 +277,6 @@ export default {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('hermes:drive-changed'));
     const stopRoom = readingRoom(ctx.storage).recover();
     ctx.onDispose?.(() => { stopRoom?.(); readingRoom(ctx.storage).dispose() });
-    ctx.onDispose?.(() => { if (globalThis.hermesWorkbench === handshake) delete globalThis.hermesWorkbench; asked += 1; stopWatching(); dropSaves(); dropBooks(); tabs.dispose(); siteTabs.dispose(); stopNews(); stopKept.forEach(stop => stop()); stopNav(); stopLibrary(); panel.dispose(); api.dispose() });
+    ctx.onDispose?.(() => { shows.dispose(); if (globalThis.hermesWorkbench === handshake) delete globalThis.hermesWorkbench; asked += 1; stopWatching(); dropSaves(); dropBooks(); tabs.dispose(); siteTabs.dispose(); stopNews(); stopKept.forEach(stop => stop()); stopNav(); stopLibrary(); panel.dispose(); api.dispose() });
   }
 };

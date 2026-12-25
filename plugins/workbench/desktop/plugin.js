@@ -1,7 +1,66 @@
-// src/index.mjs
-import { host as host4, PALETTE_AREA } from "@hermes/plugin-sdk";
-import * as sdk3 from "@hermes/plugin-sdk";
-import { createElement as h35, useCallback as useCallback13, useEffect as useEffect27, useLayoutEffect as useLayoutEffect15, useMemo as useMemo19, useRef as useRef26, useState as useState28 } from "react";
+// src/site-audio.mjs
+var PLAYER = "hermes:rss-radio:v1";
+var REPORT = "hermes:site-sound:v1";
+var refuse = (code, message) => Object.assign(Error(message), { code });
+var PICTURE = /^[^:?#]+\.(?:png|jpe?g|webp)$/i;
+var blobOf = (out) => new Blob([Uint8Array.from(atob(out.data), (letter) => letter.charCodeAt(0))], { type: out.mime });
+var seconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+function createSiteAudio({ drive, fileId, owner, target = globalThis.window }) {
+  const prefix = `site:${fileId}:`;
+  let wanted = 0, closed = false;
+  const tell = (detail) => {
+    let answer = null;
+    target.dispatchEvent(new CustomEvent(PLAYER, { detail: { version: 1, ...detail, respond: (value) => {
+      answer = value;
+    } } }));
+    return answer;
+  };
+  const sound = (path, what, at) => {
+    const answer = tell({ kind: "sound", id: prefix + path, do: what, at });
+    if (!answer?.ok) throw refuse("no_player", "There is no player for this here.");
+    return { path, state: answer.state, time: answer.time, duration: answer.duration };
+  };
+  const pictureOf = async (path) => {
+    if (typeof path !== "string" || path.length > 1024 || !PICTURE.test(path)) return null;
+    try {
+      const out = await drive.siteRead(fileId, path);
+      return typeof out?.data === "string" && /^image\//.test(out.mime) ? blobOf(out) : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    async do(value) {
+      const path = String(value?.path ?? ""), at = seconds(value?.at);
+      if (path.length > 1024 || !/^[^:?#]+\.(?:mp3|m4a)$/i.test(path)) throw refuse("invalid_input", "Not a sound file of this site.");
+      if (value.do !== "play") {
+        if (!["state", "pause", "seek"].includes(value.do)) throw refuse("invalid_input", "Unknown request.");
+        if (value.do === "pause") wanted += 1;
+        return sound(path, value.do, at);
+      }
+      const mine = wanted += 1, now = sound(path, "state");
+      if (now.state !== "idle") return sound(path, "play", at);
+      const [out, picture] = await Promise.all([drive.siteRead(fileId, path), pictureOf(value.image)]);
+      if (mine !== wanted || closed) return sound(path, "state");
+      if (typeof out?.data !== "string" || !/^audio\//.test(out.mime)) throw refuse("unavailable", "That file is not available.");
+      const title = String(value.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || path.split("/").at(-1);
+      const taken = tell({ kind: "episode", owner: owner(), id: prefix + path, title, mediaType: out.mime, blob: blobOf(out), picture, resumeAt: at ?? now.time });
+      if (!taken?.ok) throw refuse("unavailable", "It could not be played.");
+      return sound(path, "state");
+    },
+    // hear({path, state, time, duration}) for this site's sounds, until the returned function is called.
+    listen(hear) {
+      const on = ({ detail }) => {
+        if (typeof detail?.id === "string" && detail.id.startsWith(prefix)) hear({ path: detail.id.slice(prefix.length), state: detail.state, time: detail.time, duration: detail.duration });
+      };
+      target.addEventListener(REPORT, on);
+      return () => target.removeEventListener(REPORT, on);
+    },
+    close() {
+      closed = true;
+    }
+  };
+}
 
 // src/api.mjs
 var OWNER_PROFILE = "default";
@@ -22,7 +81,7 @@ var ApiError = class extends Error {
 };
 function readError(error) {
   if (error instanceof ApiError) return error;
-  const text = String(error?.message ?? error ?? ""), match = /^(\d{3}):\s*([\s\S]*)$/.exec(text);
+  const text = String(error?.message ?? error ?? "").replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, ""), match = /^(\d{3}):\s*([\s\S]*)$/.exec(text);
   if (!match && UPLOAD_REFUSED.test(text)) return new ApiError("upload_unsupported", "Uploads are not available on this connection.", { retryable: false });
   if (!match) return new ApiError("offline", UNAVAILABLE, { unreachable: true, retryable: true });
   const status = Number(match[1]);
@@ -50,7 +109,7 @@ function newRefId() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return "ref_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
-function createApi(ctx, host5) {
+function createApi(ctx, host5, { link: link2 = null } = {}) {
   let epoch = 0;
   const watchers2 = /* @__PURE__ */ new Set();
   const bump = () => {
@@ -82,6 +141,10 @@ function createApi(ctx, host5) {
     ownerOk: () => ownerOk(host5),
     epoch: () => epoch,
     owner: () => ownerOf(host5),
+    // The home computer chosen on this device, {id, label}, or null. A chat may use what Artifacts holds when both are on
+    // the same computer, or when the person has chosen this home for the chats of this one.
+    home: () => link2?.get() ?? null,
+    forChat: (owner) => link2?.get() ? ownerAllowed(owner) : sameOwner(owner, ownerOf(host5)),
     // For in-memory caches: changes with every owner change, so A → B → A never finds A's old answers either.
     cacheKey: () => `${epoch}\0${ownerKey(ownerOf(host5))}`,
     onOwnerChange(fn) {
@@ -103,6 +166,1204 @@ function createApi(ctx, host5) {
     canvasRevision: (canvasId, revision, body = false) => call(`/canvas/${id(canvasId)}/revisions/${id(revision)}${body ? "?body=true" : ""}`)
   };
 }
+
+// ../../_shared/kept-pictures.mjs
+var SLOT = /* @__PURE__ */ Symbol.for("hermes.keptPictures.v1");
+var EARLY = 700;
+var SETTLED = 2600;
+var AGAIN = 1500;
+var TRIES = 8;
+var IN_MEMORY = 160;
+var ASK = 40;
+var OLD = 36e5;
+var DOUBT = 6e5;
+var SPLIT = "";
+var OVER = ".pm-peek[data-open],.chat-peek[data-open],[data-radix-popper-content-wrapper],[role=dialog],[role=menu],[role=tooltip]";
+var docKind = (kind4) => kind4 === "canvas" || kind4 === "document" || kind4 === "publication" ? "doc" : kind4;
+function createKeeper(win = globalThis) {
+  const bridge2 = () => {
+    const it = win.hermesPersonal?.itemPictures;
+    return typeof it?.get === "function" && typeof it.take === "function" ? it : null;
+  };
+  const memory = /* @__PURE__ */ new Map(), asking = /* @__PURE__ */ new Map(), versions = /* @__PURE__ */ new Map(), checked = /* @__PURE__ */ new Map(), checks = /* @__PURE__ */ new Set();
+  let owner = null, queue = [], chain = Promise.resolve(), listed = 0, relist = null, relisting = null;
+  const split = (key) => {
+    const [subject, version] = key.split(SPLIT);
+    return { subject, version };
+  };
+  const remember = (key, picture) => {
+    memory.delete(key);
+    memory.set(key, picture);
+    if (memory.size > IN_MEMORY) memory.delete(memory.keys().next().value);
+  };
+  const scheme = () => win.document?.documentElement.classList.contains("dark") ? "dark" : "light";
+  const ratio = () => win.devicePixelRatio || 1;
+  function keyOf3(item, from) {
+    if (!bridge2() || !item?.id || !from || !(item.headVersion || item.updatedAt)) return null;
+    return [[from, docKind(item.kind), item.id].join("|"), [item.headVersion ?? "", item.updatedAt ?? "", item.look ?? "", scheme()].join("|")].join(SPLIT);
+  }
+  function flush() {
+    const jobs = queue;
+    queue = [];
+    for (let at = 0; at < jobs.length; at += ASK) {
+      const part = jobs.slice(at, at + ASK);
+      Promise.resolve().then(() => bridge2().get(part.map((job) => split(job.key)))).catch(() => []).then((found) => part.forEach((job, i) => {
+        asking.delete(job.key);
+        if (!memory.get(job.key)) remember(job.key, found?.[i] ?? null);
+        job.done(memory.get(job.key));
+      }));
+    }
+  }
+  function find(key) {
+    if (!key || !bridge2()) return Promise.resolve(null);
+    if (memory.has(key)) {
+      const it = memory.get(key);
+      remember(key, it);
+      return Promise.resolve(it);
+    }
+    if (!asking.has(key)) asking.set(key, new Promise((done) => {
+      if (!queue.length) queueMicrotask(flush);
+      queue.push({ key, done });
+    }));
+    return asking.get(key);
+  }
+  const fits = (picture, box) => Boolean(picture?.settled && box?.width > 0 && picture.width >= box.width * ratio() * 0.9 && picture.height / picture.width >= box.height / box.width * 0.96);
+  async function old(item, picture) {
+    const key = `${docKind(item.kind)}|${item.id}`, now = Date.now();
+    if (!checks.size || now - picture.at < OLD || now - (checked.get(key) ?? 0) < OLD) return false;
+    checked.set(key, now);
+    for (const check of checks) {
+      if (await Promise.resolve().then(() => check(item, picture.at)).catch(() => false)) return true;
+    }
+    return false;
+  }
+  function standing(el) {
+    const doc = win.document, box = el.getBoundingClientRect();
+    const rect = { x: box.left + el.clientLeft, y: box.top + el.clientTop, width: el.clientWidth, height: el.clientHeight };
+    const right = rect.x + rect.width, bottom = rect.y + rect.height;
+    if (!el.isConnected || doc.hidden || rect.width < 16 || rect.height < 16 || rect.x < 0 || rect.y < 0 || right > win.innerWidth || bottom > win.innerHeight) return null;
+    if (!el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })) return null;
+    for (const other of doc.querySelectorAll(OVER)) {
+      if (other.contains(el)) continue;
+      const it = other.getBoundingClientRect();
+      if (it.right > rect.x && it.left < right && it.bottom > rect.y && it.top < bottom) return null;
+    }
+    const was = el.style.pointerEvents;
+    el.style.pointerEvents = "auto";
+    try {
+      for (const [across, down] of [[0.5, 0.5], [0.06, 0.08], [0.94, 0.08], [0.06, 0.92], [0.94, 0.92]]) {
+        const top = doc.elementFromPoint(rect.x + rect.width * across, rect.y + rect.height * down);
+        if (!top || !(el.contains(top) || top.contains(el))) return null;
+      }
+    } finally {
+      el.style.pointerEvents = was;
+    }
+    return rect;
+  }
+  const same5 = (a, b) => Boolean(a && b) && ["x", "y", "width", "height"].every((side) => Math.abs(a[side] - b[side]) < 0.5);
+  function keep(key, el, kept = () => {
+  }, quick = false) {
+    if (!key || !el || !bridge2()) return () => {
+    };
+    let over = false, tries = 0, timer2 = 0;
+    const look2 = (settled) => {
+      chain = chain.then(async () => {
+        const rect = !over && standing(el);
+        if (!rect) return null;
+        const picture = await bridge2().take({ ...split(key), rect, settled });
+        if (picture && !same5(rect, standing(el))) {
+          memory.delete(key);
+          await bridge2().drop?.([split(key).subject]);
+          return null;
+        }
+        return picture;
+      }).catch(() => null).then((picture) => {
+        if (picture) remember(key, picture);
+        if (over) return;
+        if (settled && picture?.settled) {
+          kept(picture);
+          return;
+        }
+        if (settled && (tries += 1) > TRIES) return;
+        timer2 = setTimeout(() => look2(true), settled ? AGAIN : SETTLED - EARLY);
+      });
+    };
+    timer2 = setTimeout(() => look2(quick), EARLY);
+    return () => {
+      over = true;
+      clearTimeout(timer2);
+    };
+  }
+  return {
+    keyOf: keyOf3,
+    find,
+    fits,
+    keep,
+    // What is kept now, without waiting: undefined when it has not been asked for yet.
+    peek: (key) => key && bridge2() ? memory.get(key) : null,
+    // The kept picture where it can stand for the thing in a box of this size, else null.
+    async ready(item, key, box) {
+      const picture = await find(key);
+      return fits(picture, box) && !await old(item, picture) ? picture : null;
+    },
+    onOld(fn) {
+      checks.add(fn);
+      return () => checks.delete(fn);
+    },
+    // Lists say which version of everything is the current one, for a place that only knows a thing's name (the sidebar).
+    // whole: a list of everything there is.
+    note(items, from, whole = false) {
+      if (from !== owner) {
+        versions.clear();
+        owner = from;
+        listed = 0;
+      }
+      for (const { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype } of items ?? []) if (id) versions.set(`${docKind(kind4)}|${id}`, { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype });
+      if (whole) listed = Date.now();
+    },
+    // Something may have been saved: the next one who asks for a version has the list read again first.
+    doubt() {
+      listed = 0;
+    },
+    onDoubt(fn) {
+      relist = fn;
+      return () => {
+        if (relist === fn) relist = null;
+      };
+    },
+    async current(kind4, id, from) {
+      if (!bridge2()) return null;
+      if (relist && Date.now() - listed > DOUBT) await (relisting ??= Promise.resolve().then(relist).catch(() => {
+      }).finally(() => {
+        relisting = null;
+      }));
+      return from === owner ? versions.get(`${docKind(kind4)}|${id}`) ?? null : null;
+    }
+  };
+}
+var keptPictures = globalThis[SLOT] ??= createKeeper();
+
+// src/drive-api.mjs
+var enc = (value) => encodeURIComponent(String(value ?? ""));
+function arrayBufferToBase64(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const chunk = 32768;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+async function fileToBase64(file) {
+  if (typeof file?.arrayBuffer === "function") return arrayBufferToBase64(await file.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
+function bytesLabel(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+var driveContentUrl = (fileId) => `/api/plugins/workbench/drive/files/${enc(fileId)}/content`;
+function parseCsv(source, maxRows = 500) {
+  const text = String(source ?? "").replace(/\r\n?/g, "\n");
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else inQuotes = false;
+      } else cell += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      if (rows.length >= maxRows) break;
+    } else {
+      cell += ch;
+    }
+  }
+  if ((cell.length > 0 || row.length > 0) && rows.length < maxRows) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c !== ""));
+}
+var apiCaches = /* @__PURE__ */ new WeakMap();
+var STORAGE_PREFIX = "pm.drive.swr.v1:";
+var PREFETCH_TTL_MS = 15e3;
+var NAVIGATION_WINDOW_MS = 500;
+function readSessionCache(key) {
+  try {
+    if (typeof window === "undefined" || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(STORAGE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+function writeSessionCache(key, data) {
+  try {
+    if (typeof window === "undefined" || !window.sessionStorage) return;
+    window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+  }
+}
+function clearSessionCache() {
+  try {
+    if (typeof window === "undefined" || !window.sessionStorage) return;
+    const keys = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(STORAGE_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) window.sessionStorage.removeItem(k);
+  } catch {
+  }
+}
+function cacheFor(api) {
+  let box = apiCaches.get(api);
+  const owner = api.cacheKey?.() ?? "";
+  if (!box || box.owner !== owner) {
+    box = { owner, data: /* @__PURE__ */ new Map(), ts: /* @__PURE__ */ new Map(), inflight: /* @__PURE__ */ new Map(), prefetched: /* @__PURE__ */ new Set() };
+    apiCaches.set(api, box);
+  }
+  return box;
+}
+function itemsCacheKey(params = {}) {
+  return JSON.stringify([
+    params.folder ?? "",
+    params.kind && params.kind !== "all" ? params.kind : "",
+    params.view && params.view !== "all" ? params.view : "",
+    params.q || "",
+    params.sort || ""
+  ]);
+}
+var OPENED_EVENT = "hermes:drive-opened";
+var recordOpen = (api, { kind: kind4, id }) => kind4 === "page" ? api.post(`/view/${enc(id)}/opened`) : api.post("/drive/opened", { kind: kind4, id });
+function emitDriveChanged() {
+  clearSessionCache();
+  try {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent("hermes:drive-changed"));
+    }
+  } catch {
+  }
+}
+function createDriveApi(api) {
+  const invalidate = () => {
+    const box = cacheFor(api);
+    box.prefetched.clear();
+    box.data.clear();
+    box.ts.clear();
+    box.inflight.clear();
+  };
+  const afterWrite = async (promise) => {
+    const out = await promise;
+    invalidate();
+    emitDriveChanged();
+    return out;
+  };
+  const cachedGet = (key, persist, fetcher, warming = false) => {
+    const box = cacheFor(api);
+    const checkOwner = () => {
+      if (cacheFor(api) !== box) throw new ApiError("owner_changed", UNAVAILABLE, { unreachable: true });
+    };
+    if (!warming && box.prefetched.delete(key) && box.data.has(key) && !box.inflight.has(key)) {
+      const age = Date.now() - box.ts.get(key);
+      if (age >= 0 && age < NAVIGATION_WINDOW_MS) return Promise.resolve().then(() => {
+        checkOwner();
+        return box.data.has(key) ? box.data.get(key) : cachedGet(key, persist, fetcher);
+      });
+    }
+    if (box.inflight.has(key)) return box.inflight.get(key);
+    if (warming) box.prefetched.add(key);
+    const p = Promise.resolve().then(() => {
+      checkOwner();
+      return fetcher();
+    }).then((out) => {
+      checkOwner();
+      if (box.inflight.get(key) !== p) return out;
+      box.inflight.delete(key);
+      box.data.set(key, out);
+      box.ts.set(key, Date.now());
+      if (persist) writeSessionCache(JSON.stringify([box.owner, key]), out);
+      return out;
+    }, (err) => {
+      if (box.inflight.get(key) === p) {
+        box.inflight.delete(key);
+        box.prefetched.delete(key);
+      }
+      throw err;
+    });
+    box.inflight.set(key, p);
+    return p;
+  };
+  const peek = (key, persist) => {
+    const box = cacheFor(api);
+    if (box.data.has(key)) return box.data.get(key);
+    if (persist) {
+      const stored = readSessionCache(JSON.stringify([box.owner, key]));
+      if (stored !== null) {
+        box.data.set(key, stored);
+        return stored;
+      }
+    }
+    return null;
+  };
+  const prefetch2 = (key, persist, fetcher) => {
+    const box = cacheFor(api);
+    const age = Date.now() - (box.ts.get(key) ?? 0);
+    if (box.data.has(key) && age < PREFETCH_TTL_MS) return;
+    if (box.inflight.has(key)) return;
+    cachedGet(key, persist, fetcher, true).catch(() => {
+    });
+  };
+  const fetchTree = () => api.get("/drive/tree");
+  const fetchItems = async (params = {}) => {
+    const query = {
+      folder: params.folder ?? void 0,
+      kind: params.kind && params.kind !== "all" ? params.kind : void 0,
+      view: params.view && params.view !== "all" ? params.view : void 0,
+      q: params.q || void 0,
+      sort: params.sort || void 0
+    }, out = await api.get("/drive/items", query);
+    keptPictures.note(out?.items, ownerKey(api.owner?.()), !query.folder && !query.kind && !query.view && !query.q);
+    return out;
+  };
+  const fetchFile = (fileId) => api.get(`/drive/files/${enc(fileId)}`);
+  return {
+    tree: () => cachedGet("tree", true, fetchTree),
+    peekTree: () => peek("tree", true),
+    prefetchTree: () => prefetch2("tree", true, fetchTree),
+    items: (params = {}) => {
+      const key = "items:" + itemsCacheKey(params);
+      const persist = !params.q;
+      return cachedGet(key, persist, () => fetchItems(params));
+    },
+    peekItems: (params = {}) => peek("items:" + itemsCacheKey(params), !params.q),
+    prefetchItems: (params = {}) => {
+      const key = "items:" + itemsCacheKey(params);
+      prefetch2(key, !params.q, () => fetchItems(params));
+    },
+    invalidate,
+    place: (first, second, third = null) => {
+      const args = first && typeof first === "object" ? first : { kind: first, id: second, folderId: third };
+      return afterWrite(api.post("/drive/place", { kind: args.kind, id: args.id, folderId: args.folderId ?? null }));
+    },
+    star: (first, second, third) => {
+      const args = first && typeof first === "object" ? first : { kind: first, id: second, starred: third };
+      return afterWrite(api.post("/drive/star", { kind: args.kind, id: args.id, starred: Boolean(args.starred) }));
+    },
+    // A thing is on screen: a note of when, not a change, so no list is read again for it. A failure is nobody's concern.
+    opened: async ({ kind: kind4, id }) => {
+      try {
+        await recordOpen(api, { kind: kind4, id });
+      } catch {
+        return;
+      }
+      try {
+        globalThis.window?.dispatchEvent?.(new CustomEvent(OPENED_EVENT));
+      } catch {
+      }
+    },
+    contextPin: (first, second, third) => {
+      const args = first && typeof first === "object" ? first : { kind: first, id: second, pinned: third };
+      return afterWrite(api.post("/drive/context-pin", { kind: args.kind, id: args.id, pinned: Boolean(args.pinned) }));
+    },
+    getInstructions: (nodeId) => api.get(`/drive/spaces/${enc(nodeId)}/instructions`),
+    setInstructions: (nodeId, instructions) => afterWrite(api.put(`/drive/spaces/${enc(nodeId)}/instructions`, { instructions: String(instructions ?? "") })),
+    spaceContext: (nodeId) => api.get(`/drive/spaces/${enc(nodeId)}/context`),
+    uploadFile: ({ filename, title, mime, contentBase64, folderId = null }) => afterWrite(api.post("/drive/files/upload", {
+      filename,
+      ...title ? { title } : {},
+      ...mime ? { mime } : {},
+      contentBase64,
+      ...folderId ? { folderId } : {}
+    })),
+    getFile: (fileId) => cachedGet("file:" + String(fileId), false, () => fetchFile(fileId)),
+    peekFile: (fileId) => peek("file:" + String(fileId), false),
+    prefetchFile: (fileId) => prefetch2("file:" + String(fileId), false, () => fetchFile(fileId)),
+    getFileRevisions: (fileId) => api.get(`/drive/files/${enc(fileId)}/revisions`),
+    getFileRevision: (fileId, version) => api.get(`/drive/files/${enc(fileId)}/revisions/${enc(version)}`),
+    getFileContentJson: (fileId) => api.get(`/drive/files/${enc(fileId)}/content`, { as: "json" }),
+    updateFile: (fileId, { expectedVersion, title, text, reason, provenance }) => afterWrite(api.put(`/drive/files/${enc(fileId)}`, {
+      expectedVersion,
+      ...title !== void 0 ? { title } : {},
+      text,
+      ...reason ? { reason } : {},
+      ...provenance ? { provenance } : {}
+    })),
+    trashFile: (fileId) => afterWrite(api.post(`/drive/files/${enc(fileId)}/trash`, {})),
+    restoreFile: (fileId) => afterWrite(api.post(`/drive/files/${enc(fileId)}/restore`, {})),
+    // An older version saved again as a new one (the backend's restore with a version; the head must still be
+    // expectedVersion, else stale_base). The versions in between stay in the history.
+    restoreFileVersion: (fileId, { version, expectedVersion }) => afterWrite(api.post(`/drive/files/${enc(fileId)}/restore`, { version, expectedVersion })),
+    deleteFile: (fileId) => afterWrite(api.del(`/drive/files/${enc(fileId)}`)),
+    // The folder a site's page belongs to (site-broker.mjs), or null. Its files and saved state are never cached here.
+    site: (fileId) => cachedGet("site:" + String(fileId), false, () => api.get(`/drive/files/${enc(fileId)}/site`)).then((out) => out?.site ?? null),
+    siteRead: (fileId, path) => api.post(`/drive/files/${enc(fileId)}/site/read`, { path }),
+    // Data of the owner's accounts for a site (dashboard/sites_live.py). Never cached here.
+    siteLive: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/live`),
+    siteLiveDecide: (fileId, hash, allow) => api.put(`/drive/files/${enc(fileId)}/site/live`, { hash, allow }),
+    siteLiveRead: (fileId, key) => api.post(`/drive/files/${enc(fileId)}/site/live/read`, { key }),
+    // A film's facts and still (kept while its version stands), the render going on now, and its newest frame.
+    video: (fileId, version = null) => api.get(`/drive/files/${enc(fileId)}/video`, { version }),
+    videoRender: (fileId) => api.get(`/drive/files/${enc(fileId)}/video/render`),
+    videoFrame: (fileId) => api.get(`/drive/files/${enc(fileId)}/video/frame`),
+    addVideo: ({ path, folderId = null }) => afterWrite(api.post("/drive/videos/add", { path, folderId })),
+    siteState: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/state`),
+    siteSave: (fileId, baseRev, data) => api.put(`/drive/files/${enc(fileId)}/site/state`, { baseRev, data }),
+    fileContext: (fileId, version) => api.get(`/context/files/${enc(fileId)}/revisions/${enc(version)}`),
+    bookContext: (bookId) => api.get(`/context/books/${enc(bookId)}`),
+    commitCanvas: (canvasId, { expectedRevision, title, text, extension, reason, provenance }) => afterWrite(api.post(`/canvas/${enc(canvasId)}/commit`, {
+      expectedRevision,
+      ...title !== void 0 ? { title } : {},
+      text,
+      ...extension ? { extension } : {},
+      ...reason ? { reason } : {},
+      ...provenance ? { provenance } : {}
+    }))
+  };
+}
+
+// src/html-page.mjs
+var PAGE_SANDBOX = "allow-scripts";
+var PAGE_POLICY = "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+var tagOf = (policy) => `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+function isHtmlFile(file) {
+  const mime = String(file?.mime ?? "").toLowerCase().split(";")[0].trim();
+  const name = String(file?.filename ?? file?.title ?? "").toLowerCase();
+  return mime === "text/html" || mime === "application/xhtml+xml" || /\.(html?|xhtml)$/.test(name);
+}
+function pageDocument(text, extra = "") {
+  const source = String(text ?? "");
+  const lead = /^(?:\s|<!--[\s\S]*?-->)*/.exec(source)[0].length;
+  const rest = source.slice(lead);
+  const opening = /^(?:<!doctype[^>]*>(?:\s|<!--[\s\S]*?-->)*)?(?:<html(?:\s[^>]*)?>(?:\s|<!--[\s\S]*?-->)*)?(?:<head(?:\s[^>]*)?>)?/i.exec(rest)[0].length;
+  const at = lead + opening;
+  return source.slice(0, at) + tagOf(PAGE_POLICY) + extra + source.slice(at);
+}
+var noncePolicy = (nonce) => `script-src 'nonce-${nonce}'`;
+var FRAMES = /<(?=\/?(?:iframe|frame|frameset|object|embed|portal|fencedframe)\b)/gi;
+var seal = function(frames) {
+  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport", "RTCDtlsTransport"]) {
+    try {
+      delete window[name];
+    } catch {
+    }
+  }
+  window.trustedTypes.createPolicy("default", {
+    createHTML: (text, type, sink) => /srcdoc/i.test(sink) ? "" : text.replace(frames, "&lt;"),
+    createScript: (text) => text,
+    createScriptURL: () => null
+  });
+  if (window.RTCPeerConnection) document.documentElement.remove();
+};
+var outer = function(inner) {
+  const frame = document.createElement("iframe");
+  let passed = false;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.referrerPolicy = "no-referrer";
+  frame.srcdoc = inner;
+  window.addEventListener("message", (event) => {
+    if (passed || event.source !== frame.contentWindow || event.data?.hermesSite !== 1 || !event.ports?.[0]) return;
+    passed = true;
+    window.parent.postMessage({ hermesSite: 1 }, "*", [event.ports[0]]);
+  });
+  document.body.append(frame);
+};
+function sealedDocument(text, extra, nonce, color = null) {
+  if (!/^[a-zA-Z0-9-]{16,64}$/.test(nonce)) throw Error("A nonce is required.");
+  const own3 = (html) => html.replace(/<script(?=[\s>/])/gi, `<script nonce="${nonce}"`), page = pageDocument(own3(String(text ?? "").replace(FRAMES, "&lt;")), tagOf(`${noncePolicy(nonce)}; require-trusted-types-for 'script'; trusted-types default`) + own3(`<script>(${seal.toString()})(${FRAMES})<\/script>${extra}`));
+  return `<!doctype html><html><head>${tagOf(PAGE_POLICY)}${tagOf(noncePolicy(nonce))}<style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden;background:${/^#[0-9a-f]{3,8}$/i.test(color ?? "") ? color : "#fff"}}</style></head><body><script nonce="${nonce}">(${outer.toString()})(${JSON.stringify(page).replace(/</g, "\\u003c")})<\/script></body></html>`;
+}
+
+// src/site-broker.mjs
+var SITE_HOME = "index.html";
+var MAX_ACTIVE = 8;
+var MAX_ASK = 2e4;
+var refuse2 = (code, message) => Object.assign(Error(message), { code });
+function pageOf(value) {
+  const match = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(String(value ?? ""));
+  const path = match?.[1] || SITE_HOME;
+  if (!match || path.length > 1024 || !/\.html?$/i.test(path) || path.split("/").some((part) => !part || part.startsWith("."))) return null;
+  return { path, search: match[2] ?? "", hash: match[3] ?? "" };
+}
+function pageColor(text) {
+  const tag = /<meta\b[^>]*\bname=["']?theme-color["']?[^>]*>/i.exec(String(text ?? "").slice(0, 2e4))?.[0];
+  return /\bcontent=["']?(#[0-9a-f]{3,8})\b/i.exec(tag ?? "")?.[1] ?? null;
+}
+var OWN = /* @__PURE__ */ new Set(["mail.google.com", "calendar.google.com"]);
+function ownPlace(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.port && (OWN.has(url.hostname) || url.hostname === "www.google.com" && url.pathname === "/calendar/event");
+  } catch {
+    return false;
+  }
+}
+function bytesOf(data) {
+  const binary = atob(data), out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out.buffer;
+}
+function createSiteBroker({ drive, fileId, actions = null, active = () => globalThis.navigator?.userActivation?.isActive !== false }) {
+  const queue = [];
+  let running = 0, closed = false, port = null, listens = false, deaf = null;
+  const act = (name, value) => {
+    if (!actions?.[name]) throw refuse2("read_only", "Not available here.");
+    return actions[name](value);
+  };
+  const ops = {
+    async read(path) {
+      const out = await drive.siteRead(fileId, path);
+      return typeof out?.text === "string" ? { mime: out.mime, text: out.text } : { mime: out.mime, bytes: bytesOf(out.data) };
+    },
+    listen(value) {
+      listens = value === true;
+      return null;
+    },
+    // the page takes newer data by itself
+    // Data of the owner's accounts. Whether it is allowed, the backend decides; a card or another reader never gets any.
+    async live(key) {
+      if (!actions?.live) throw refuse2(actions ? "unavailable" : "read_only", "Not available here.");
+      return drive.siteLiveRead(fileId, String(key ?? ""));
+    },
+    // The books and the painting each one wears on the bookcase. The host gives these actions to one site (site-view.mjs).
+    async books() {
+      return act("books");
+    },
+    async cover(value) {
+      const { book, painting } = value ?? {};
+      if (![book, painting].every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(id))) throw refuse2("invalid_input", "A book and a painting are required.");
+      if (!actions?.cover) throw refuse2("read_only", "Not available here.");
+      if (!active()) throw refuse2("no_click", "Only from a click.");
+      await act("cover", { book, painting });
+      return null;
+    },
+    // A sound of this site's folder. Only starting one needs a click.
+    async audio(value) {
+      if (!actions?.audio) throw refuse2("read_only", "Not available here.");
+      if (value?.do === "play" && !active()) throw refuse2("no_click", "Only from a click.");
+      return actions.audio.do(value);
+    },
+    state: () => drive.siteState(fileId),
+    save(value) {
+      if (!actions) throw refuse2("read_only", "Not available here.");
+      return drive.siteSave(fileId, value?.rev, value?.data ?? null);
+    },
+    go(value) {
+      const page = pageOf(value);
+      if (!page) throw refuse2("invalid_input", "Not a page of this site.");
+      act("go", page);
+      return null;
+    },
+    back() {
+      act("back");
+      return null;
+    },
+    async ask(value) {
+      const text = String(value ?? "").trim();
+      if (!text || text.length > MAX_ASK) throw refuse2("invalid_input", "A question is required.");
+      if (!active()) throw refuse2("no_click", "Only from a click.");
+      return Boolean(await act("ask", text));
+    },
+    open(value) {
+      let url = null;
+      try {
+        url = new URL(String(value));
+      } catch {
+      }
+      if (url?.protocol !== "https:" || url.username || url.password) throw refuse2("invalid_input", "Only https links.");
+      if (!active()) throw refuse2("no_click", "Only from a click.");
+      act("open", url.href);
+      return null;
+    }
+  };
+  const pump = () => {
+    while (running < MAX_ACTIVE && queue.length) {
+      const job = queue.shift();
+      running += 1;
+      Promise.resolve().then(() => ops[job.op](job.value)).then(
+        (value) => {
+          if (!closed) port.postMessage({ id: job.id, ok: true, value }, value?.bytes ? [value.bytes] : []);
+        },
+        (problem) => {
+          if (!closed) port.postMessage({ id: job.id, ok: false, code: String(problem?.code ?? "unavailable"), message: String(problem?.message ?? "Unavailable.") });
+        }
+      ).finally(() => {
+        running -= 1;
+        if (!closed) pump();
+      });
+    }
+  };
+  return {
+    // Take the port a page offers. Once: a frame that later shows another document gets nothing.
+    connect(offered) {
+      if (port || closed || !offered) return false;
+      port = offered;
+      deaf = actions?.audio?.listen((audio) => {
+        if (!closed) port.postMessage({ audio });
+      }) ?? null;
+      port.onmessage = ({ data }) => {
+        if (!Number.isSafeInteger(data?.id) || !Object.hasOwn(ops, data.op)) return;
+        queue.push({ id: data.id, op: data.op, value: data.value });
+        pump();
+      };
+      return true;
+    },
+    // Newer data is there. False when the page did not ask to hear of it: it has to be opened again to show it.
+    refreshed() {
+      if (!listens || closed) return false;
+      port.postMessage({ refreshed: 1 });
+      return true;
+    },
+    close() {
+      closed = true;
+      queue.length = 0;
+      deaf?.();
+      actions?.audio?.close();
+      port?.close?.();
+    }
+  };
+}
+function serveSite(frame, options) {
+  const broker = createSiteBroker(options);
+  const hear = (event) => {
+    if (event.data?.hermesSite === 1 && event.source && event.source === frame()?.contentWindow) broker.connect(event.ports?.[0]);
+  };
+  window.addEventListener("message", hear);
+  return Object.assign(() => {
+    window.removeEventListener("message", hear);
+    broker.close();
+  }, { refreshed: broker.refreshed });
+}
+
+// src/site-point.mjs
+function pagePoint() {
+  let on = false, over = null, picked = null, frame = 0, style = null;
+  const words3 = { A: "link", BUTTON: "button", IMG: "picture", PICTURE: "picture", SVG: "picture", VIDEO: "video", CANVAS: "drawing", INPUT: "field", TEXTAREA: "field", SELECT: "field", P: "text", LI: "list item", UL: "list", OL: "list", TABLE: "table", TD: "cell", TH: "cell", TR: "row", NAV: "menu", HEADER: "header", FOOTER: "footer", FORM: "form", FIGURE: "figure", BLOCKQUOTE: "quote", BODY: "whole page", MAIN: "main part" };
+  const wordOf = (el) => {
+    const tag = el.tagName.toUpperCase();
+    return /^H[1-6]$/.test(tag) ? "heading" : words3[tag] ?? (el.closest("svg") ? "picture" : el.children.length ? "section" : "text");
+  };
+  const textOf2 = (el) => (el.getAttribute("aria-label") || el.getAttribute("alt") || el.innerText || el.textContent || el.getAttribute("placeholder") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const pathOf = (el) => {
+    const only = (path) => {
+      try {
+        return document.querySelectorAll(path).length === 1;
+      } catch {
+        return false;
+      }
+    };
+    const step = (node) => {
+      const tag = node.tagName.toLowerCase();
+      if (node.id && /^[A-Za-z][\w-]{0,40}$/.test(node.id) && only(`#${node.id}`)) return `#${node.id}`;
+      const name = [...node.classList].find((c) => /^[A-Za-z][A-Za-z-]{2,30}$/.test(c)), own3 = name ? `${tag}.${name}` : tag, like = node.parentElement ? [...node.parentElement.children].filter((n) => n.matches(own3)) : [];
+      return like.length > 1 ? `${tag}:nth-of-type(${[...node.parentElement.children].filter((n) => n.tagName === node.tagName).indexOf(node) + 1})` : own3;
+    };
+    const parts = [];
+    for (let node = el; node && node !== document.documentElement && parts.length < 6; node = node.parentElement) {
+      parts.unshift(step(node));
+      if (only(parts.join(" > "))) break;
+    }
+    return parts.join(" > ");
+  };
+  const tell = (el, at) => {
+    const box = el.getBoundingClientRect();
+    parent.postMessage({ hermesPoint: { at, rect: [box.left, box.top, box.width, box.height], word: wordOf(el), text: textOf2(el), path: pathOf(el), more: Boolean(el.parentElement && el !== document.body) } }, "*");
+  };
+  const under = (event) => {
+    const el = event.composedPath?.()[0] ?? event.target;
+    const node = el instanceof Element ? el : document.body;
+    return node === document.documentElement ? document.body : node.closest("svg") ?? node;
+  };
+  const later = () => {
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      const el = picked ?? over;
+      if (on && el?.isConnected) tell(el, picked ? "picked" : "over");
+    });
+  };
+  const stop = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const set = (next) => {
+    on = next;
+    picked = null;
+    over = null;
+    if (on && !style) {
+      style = document.createElement("style");
+      style.textContent = "*{cursor:crosshair!important}";
+      document.documentElement.append(style);
+    }
+    if (!on) {
+      style?.remove();
+      style = null;
+    }
+  };
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent) return;
+    const ask = event.data?.hermesPointing;
+    if (ask === "on") set(true);
+    else if (ask === "off") set(false);
+    else if (ask === "wider" && on && picked?.parentElement && picked !== document.body) {
+      event.stopImmediatePropagation();
+      const box = picked.getBoundingClientRect();
+      let next = picked.parentElement;
+      for (let b = next.getBoundingClientRect(); next !== document.body && Math.abs(b.width - box.width) < 2 && Math.abs(b.height - box.height) < 2; b = next.getBoundingClientRect()) next = next.parentElement;
+      picked = next === document.documentElement ? document.body : next;
+      tell(picked, "picked");
+    }
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!on || picked) return;
+    const el = under(event);
+    if (el !== over) {
+      over = el;
+      later();
+    }
+  }, true);
+  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "dblclick", "auxclick", "contextmenu", "submit", "dragstart"]) window.addEventListener(type, (event) => {
+    if (on) stop(event);
+  }, { capture: true, passive: false });
+  window.addEventListener("click", (event) => {
+    if (!on) return;
+    stop(event);
+    picked = under(event);
+    tell(picked, "picked");
+  }, true);
+  window.addEventListener("keydown", (event) => {
+    if (!on) return;
+    stop(event);
+    if (event.key === "Escape") parent.postMessage({ hermesPoint: null }, "*");
+  }, true);
+  window.addEventListener("scroll", later, { capture: true, passive: true });
+  window.addEventListener("resize", later);
+}
+var POINT_TAG = `<script>(${pagePoint.toString()})()<\/script>`;
+var plain = (value, most) => {
+  const text = String(typeof value === "string" ? value : "").replace(/[\p{C}\s]+/gu, " ").trim();
+  const letters = Array.from(text);
+  return letters.length > most ? `${letters.slice(0, most).join("").trimEnd()}\u2026` : text;
+};
+var WORD = /^[a-z][a-z ]{1,20}$/;
+var PATH = /^[\w#.:()> -]{1,300}$/;
+function readPoint(raw) {
+  if (!raw || typeof raw !== "object" || !["over", "picked"].includes(raw.at) || !Array.isArray(raw.rect) || raw.rect.length !== 4 || !raw.rect.every(Number.isFinite)) return null;
+  const [left, top, width, height] = raw.rect;
+  return { at: raw.at, rect: { left, top, width: Math.max(0, width), height: Math.max(0, height) }, word: WORD.test(raw.word) ? raw.word : "part", text: plain(raw.text, 70), path: PATH.test(raw.path) ? raw.path : "", more: raw.more === true };
+}
+var pointName = (point) => `${point.word[0].toUpperCase()}${point.word.slice(1)}${point.text ? ` \u201C${point.text}\u201D` : ""}`;
+function pointWords({ lead, point, where, note, draft = "" }) {
+  const head = lead.trim(), at = String(draft ?? "").lastIndexOf(head), said = at < 0 ? "" : draft.slice(at + head.length);
+  const numbers = [...said.matchAll(/^\s*(\d+)\. /gm)].map((hit) => Number(hit[1])), next = numbers.length ? Math.max(...numbers) + 1 : 1;
+  const spot = [where.page, point.path, where.width ? `${Math.round(where.width)} px wide` : null].filter(Boolean).join(" \xB7 ");
+  const line2 = `${next}. ${pointName(point)} [${spot}]: ${plain(note, 2e3)}`;
+  return at >= 0 && numbers.length ? line2 : `${head}
+${line2}`;
+}
+
+// src/site-script.mjs
+function siteScript(page) {
+  const waiting2 = /* @__PURE__ */ new Map(), urls = /* @__PURE__ */ new Map(), channel = new MessageChannel(), port = channel.port1;
+  let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
+  port.onmessage = ({ data }) => {
+    if (data?.audio) {
+      if (heard) heard(data.audio);
+      return;
+    }
+    if (data?.refreshed) {
+      urls.clear();
+      if (fresh) fresh();
+      return;
+    }
+    const job = waiting2.get(data?.id);
+    if (!job) return;
+    waiting2.delete(data.id);
+    if (data.ok) job.resolve(data.value);
+    else job.reject(Object.assign(Error(data.message || "Unavailable."), { code: data.code }));
+  };
+  const call = (op, value) => new Promise((resolve2, reject) => {
+    next += 1;
+    waiting2.set(next, { resolve: resolve2, reject });
+    port.postMessage({ id: next, op, value });
+  });
+  const relative = (value) => typeof value === "string" && value !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(value);
+  const resolve = (value, from = page.path) => {
+    const [path] = String(value).split(/[?#]/), out = path.startsWith("/") ? [] : from.split("/").slice(0, -1);
+    for (const part of path.split("/")) {
+      if (part === "..") out.pop();
+      else if (part && part !== ".") out.push(decodeURIComponent(part));
+    }
+    return out.join("/");
+  };
+  const read = (path) => call("read", path);
+  const text = async (path) => {
+    const out = await read(path);
+    return out.text ?? new TextDecoder().decode(out.bytes);
+  };
+  const blob = async (path) => {
+    const out = await read(path);
+    return new Blob([out.bytes ?? out.text], { type: out.mime });
+  };
+  const url = (path) => {
+    if (!urls.has(path)) {
+      const made = blob(path).then((value) => URL.createObjectURL(value));
+      urls.set(path, made);
+      made.catch(() => urls.delete(path));
+    }
+    return urls.get(path);
+  };
+  const style = async (path, before = null) => {
+    let sheet = await text(path);
+    const parts = [...new Set([...sheet.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((hit) => hit[2]).filter(relative))];
+    for (const part of parts) {
+      const made = await url(resolve(part, path)).catch(() => null);
+      if (made) sheet = sheet.replaceAll(part, made);
+    }
+    const el = document.createElement("style");
+    el.textContent = sheet;
+    (before?.parentNode ?? document.head).insertBefore(el, before?.nextSibling ?? null);
+  };
+  const run2 = async (path, type = "") => {
+    const el = document.createElement("script");
+    if (type) el.type = type;
+    if (page.nonce) el.nonce = page.nonce;
+    el.textContent = `${await text(path)}
+//# sourceURL=${path}`;
+    document.head.append(el);
+  };
+  window.site = Object.freeze({
+    page: page.path,
+    search: page.search,
+    hash: page.hash,
+    readOnly: page.readOnly,
+    text,
+    blob,
+    url,
+    style,
+    run: run2,
+    json: async (path) => JSON.parse(await text(path)),
+    state: async () => {
+      const out = await call("state");
+      rev = out.rev;
+      return out.data;
+    },
+    save(data) {
+      const task = saving.then(async () => {
+        if (rev === null) rev = (await call("state")).rev;
+        rev = (await call("save", { rev, data })).rev;
+      });
+      saving = task.catch(() => {
+      });
+      return task;
+    },
+    books: () => call("books"),
+    cover: (book, painting) => call("cover", { book, painting }),
+    live: (key) => call("live", key),
+    audio: Object.freeze({
+      play: (path, { title, at, image } = {}) => call("audio", { do: "play", path, title, at, image }),
+      pause: (path) => call("audio", { do: "pause", path }),
+      seek: (path, at) => call("audio", { do: "seek", path, at }),
+      state: (path) => call("audio", { do: "state", path }),
+      on(fn) {
+        heard = typeof fn === "function" ? fn : null;
+      }
+    }),
+    onRefresh(fn) {
+      fresh = typeof fn === "function" ? fn : null;
+      void call("listen", Boolean(fresh)).catch(() => {
+      });
+    },
+    go: (path) => call("go", path),
+    back: () => call("back"),
+    ask: (value) => call("ask", value),
+    open: (value) => call("open", value)
+  });
+  const dress = (el) => {
+    if (el.matches("img[src],video[src],audio[src],source[src]")) {
+      const value = el.getAttribute("src");
+      if (relative(value)) url(resolve(value)).then((made) => {
+        if (el.getAttribute("src") === value) el.src = made;
+      }, () => {
+      });
+    } else if (el.matches("link[rel~=stylesheet][href]") && relative(el.getAttribute("href"))) style(resolve(el.getAttribute("href")), el).catch(() => {
+    });
+  };
+  const all = "img[src],video[src],audio[src],source[src],link[rel~=stylesheet][href]";
+  new MutationObserver((rows) => {
+    for (const row of rows) {
+      if (row.type === "attributes") dress(row.target);
+      else for (const node of row.addedNodes) if (node.nodeType === 1) {
+        dress(node);
+        node.querySelectorAll(all).forEach(dress);
+      }
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  document.addEventListener("DOMContentLoaded", async () => {
+    for (const el of document.querySelectorAll("script[src]")) if (relative(el.getAttribute("src"))) await run2(resolve(el.getAttribute("src")), el.type).catch(() => {
+    });
+    if (page.hash) document.getElementById(page.hash.slice(1))?.scrollIntoView();
+  });
+  document.addEventListener("click", (event) => {
+    const link2 = event.target.closest?.("a[href]");
+    if (!link2 || event.defaultPrevented || event.button !== 0) return;
+    const href = link2.getAttribute("href");
+    if (relative(href)) {
+      event.preventDefault();
+      const tail = /[?#].*$/.exec(href)?.[0] ?? "";
+      void call("go", resolve(href) + tail).catch(() => {
+      });
+    } else if (/^https:\/\//i.test(href)) {
+      event.preventDefault();
+      void call("open", href).catch(() => {
+      });
+    }
+  });
+  document.addEventListener("click", (event) => {
+    const button2 = event.target.closest?.("button,input[type=submit],input[type=image]"), form = button2?.form;
+    if (!form || button2.disabled || event.defaultPrevented || !["submit", "image"].includes(button2.type)) return;
+    event.preventDefault();
+    if (form.noValidate || button2.formNoValidate || form.reportValidity()) form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: button2 }));
+  });
+  window.parent.postMessage({ hermesSite: 1 }, "*", [channel.port2]);
+}
+var siteTag = (page) => `<script>(${siteScript.toString()})(${JSON.stringify(page).replace(/</g, "\\u003c")})<\/script>`;
+
+// src/video-state.mjs
+var VIDEO_LABEL = "Video";
+var VIDEOS_KIND = "video";
+var isVideo = (item) => Boolean(item && item.kind === "file" && (item.subtype === "video" || /\.(mp4|m4v|mov|webm)$/i.test(String(item.filename ?? ""))));
+async function videoSource(path, { connectionId = "local", profile = "default" } = {}, bridge2 = globalThis.window?.hermesDesktop) {
+  if (typeof bridge2?.getGatewayFileStreamUrl === "function") return bridge2.getGatewayFileStreamUrl({ path, connectionId, profile });
+  const file = encodeURIComponent(path);
+  if (!connectionId || connectionId === "local") return `hermes-media://stream/${file}`;
+  return `hermes-media://remote/${file}?connectionId=${encodeURIComponent(connectionId)}&profile=${encodeURIComponent(profile)}`;
+}
+function clock(seconds3) {
+  const all = Math.max(0, Math.round(Number(seconds3) || 0)), h37 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
+  return h37 ? `${h37}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+function timeLeft(seconds3) {
+  if (typeof seconds3 !== "number" || !Number.isFinite(seconds3)) return null;
+  if (seconds3 < 10) return "a few seconds left";
+  if (seconds3 < 90) return `about ${Math.round(seconds3 / 10) * 10} seconds left`;
+  if (seconds3 < 5400) return `about ${Math.round(seconds3 / 60)} minutes left`;
+  return `about ${Math.round(seconds3 / 3600)} hours left`;
+}
+var TOOL = { baku: "Baku", filmcraft: "FilmCraft", hyperframes: "HyperFrames" };
+function renderLine(render) {
+  if (!render) return null;
+  const by = TOOL[render.tool] ?? "The render", what = render.label ? `${render.label}: ` : "";
+  if (render.state === "failed") return { title: `${what}${by} stopped before it was done`, detail: render.message ?? null, share: null, bad: true };
+  if (render.state === "stopped") return { title: `${what}${by} stopped before it was done`, detail: "Nothing was saved. The film is as it was.", share: null, bad: true };
+  const done = Math.max(0, render.done || 0), total = render.total > 0 ? render.total : null;
+  const count2 = total ? `Frame ${Math.min(done, total)} of ${total}` : done ? `Frame ${done}` : null;
+  return {
+    title: `${what}${render.tool === "filmcraft" ? "FilmCraft is exporting" : `${by} is rendering`}`,
+    detail: [count2, timeLeft(render.secondsLeft)].filter(Boolean).join(" \xB7 ") || null,
+    share: total && done ? Math.min(1, done / total) : null,
+    bad: false
+  };
+}
+var swapNow = ({ playing, asked = false }) => asked || !playing;
+var sameMoment = (at, duration) => Math.min(Math.max(0, at || 0), Math.max(0, (duration || 0) - 0.05));
+function versionRows(rows, revisions) {
+  const was = new Map((Array.isArray(revisions) ? revisions : []).map((row) => [row.version, row.provenance ?? {}]));
+  return rows.map((row) => {
+    const { draft, instruction } = was.get(row.version) ?? {};
+    return { ...row, reason: [draft ? "Draft" : null, instruction || (draft ? null : row.reason)].filter(Boolean).join(": ") };
+  });
+}
+var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Artifacts (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
+var LOOKS_AFTER_START = [1500, 4e3, 8e3, 15e3, 3e4];
+
+// src/sites.mjs
+var SITE_LABEL = "Site";
+var SITES_KIND = "site";
+var isSite = (item) => Boolean(item && item.kind === "file" && isHtmlFile(item));
+var DOCS_KIND = "page";
+var isDoc = (item) => item?.kind === "page" || item?.kind === "canvas" && !["slides", "deck", "sheet", "spreadsheet"].includes(item.subtype);
+var serverKind = (kind4) => kind4 === SITES_KIND || kind4 === VIDEOS_KIND ? "file" : kind4 === DOCS_KIND ? "all" : kind4;
+function filterByKind(items, kind4) {
+  const rows = Array.isArray(items) ? items : [];
+  if (kind4 === SITES_KIND) return rows.filter(isSite);
+  if (kind4 === VIDEOS_KIND) return rows.filter(isVideo);
+  if (kind4 === DOCS_KIND) return rows.filter(isDoc);
+  if (kind4 === "file") return rows.filter((item) => item?.kind === "file" && !isSite(item) && !isVideo(item));
+  return rows;
+}
+function splitCounts(counts, items, kind4, known2 = null, knownFilms = null) {
+  const out = { ...counts ?? {} };
+  const listedAllFiles = kind4 === "all" || kind4 === DOCS_KIND || kind4 === SITES_KIND || kind4 === VIDEOS_KIND || kind4 === "file";
+  const sites = listedAllFiles ? Array.isArray(items) ? items.filter(isSite).length : 0 : typeof known2 === "number" ? known2 : null;
+  out.site = sites;
+  if (typeof out.file === "number" && typeof sites === "number") out.file = Math.max(0, out.file - sites);
+  const films = listedAllFiles ? Array.isArray(items) ? items.filter(isVideo).length : 0 : knownFilms;
+  if (films > 0) {
+    out.video = films;
+    if (typeof out.file === "number") out.file = Math.max(0, out.file - films);
+  }
+  return out;
+}
+var VIEWPORTS = [
+  { id: "phone", label: "Phone", width: 390 },
+  { id: "tablet", label: "Tablet", width: 820 },
+  { id: "full", label: "Full", width: null }
+];
+var viewportWidth = (id) => VIEWPORTS.find((row) => row.id === id)?.width ?? null;
+var isViewport = (id) => VIEWPORTS.some((row) => row.id === id);
+var THUMB_WIDTH = 1280;
+var THUMB_HEIGHT = 800;
+var thumbScale = (boxWidth) => Number.isFinite(boxWidth) && boxWidth > 0 ? Math.min(1, boxWidth / THUMB_WIDTH) : 0;
+var JUMP_TAG = `<script>(${(function() {
+  window.addEventListener("click", (event) => {
+    const href = event.target.closest?.("a[href]")?.getAttribute("href") ?? "";
+    if (!href.startsWith("#") || event.defaultPrevented || event.button !== 0) return;
+    event.preventDefault();
+    if (href === "#" || href === "#top" && !document.getElementById("top")) {
+      location.hash = "";
+      window.scrollTo(0, 0);
+    } else if (location.hash === href) document.querySelector(":target")?.scrollIntoView();
+    else location.hash = href;
+  });
+}).toString()})()<\/script>`;
+var placeTag = (y) => `<script>(${(function(from) {
+  let told = 0, wanted = from;
+  const tell = () => {
+    told = 0;
+    parent.postMessage({ hermesPlace: Math.round(window.scrollY) }, "*");
+  };
+  window.addEventListener("scroll", () => {
+    told = told || setTimeout(tell, 120);
+  }, { passive: true });
+  if (!wanted) return;
+  const stop = () => {
+    wanted = 0;
+  }, until = Date.now() + 3e3;
+  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) window.addEventListener(type, stop, { once: true, passive: true });
+  const go = () => {
+    if (!wanted || Date.now() > until) return;
+    window.scrollTo({ top: wanted, behavior: "instant" });
+    if (Math.abs(window.scrollY - wanted) > 2 || document.readyState !== "complete") setTimeout(go, 60);
+  };
+  document.addEventListener("DOMContentLoaded", go);
+}).toString()})(${Math.max(0, Math.round(Number(y) || 0))})<\/script>`;
+function siteFrameProps(text, title, page = null, place = null) {
+  const extra = JUMP_TAG + (place === null || page?.nonce ? "" : placeTag(place) + POINT_TAG) + (page ? siteTag(page) : "");
+  return { sandbox: PAGE_SANDBOX, referrerPolicy: "no-referrer", srcDoc: page?.nonce ? sealedDocument(text, extra, page.nonce, pageColor(text)) : pageDocument(text, extra), title: String(title || "Site") };
+}
+var REASONS = { upload: "Uploaded", create: "Uploaded", restore: "Restored", proposal: "Applied a proposed change", edit: "Edited" };
+var revisionReason = (row) => REASONS[String(row?.reason ?? "").toLowerCase()] ?? "Edited";
+function revisionRows(revisions, headVersion) {
+  return (Array.isArray(revisions) ? revisions : []).filter((row) => Number.isSafeInteger(row?.version) && row.version > 0).map((row) => ({
+    version: row.version,
+    createdAt: typeof row.createdAt === "number" ? row.createdAt : null,
+    size: bytesLabel(row.sizeBytes),
+    reason: revisionReason(row),
+    restoredFrom: Number.isSafeInteger(row.provenance?.restoredFrom) ? row.provenance.restoredFrom : null,
+    current: row.version === headVersion
+  })).sort((a, b) => b.version - a.version);
+}
+function siteFileName(file) {
+  const name = String(file?.filename ?? "").trim();
+  if (name) return name;
+  const base = String(file?.title ?? "site").trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "site";
+  return /\.html?$/i.test(base) ? base : `${base}.html`;
+}
+
+// src/site-shows.mjs
+var SHOW_FILE = "show.json";
+var SOUND = /^[^:?#]+\.(?:mp3|m4a)$/i;
+var IMAGE = /^[^:?#]+\.(?:png|jpe?g|webp)$/i;
+var LIST = /^[^:?#]+\.json$/i;
+var words = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+function readEpisodes(list) {
+  const seen = /* @__PURE__ */ new Set(), out = [];
+  for (const one of Array.isArray(list) ? list.slice(0, 1e3) : []) {
+    const sound = one?.sound, title = words(one?.title);
+    if (typeof sound !== "string" || sound.length > 1024 || !SOUND.test(sound) || !title || seen.has(sound)) continue;
+    seen.add(sound);
+    out.push({
+      sound,
+      title,
+      published: Number.isFinite(Date.parse(one.published)) ? new Date(one.published).toISOString() : null,
+      duration: Number.isFinite(one.duration) && one.duration > 0 ? Math.min(604800, one.duration) : 0,
+      image: typeof one.image === "string" && one.image.length <= 1024 && IMAGE.test(one.image) ? one.image : ""
+    });
+  }
+  return out;
+}
+function createSiteShows({ drive, audio }) {
+  const sites = /* @__PURE__ */ new Map();
+  const read = async (file, path) => {
+    try {
+      const out = await drive.siteRead(file, path);
+      return typeof out?.text === "string" ? JSON.parse(out.text) : null;
+    } catch {
+      return null;
+    }
+  };
+  const showOf = async (item) => {
+    let list = await read(item.id, SHOW_FILE);
+    if (list?.version === 1 && typeof list.episodes === "string" && LIST.test(list.episodes)) list = await read(item.id, list.episodes);
+    const episodes = list?.version === 1 ? readEpisodes(list.episodes) : [];
+    return episodes.length ? { file: item.id, title: words(item.title) || "Untitled", episodes } : null;
+  };
+  return {
+    async list() {
+      const out = await drive.items({ view: "all", kind: "all" }), items = Array.isArray(out) ? out : out?.items ?? [];
+      return (await Promise.all(items.filter(isSite).map(showOf))).filter(Boolean);
+    },
+    // A picture of a site, or null.
+    async picture(file, path) {
+      if (typeof path !== "string" || !IMAGE.test(path)) return null;
+      try {
+        const out = await drive.siteRead(file, path);
+        return typeof out?.data === "string" && /^image\//.test(out.mime) ? new Blob([Uint8Array.from(atob(out.data), (letter) => letter.charCodeAt(0))], { type: out.mime }) : null;
+      } catch {
+        return null;
+      }
+    },
+    play(file, { sound, title, image, at }) {
+      if (!sites.has(file)) sites.set(file, audio(file));
+      return sites.get(file).do({ do: "play", path: sound, title, image, at });
+    },
+    dispose() {
+      for (const site of sites.values()) site.close();
+      sites.clear();
+    }
+  };
+}
+
+// src/index.mjs
+import { host as appHost, PALETTE_AREA } from "@hermes/plugin-sdk";
+import * as sdk3 from "@hermes/plugin-sdk";
+import { createElement as h36, useCallback as useCallback13, useEffect as useEffect28, useLayoutEffect as useLayoutEffect15, useMemo as useMemo19, useRef as useRef26, useState as useState29 } from "react";
 
 // src/ask-rail.mjs
 import { host, writeClipboardText } from "@hermes/plugin-sdk";
@@ -344,8 +1605,8 @@ var saved = (key) => {
   }
 };
 function modelPrefs(groups, scope = globalThis) {
-  const bridge = scope.hermesModelPrefs, providers = groups.map((group) => ({ slug: group.provider, name: group.providerName, models: group.models.map((row) => row.model) }));
-  if (typeof bridge?.rows === "function") return { favorites: bridge.favorites(providers), folded: bridge.collapsed(), rows: bridge.rows(providers), canStar: true, star: bridge.toggleFavorite, fold: bridge.toggleCollapsed, subscribe: bridge.subscribe };
+  const bridge2 = scope.hermesModelPrefs, providers = groups.map((group) => ({ slug: group.provider, name: group.providerName, models: group.models.map((row) => row.model) }));
+  if (typeof bridge2?.rows === "function") return { favorites: bridge2.favorites(providers), folded: bridge2.collapsed(), rows: bridge2.rows(providers), canStar: true, star: bridge2.toggleFavorite, fold: bridge2.toggleCollapsed, subscribe: bridge2.subscribe };
   const folds = new Set(saved("hermes.desktop.collapsed-providers"));
   for (const slug of LOCAL_FOLDS) if (folds.has(slug)) folds.delete(slug);
   else folds.add(slug);
@@ -365,7 +1626,7 @@ function modelPrefs(groups, scope = globalThis) {
 var keyOf = (row) => `${row.provider}::${row.model}`;
 var FAVORITES = "*favorites";
 function arrangeModels(groups, { query = "", only = null, name = (id) => id, prefs = { favorites: [], folded: [], rows: null }, chosen = null } = {}) {
-  const plain2 = (text) => String(text).toLowerCase().replace(/[-_.:/\s]+/g, " "), words2 = plain2(query).split(" ").filter(Boolean), searching = words2.length > 0;
+  const plain2 = (text) => String(text).toLowerCase().replace(/[-_.:/\s]+/g, " "), words3 = plain2(query).split(" ").filter(Boolean), searching = words3.length > 0;
   const facts = new Map((prefs.rows ?? []).map((row) => [`${row.provider}::${row.id}`, row])), stars = new Set(prefs.favorites);
   const used = (row, fact) => Boolean(chosen) && row.provider === chosen.provider && (row.model === chosen.model || Boolean(fact?.ids.includes(chosen.model)));
   const listed = groups.map((group) => ({ ...group, models: group.models.filter((row) => !prefs.rows || facts.has(keyOf(row))).map((row) => {
@@ -383,7 +1644,7 @@ function arrangeModels(groups, { query = "", only = null, name = (id) => id, pre
     const models = group.models.filter((row) => {
       if (searching) {
         const text = plain2(`${name(row.model)} ${row.model} ${group.providerName}`);
-        return words2.every((word) => text.includes(word));
+        return words3.every((word) => text.includes(word));
       }
       return (row.on || row.used) && (only || !row.starred);
     });
@@ -392,8 +1653,8 @@ function arrangeModels(groups, { query = "", only = null, name = (id) => id, pre
   return sections2;
 }
 function monogram(name) {
-  const words2 = String(name).split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return (words2.length >= 2 ? words2[0][0] + words2[1][0] : (words2[0] ?? String(name)).slice(0, 2)).toUpperCase();
+  const words3 = String(name).split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return (words3.length >= 2 ? words3[0][0] + words3[1][0] : (words3[0] ?? String(name)).slice(0, 2)).toUpperCase();
 }
 var lists = /* @__PURE__ */ new Map();
 var keptModels = (api) => lists.get(api.cacheKey?.() ?? "one")?.promise ?? null;
@@ -844,67 +2105,19 @@ async function downloadExport(api, doc = globalThis.document) {
   if (out?.format !== "hermes-workbench-pages-export") throw new Error("not an export");
   const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
   try {
-    const link = doc.createElement("a");
-    link.href = url;
-    link.download = exportFileName();
-    link.rel = "noopener";
-    link.style.display = "none";
-    doc.body.append(link);
-    link.click();
-    link.remove();
+    const link2 = doc.createElement("a");
+    link2.href = url;
+    link2.download = exportFileName();
+    link2.rel = "noopener";
+    link2.style.display = "none";
+    doc.body.append(link2);
+    link2.click();
+    link2.remove();
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 3e4);
   }
   return true;
 }
-
-// src/video-state.mjs
-var VIDEO_LABEL = "Video";
-var VIDEOS_KIND = "video";
-var isVideo = (item) => Boolean(item && item.kind === "file" && (item.subtype === "video" || /\.(mp4|m4v|mov|webm)$/i.test(String(item.filename ?? ""))));
-async function videoSource(path, { connectionId = "local", profile = "default" } = {}, bridge = globalThis.window?.hermesDesktop) {
-  if (typeof bridge?.getGatewayFileStreamUrl === "function") return bridge.getGatewayFileStreamUrl({ path, connectionId, profile });
-  const file = encodeURIComponent(path);
-  if (!connectionId || connectionId === "local") return `hermes-media://stream/${file}`;
-  return `hermes-media://remote/${file}?connectionId=${encodeURIComponent(connectionId)}&profile=${encodeURIComponent(profile)}`;
-}
-function clock(seconds3) {
-  const all = Math.max(0, Math.round(Number(seconds3) || 0)), h36 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
-  return h36 ? `${h36}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
-}
-function timeLeft(seconds3) {
-  if (typeof seconds3 !== "number" || !Number.isFinite(seconds3)) return null;
-  if (seconds3 < 10) return "a few seconds left";
-  if (seconds3 < 90) return `about ${Math.round(seconds3 / 10) * 10} seconds left`;
-  if (seconds3 < 5400) return `about ${Math.round(seconds3 / 60)} minutes left`;
-  return `about ${Math.round(seconds3 / 3600)} hours left`;
-}
-var TOOL = { baku: "Baku", filmcraft: "FilmCraft", hyperframes: "HyperFrames" };
-function renderLine(render) {
-  if (!render) return null;
-  const by = TOOL[render.tool] ?? "The render", what = render.label ? `${render.label}: ` : "";
-  if (render.state === "failed") return { title: `${what}${by} stopped before it was done`, detail: render.message ?? null, share: null, bad: true };
-  if (render.state === "stopped") return { title: `${what}${by} stopped before it was done`, detail: "Nothing was saved. The film is as it was.", share: null, bad: true };
-  const done = Math.max(0, render.done || 0), total = render.total > 0 ? render.total : null;
-  const count2 = total ? `Frame ${Math.min(done, total)} of ${total}` : done ? `Frame ${done}` : null;
-  return {
-    title: `${what}${render.tool === "filmcraft" ? "FilmCraft is exporting" : `${by} is rendering`}`,
-    detail: [count2, timeLeft(render.secondsLeft)].filter(Boolean).join(" \xB7 ") || null,
-    share: total && done ? Math.min(1, done / total) : null,
-    bad: false
-  };
-}
-var swapNow = ({ playing, asked = false }) => asked || !playing;
-var sameMoment = (at, duration) => Math.min(Math.max(0, at || 0), Math.max(0, (duration || 0) - 0.05));
-function versionRows(rows, revisions) {
-  const was = new Map((Array.isArray(revisions) ? revisions : []).map((row) => [row.version, row.provenance ?? {}]));
-  return rows.map((row) => {
-    const { draft, instruction } = was.get(row.version) ?? {};
-    return { ...row, reason: [draft ? "Draft" : null, instruction || (draft ? null : row.reason)].filter(Boolean).join(": ") };
-  });
-}
-var filmRequest = (title, id, at = 0) => `Change my film \u201C${title}\u201D in Artifacts (${id})${at >= 1 ? `, at ${clock(at)}` : ""}: `;
-var LOOKS_AFTER_START = [1500, 4e3, 8e3, 15e3, 3e4];
 
 // src/chat.mjs
 var WORK_REFS_AREA = "composer.workRefs";
@@ -937,11 +2150,12 @@ function workRefFor(subject) {
   }
   return null;
 }
+var mayUse = (api, owner) => api.forChat ? api.forChat(owner) : sameOwner(owner, api.owner?.());
 function pageWorkRefResolver(api) {
   return { kind: "page", async resolve(ref, owner) {
     try {
       if (ref?.kind !== "page" || !PAGE_ID.test(ref.id ?? "") || !REVISION_ID.test(ref.revision ?? "")) return null;
-      if (!api.ownerOk() || !sameOwner(owner, api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api, owner)) return null;
       if (!negotiate(await api.get("/capabilities")).caps.has(CAP.workRef)) return null;
       const row = await api.get(`/context/pages/${ref.id}/revisions/${ref.revision}`);
       if (row?.pageId !== ref.id || row.revisionId !== ref.revision || typeof row.title !== "string" || typeof row.markdown !== "string" || !row.markdown.trim()) return null;
@@ -957,7 +2171,7 @@ function spaceWorkRefResolver(api) {
   return { kind: "space", async resolve(ref, owner) {
     try {
       if (ref?.kind !== "space" || !SPACE_ID.test(ref.id ?? "")) return null;
-      if (!api.ownerOk() || !sameOwner(owner, api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api, owner)) return null;
       const caps = negotiate(await api.get("/capabilities", { include: "drive" })).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/drive/spaces/${encodeURIComponent(ref.id)}/context`);
@@ -977,16 +2191,17 @@ function attachRef(item) {
   if (item.kind === "file") return workRefFor({ kind: "file", id: item.id, revision: v(item.headVersion) });
   return workRefFor({ kind: item.kind === "folder" ? "space" : item.kind, id: item.id, revision: "v1" });
 }
-async function aboutFile(api, id, version, title, filename) {
+async function aboutFile(api, id, version, title, filename, owner) {
   const film = isVideo({ kind: "file", filename }) ? await api.get(`/drive/files/${encodeURIComponent(id)}/video`, { version }).catch(() => null) : null;
   const known2 = (value) => value !== null && value !== void 0 && value !== "";
+  const home = api.home?.(), far = home && home.id !== owner?.connectionId ? home.label : null;
   if (film?.path) return [
     `\u201C${title}\u201D is a film kept in Artifacts, version ${version}. It holds no text.`,
-    `File: ${film.path}`,
+    far ? `It lies on ${far}, so it cannot be opened from this computer.` : `File: ${film.path}`,
     known2(film.duration) && `Length: ${Math.round(film.duration * 10) / 10} seconds`,
     known2(film.width) && known2(film.height) && `Size: ${film.width} by ${film.height}${known2(film.fps) ? `, ${Math.round(film.fps * 100) / 100} frames a second` : ""}`,
     `Sound: ${film.sound ? "yes" : "no"}`,
-    film.project?.exists && `Project folder: ${film.project.path}`
+    !far && film.project?.exists && `Project folder: ${film.project.path}`
   ].filter(Boolean).join("\n");
   return `\u201C${title}\u201D is a file kept in Artifacts (${filename || "no file name"}), version ${version}. No text could be read from it.`;
 }
@@ -996,12 +2211,12 @@ function fileWorkRefResolver(api) {
       if (ref?.kind !== "file" || !FILE_ID.test(ref.id ?? "")) return null;
       const match = /^v?([1-9][0-9]{0,5})$/.exec(String(ref.revision ?? ""));
       if (!match) return null;
-      if (!api.ownerOk() || !sameOwner(owner, api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api, owner)) return null;
       const caps = negotiate(await api.get("/capabilities", { include: "drive" })).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/files/${encodeURIComponent(ref.id)}/revisions/${match[1]}`);
       if (typeof row?.title !== "string" || typeof row?.text !== "string") return null;
-      const text = row.text.trim() ? row.text : await aboutFile(api, ref.id, Number(match[1]), row.title, row.filename);
+      const text = row.text.trim() ? row.text : await aboutFile(api, ref.id, Number(match[1]), row.title, row.filename, owner);
       return { title: row.title, text, ...typeof row.digest === "string" ? { digest: row.digest } : {} };
     } catch {
       return null;
@@ -1012,7 +2227,7 @@ function bookWorkRefResolver(api) {
   return { kind: "book", async resolve(ref, owner) {
     try {
       if (ref?.kind !== "book" || !BOOK_ID.test(ref.id ?? "")) return null;
-      if (!api.ownerOk() || !sameOwner(owner, api.owner?.())) return null;
+      if (!api.ownerOk() || !mayUse(api, owner)) return null;
       const caps = negotiate(await api.get("/capabilities", { include: "drive" })).caps;
       if (!caps.has(CAP.workRef) && !caps.has(CAP.drive)) return null;
       const row = await api.get(`/context/books/${encodeURIComponent(ref.id)}`);
@@ -1050,11 +2265,11 @@ async function continueInChat(host5, { subject, question = "" }, { attempts = 25
     }
   }
   if (!attached) return { ok: false, reason: "attach" };
-  const words2 = String(question ?? "").trim();
+  const words3 = String(question ?? "").trim();
   let carried = true;
-  if (words2) {
+  if (words3) {
     try {
-      carried = await host5.composer.insertText("new", words2, { mode: "inline" }) === true;
+      carried = await host5.composer.insertText("new", words3, { mode: "inline" }) === true;
     } catch {
       carried = false;
     }
@@ -1328,7 +2543,7 @@ function parseInline(source, depth = 0) {
   return out;
 }
 var plainText = (nodes) => (nodes ?? []).map((node) => node.type === "text" || node.type === "code" ? node.text : node.type === "break" ? " " : plainText(node.children)).join("");
-function renderMarkdown(blocks, h36, options = {}) {
+function renderMarkdown(blocks, h37, options = {}) {
   const { refs = [], onExternal, renderRef } = options;
   let serial = 0;
   const key = () => `m${serial++}`;
@@ -1340,60 +2555,60 @@ function renderMarkdown(blocks, h36, options = {}) {
         const lead = renderRef && next?.type === "link" && classifyLink(next.href, refs).kind === "ref";
         out.push(lead ? node.text.replace(/related (?:artifact|document):\s*$/i, "") : node.text);
       } else if (node.type === "break") out.push(" ");
-      else if (node.type === "code") out.push(h36("code", { key: key(), className: "wb-md__code" }, node.text));
-      else if (node.type === "strong") out.push(h36("strong", { key: key() }, ...inline(node.children)));
-      else if (node.type === "emphasis") out.push(h36("em", { key: key() }, ...inline(node.children)));
-      else if (node.type === "strike") out.push(h36("del", { key: key() }, ...inline(node.children)));
+      else if (node.type === "code") out.push(h37("code", { key: key(), className: "wb-md__code" }, node.text));
+      else if (node.type === "strong") out.push(h37("strong", { key: key() }, ...inline(node.children)));
+      else if (node.type === "emphasis") out.push(h37("em", { key: key() }, ...inline(node.children)));
+      else if (node.type === "strike") out.push(h37("del", { key: key() }, ...inline(node.children)));
       else if (node.type === "link") {
-        const link = classifyLink(node.href, refs), label = plainText(node.children);
-        if (link.kind === "ref" && renderRef) out.push(renderRef(link.ref, label, key()));
-        else if (link.kind === "external" && onExternal) {
+        const link2 = classifyLink(node.href, refs), label = plainText(node.children);
+        if (link2.kind === "ref" && renderRef) out.push(renderRef(link2.ref, label, key()));
+        else if (link2.kind === "external" && onExternal) {
           const open2 = (event) => {
             event.preventDefault();
-            onExternal(link.href);
+            onExternal(link2.href);
           };
-          out.push(h36("a", {
+          out.push(h37("a", {
             key: key(),
             className: "wb-md__link",
             role: "link",
             tabIndex: 0,
-            title: link.href,
-            "data-external": link.href,
+            title: link2.href,
+            "data-external": link2.href,
             onClick: open2,
             onKeyDown: (event) => {
               if (event.key === "Enter") open2(event);
             }
           }, ...inline(node.children)));
-        } else out.push(h36("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
+        } else out.push(h37("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
       }
     });
     return out;
   };
   const block = (node) => {
-    if (node.type === "heading") return h36(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
-    if (node.type === "paragraph") return h36("p", { key: key() }, ...inline(node.children));
-    if (node.type === "code") return h36("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h36("code", null, node.text));
-    if (node.type === "rule") return h36("hr", { key: key() });
-    if (node.type === "quote") return h36("blockquote", { key: key() }, ...node.children.map(block));
-    if (node.type === "list") return h36(
+    if (node.type === "heading") return h37(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
+    if (node.type === "paragraph") return h37("p", { key: key() }, ...inline(node.children));
+    if (node.type === "code") return h37("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h37("code", null, node.text));
+    if (node.type === "rule") return h37("hr", { key: key() });
+    if (node.type === "quote") return h37("blockquote", { key: key() }, ...node.children.map(block));
+    if (node.type === "list") return h37(
       node.ordered ? "ol" : "ul",
       { key: key(), start: node.ordered && node.start !== 1 ? node.start : void 0 },
       ...node.items.map((item) => {
         const tight = item.children.length === 1 && item.children[0].type === "paragraph";
         const body = tight ? inline(item.children[0].children) : item.children.map(block);
-        return h36(
+        return h37(
           "li",
           { key: key(), className: item.checked === null ? void 0 : "wb-md__task" },
-          ...item.checked === null ? [] : [h36("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
+          ...item.checked === null ? [] : [h37("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
           ...body
         );
       })
     );
-    if (node.type === "table") return h36("div", { key: key(), className: "wb-md__tablewrap" }, h36(
+    if (node.type === "table") return h37("div", { key: key(), className: "wb-md__tablewrap" }, h37(
       "table",
       null,
-      h36("thead", null, h36("tr", null, ...node.header.map((cell) => h36("th", { key: key(), scope: "col" }, ...inline(cell))))),
-      h36("tbody", null, ...node.rows.map((row) => h36("tr", { key: key() }, ...row.map((cell) => h36("td", { key: key() }, ...inline(cell))))))
+      h37("thead", null, h37("tr", null, ...node.header.map((cell) => h37("th", { key: key(), scope: "col" }, ...inline(cell))))),
+      h37("tbody", null, ...node.rows.map((row) => h37("tr", { key: key() }, ...row.map((cell) => h37("td", { key: key() }, ...inline(cell))))))
     ));
     return null;
   };
@@ -2091,6 +3306,8 @@ function Menu({ label, ariaLabel, title, items, align = "start", className = "wb
         role: "menuitem",
         className: "wb-menu__item",
         disabled: item.disabled,
+        "data-on": item.on === void 0 ? void 0 : String(item.on),
+        "aria-current": item.on || void 0,
         onClick: () => {
           setOpen(false);
           button2.current?.focus();
@@ -2398,7 +3615,7 @@ function withMarks(book) {
 // src/books/covers.mjs
 var COVERS_DIR = "covers-v1";
 var COVERS_KEY = "books.covers";
-var OWN = "own";
+var OWN2 = "own";
 var COVERS_EVENT = "hermes-book-covers";
 var ID = /^[a-z0-9][a-z0-9-]{0,119}$/;
 var BOOK = /^bk_[0-9a-f]{32}$/;
@@ -2470,12 +3687,12 @@ var STOP = /* @__PURE__ */ new Set([
   "new",
   "old"
 ]);
-var words = (text) => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((word) => word.length > 3 && !STOP.has(word));
+var words2 = (text) => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((word) => word.length > 3 && !STOP.has(word));
 var about = (book) => `${book?.title ?? ""} ${Array.isArray(book?.authors) ? book.authors.join(" ") : ""}`.toLowerCase();
 function suggestCovers(book, works, limit = 4) {
   if (!Array.isArray(works) || !works.length) return [];
   const text = about(book), seed = SEEDS.find((entry) => entry.when.test(text));
-  const terms = [.../* @__PURE__ */ new Set([...words(text), ...seed ? seed.also.split(" ") : []])];
+  const terms = [.../* @__PURE__ */ new Set([...words2(text), ...seed ? seed.also.split(" ") : []])];
   const scored = [];
   for (const work of works) {
     const title = work.title.toLowerCase();
@@ -2497,7 +3714,7 @@ function suggestCovers(book, works, limit = 4) {
 function cleanChosen(raw) {
   const out = {};
   if (raw && typeof raw === "object") {
-    for (const [book, id] of Object.entries(raw)) if (BOOK.test(book) && typeof id === "string" && (id === OWN || ID.test(id))) out[book] = id;
+    for (const [book, id] of Object.entries(raw)) if (BOOK.test(book) && typeof id === "string" && (id === OWN2 || ID.test(id))) out[book] = id;
   }
   return out;
 }
@@ -2509,16 +3726,16 @@ function readChosen(storage) {
   }
 }
 function writeChosen(storage, chosen) {
-  const clean2 = cleanChosen(chosen);
+  const clean3 = cleanChosen(chosen);
   try {
-    storage?.set?.(COVERS_KEY, clean2);
+    storage?.set?.(COVERS_KEY, clean3);
   } catch {
   }
   try {
     globalThis.dispatchEvent?.(new Event(COVERS_EVENT));
   } catch {
   }
-  return clean2;
+  return clean3;
 }
 function searchCovers(works, query, limit = 60) {
   const terms = String(query ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
@@ -2534,8 +3751,8 @@ function searchCovers(works, query, limit = 60) {
 }
 function coverFor(book, byId, chosen, suggested) {
   const pick2 = chosen?.[book.id];
-  if (pick2 === OWN && book.coverBlob) return { kind: "own" };
-  if (pick2 && pick2 !== OWN && byId.has(pick2)) return { kind: "painting", work: byId.get(pick2) };
+  if (pick2 === OWN2 && book.coverBlob) return { kind: "own" };
+  if (pick2 && pick2 !== OWN2 && byId.has(pick2)) return { kind: "painting", work: byId.get(pick2) };
   const first = suggested?.find((id) => byId.has(id));
   if (first) return { kind: "painting", work: byId.get(first) };
   return book.coverBlob ? { kind: "own" } : { kind: "type" };
@@ -2554,7 +3771,7 @@ function loadIndex(files) {
   return indexes.get(files);
 }
 var stores = /* @__PURE__ */ new WeakMap();
-var IMAGE = /^data:image\/(webp|jpeg|png);base64,/;
+var IMAGE2 = /^data:image\/(webp|jpeg|png);base64,/;
 function paintingStore(files) {
   if (stores.has(files)) return stores.get(files);
   const cache3 = /* @__PURE__ */ new Map(), queue = [];
@@ -2563,7 +3780,7 @@ function paintingStore(files) {
     while (active < 4 && queue.length) {
       const job = queue.shift();
       active += 1;
-      Promise.resolve().then(() => files.readDataUrl("data", `${COVERS_DIR}/${job.id}.webp`)).then((result) => result?.ok && IMAGE.test(result.url) ? result.url : null, () => null).then((url) => {
+      Promise.resolve().then(() => files.readDataUrl("data", `${COVERS_DIR}/${job.id}.webp`)).then((result) => result?.ok && IMAGE2.test(result.url) ? result.url : null, () => null).then((url) => {
         if (!url) cache3.delete(job.id);
         else {
           bytes += url.length;
@@ -2633,12 +3850,12 @@ function createPositionSaver({ send, storage = null, bookId, owner = LEGACY_OWNE
   };
   function want(place) {
     if (!valid(place)) return false;
-    const clean2 = { spineIdx: place.spineIdx, offset: place.offset, atEnd: Boolean(place.atEnd) };
-    if (flight ? same3(clean2, flight) : !uncertain && same3(clean2, saved2)) {
+    const clean3 = { spineIdx: place.spineIdx, offset: place.offset, atEnd: Boolean(place.atEnd) };
+    if (flight ? same3(clean3, flight) : !uncertain && same3(clean3, saved2)) {
       pending = null;
       return false;
     }
-    pending = clean2;
+    pending = clean3;
     return true;
   }
   async function write(final = false) {
@@ -2768,9 +3985,9 @@ function hashOf(text) {
 var THIN = 32;
 var THICK = 104;
 function spineOf(book) {
-  const seed = hashOf(book.id), chars = Number(book.textChars), h36 = 236 + (seed >>> 8) % 47;
+  const seed = hashOf(book.id), chars = Number(book.textChars), h37 = 236 + (seed >>> 8) % 47;
   const w = Number.isFinite(chars) && chars > 0 ? Math.round(Math.min(THICK, Math.max(THIN, 19 + Math.sqrt(chars) * 0.035))) : 36 + seed % 21;
-  return { w, h: h36, deep: Math.round(h36 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
+  return { w, h: h37, deep: Math.round(h37 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
 }
 function leanOf(size, neighbour) {
   const deg = Math.round((7.5 - 4.5 * (size.w - THIN) / (THICK - THIN)) * 10) / 10, rad = deg * Math.PI / 180;
@@ -2998,7 +4215,7 @@ function Thumb({ book, cover, onPick }) {
   const label = cover.kind === "own" ? "Use the book\u2019s own cover" : `Use ${[cover.work.artist, cover.work.title].filter(Boolean).join(", ")} as the cover`;
   return h5(
     "button",
-    { type: "button", className: "bs-thumb", "aria-label": label, title: label, onClick: () => onPick(cover.kind === "own" ? OWN : cover.work.id) },
+    { type: "button", className: "bs-thumb", "aria-label": label, title: label, onClick: () => onPick(cover.kind === "own" ? OWN2 : cover.work.id) },
     url ? h5("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }) : null
   );
 }
@@ -3069,7 +4286,7 @@ function Panel({ book, cover, others, resting, canStar, canBrowse, onOpen, onSta
       h5(
         "span",
         { className: "bs-covers__row" },
-        others.map((other) => h5(Thumb, { key: other.kind === "own" ? OWN : other.work.id, book, cover: other, onPick: (id) => onCover(book, id) })),
+        others.map((other) => h5(Thumb, { key: other.kind === "own" ? OWN2 : other.work.id, book, cover: other, onPick: (id) => onCover(book, id) })),
         canBrowse && h5(IconButton, { icon: "search", label: "Choose from all paintings", className: "bs-covers__all", "data-cover-browse": "", onClick: () => onBrowse(book) })
       )
     )
@@ -3325,6 +4542,11 @@ var css = `
 .wb-menu__item{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:4px;background:none;text-align:left;font:400 15.5px/1.3 var(--wb-label);cursor:pointer;white-space:nowrap}
 .wb-menu__item:hover,.wb-menu__item:focus-visible{background:var(--wb-hover);outline-offset:-2px}
 .wb-menu__item:disabled{color:var(--wb-dim);cursor:default}
+.wb-menu__item[data-on]{color:var(--wb-ink)}
+.wb-menu__item[data-on=false]:not(:hover){color:var(--wb-dim)}
+.wb-home{display:inline-flex;align-items:center;gap:4px;min-height:24px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.wb-home:is(:hover,[aria-expanded=true]){color:var(--wb-ink)}
+.wb-home svg{flex:none;width:14px;height:14px}
 .wb-menu__item svg{flex:none;width:17px;height:17px;color:var(--wb-idle)}
 .wb-menu__item:is(:hover,:focus-visible) svg{color:var(--wb-ink)}
 
@@ -4594,11 +5816,11 @@ function compress(H, W, view, offset) {
     const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ W[i - 15] >>> 3, s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ W[i - 2] >>> 10;
     W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
   }
-  let [a, b, c, d, e, f, g, h36] = H;
+  let [a, b, c, d, e, f, g, h37] = H;
   for (let i = 0; i < 64; i++) {
-    const t1 = h36 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
+    const t1 = h37 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
     const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
-    h36 = g;
+    h37 = g;
     g = f;
     f = e;
     e = d + t1 >>> 0;
@@ -4614,7 +5836,7 @@ function compress(H, W, view, offset) {
   H[4] += e;
   H[5] += f;
   H[6] += g;
-  H[7] += h36;
+  H[7] += h37;
 }
 function createSha256() {
   const H = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]), W = new Uint32Array(64);
@@ -5280,10 +6502,10 @@ function SaveArtifactBody({ snapshot, api, onClose }) {
     event?.preventDefault();
     if (busy) return;
     const isUpdate = !copy && mode === "update" && Boolean(picked);
-    const clean2 = cleanTitle(title || picked?.title, "Untitled doc");
+    const clean3 = cleanTitle(title || picked?.title, "Untitled doc");
     setState({ phase: "saving", copy });
     const op = copy ? newOperationId() : isUpdate ? updateOpId : operationId;
-    const out = await saveArtifact(api, snapshot, clean2, {
+    const out = await saveArtifact(api, snapshot, clean3, {
       operationId: op,
       canvasId: isUpdate ? picked.id : null,
       expectedRevision: isUpdate ? picked.latest : null,
@@ -5537,487 +6759,6 @@ function chatSaveActions(api, caps) {
   return out;
 }
 
-// ../../_shared/kept-pictures.mjs
-var SLOT = /* @__PURE__ */ Symbol.for("hermes.keptPictures.v1");
-var EARLY = 700;
-var SETTLED = 2600;
-var AGAIN = 1500;
-var TRIES = 8;
-var IN_MEMORY = 160;
-var ASK = 40;
-var OLD = 36e5;
-var DOUBT = 6e5;
-var SPLIT = "";
-var OVER = ".pm-peek[data-open],.chat-peek[data-open],[data-radix-popper-content-wrapper],[role=dialog],[role=menu],[role=tooltip]";
-var docKind = (kind4) => kind4 === "canvas" || kind4 === "document" || kind4 === "publication" ? "doc" : kind4;
-function createKeeper(win = globalThis) {
-  const bridge = () => {
-    const it = win.hermesPersonal?.itemPictures;
-    return typeof it?.get === "function" && typeof it.take === "function" ? it : null;
-  };
-  const memory = /* @__PURE__ */ new Map(), asking = /* @__PURE__ */ new Map(), versions = /* @__PURE__ */ new Map(), checked = /* @__PURE__ */ new Map(), checks = /* @__PURE__ */ new Set();
-  let owner = null, queue = [], chain = Promise.resolve(), listed = 0, relist = null, relisting = null;
-  const split = (key) => {
-    const [subject, version] = key.split(SPLIT);
-    return { subject, version };
-  };
-  const remember = (key, picture) => {
-    memory.delete(key);
-    memory.set(key, picture);
-    if (memory.size > IN_MEMORY) memory.delete(memory.keys().next().value);
-  };
-  const scheme = () => win.document?.documentElement.classList.contains("dark") ? "dark" : "light";
-  const ratio = () => win.devicePixelRatio || 1;
-  function keyOf3(item, from) {
-    if (!bridge() || !item?.id || !from || !(item.headVersion || item.updatedAt)) return null;
-    return [[from, docKind(item.kind), item.id].join("|"), [item.headVersion ?? "", item.updatedAt ?? "", item.look ?? "", scheme()].join("|")].join(SPLIT);
-  }
-  function flush() {
-    const jobs = queue;
-    queue = [];
-    for (let at = 0; at < jobs.length; at += ASK) {
-      const part = jobs.slice(at, at + ASK);
-      Promise.resolve().then(() => bridge().get(part.map((job) => split(job.key)))).catch(() => []).then((found) => part.forEach((job, i) => {
-        asking.delete(job.key);
-        if (!memory.get(job.key)) remember(job.key, found?.[i] ?? null);
-        job.done(memory.get(job.key));
-      }));
-    }
-  }
-  function find(key) {
-    if (!key || !bridge()) return Promise.resolve(null);
-    if (memory.has(key)) {
-      const it = memory.get(key);
-      remember(key, it);
-      return Promise.resolve(it);
-    }
-    if (!asking.has(key)) asking.set(key, new Promise((done) => {
-      if (!queue.length) queueMicrotask(flush);
-      queue.push({ key, done });
-    }));
-    return asking.get(key);
-  }
-  const fits = (picture, box) => Boolean(picture?.settled && box?.width > 0 && picture.width >= box.width * ratio() * 0.9 && picture.height / picture.width >= box.height / box.width * 0.96);
-  async function old(item, picture) {
-    const key = `${docKind(item.kind)}|${item.id}`, now = Date.now();
-    if (!checks.size || now - picture.at < OLD || now - (checked.get(key) ?? 0) < OLD) return false;
-    checked.set(key, now);
-    for (const check of checks) {
-      if (await Promise.resolve().then(() => check(item, picture.at)).catch(() => false)) return true;
-    }
-    return false;
-  }
-  function standing(el) {
-    const doc = win.document, box = el.getBoundingClientRect();
-    const rect = { x: box.left + el.clientLeft, y: box.top + el.clientTop, width: el.clientWidth, height: el.clientHeight };
-    const right = rect.x + rect.width, bottom = rect.y + rect.height;
-    if (!el.isConnected || doc.hidden || rect.width < 16 || rect.height < 16 || rect.x < 0 || rect.y < 0 || right > win.innerWidth || bottom > win.innerHeight) return null;
-    if (!el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })) return null;
-    for (const other of doc.querySelectorAll(OVER)) {
-      if (other.contains(el)) continue;
-      const it = other.getBoundingClientRect();
-      if (it.right > rect.x && it.left < right && it.bottom > rect.y && it.top < bottom) return null;
-    }
-    const was = el.style.pointerEvents;
-    el.style.pointerEvents = "auto";
-    try {
-      for (const [across, down] of [[0.5, 0.5], [0.06, 0.08], [0.94, 0.08], [0.06, 0.92], [0.94, 0.92]]) {
-        const top = doc.elementFromPoint(rect.x + rect.width * across, rect.y + rect.height * down);
-        if (!top || !(el.contains(top) || top.contains(el))) return null;
-      }
-    } finally {
-      el.style.pointerEvents = was;
-    }
-    return rect;
-  }
-  const same5 = (a, b) => Boolean(a && b) && ["x", "y", "width", "height"].every((side) => Math.abs(a[side] - b[side]) < 0.5);
-  function keep(key, el, kept = () => {
-  }, quick = false) {
-    if (!key || !el || !bridge()) return () => {
-    };
-    let over = false, tries = 0, timer2 = 0;
-    const look2 = (settled) => {
-      chain = chain.then(async () => {
-        const rect = !over && standing(el);
-        if (!rect) return null;
-        const picture = await bridge().take({ ...split(key), rect, settled });
-        if (picture && !same5(rect, standing(el))) {
-          memory.delete(key);
-          await bridge().drop?.([split(key).subject]);
-          return null;
-        }
-        return picture;
-      }).catch(() => null).then((picture) => {
-        if (picture) remember(key, picture);
-        if (over) return;
-        if (settled && picture?.settled) {
-          kept(picture);
-          return;
-        }
-        if (settled && (tries += 1) > TRIES) return;
-        timer2 = setTimeout(() => look2(true), settled ? AGAIN : SETTLED - EARLY);
-      });
-    };
-    timer2 = setTimeout(() => look2(quick), EARLY);
-    return () => {
-      over = true;
-      clearTimeout(timer2);
-    };
-  }
-  return {
-    keyOf: keyOf3,
-    find,
-    fits,
-    keep,
-    // What is kept now, without waiting: undefined when it has not been asked for yet.
-    peek: (key) => key && bridge() ? memory.get(key) : null,
-    // The kept picture where it can stand for the thing in a box of this size, else null.
-    async ready(item, key, box) {
-      const picture = await find(key);
-      return fits(picture, box) && !await old(item, picture) ? picture : null;
-    },
-    onOld(fn) {
-      checks.add(fn);
-      return () => checks.delete(fn);
-    },
-    // Lists say which version of everything is the current one, for a place that only knows a thing's name (the sidebar).
-    // whole: a list of everything there is.
-    note(items, from, whole = false) {
-      if (from !== owner) {
-        versions.clear();
-        owner = from;
-        listed = 0;
-      }
-      for (const { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype } of items ?? []) if (id) versions.set(`${docKind(kind4)}|${id}`, { kind: kind4, id, headVersion, updatedAt, filename, mime, subtype });
-      if (whole) listed = Date.now();
-    },
-    // Something may have been saved: the next one who asks for a version has the list read again first.
-    doubt() {
-      listed = 0;
-    },
-    onDoubt(fn) {
-      relist = fn;
-      return () => {
-        if (relist === fn) relist = null;
-      };
-    },
-    async current(kind4, id, from) {
-      if (!bridge()) return null;
-      if (relist && Date.now() - listed > DOUBT) await (relisting ??= Promise.resolve().then(relist).catch(() => {
-      }).finally(() => {
-        relisting = null;
-      }));
-      return from === owner ? versions.get(`${docKind(kind4)}|${id}`) ?? null : null;
-    }
-  };
-}
-var keptPictures = globalThis[SLOT] ??= createKeeper();
-
-// src/drive-api.mjs
-var enc = (value) => encodeURIComponent(String(value ?? ""));
-function arrayBufferToBase64(buffer) {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const chunk = 32768;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-async function fileToBase64(file) {
-  if (typeof file?.arrayBuffer === "function") return arrayBufferToBase64(await file.arrayBuffer());
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read file."));
-    reader.readAsDataURL(file);
-  });
-}
-function bytesLabel(bytes) {
-  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-var driveContentUrl = (fileId) => `/api/plugins/workbench/drive/files/${enc(fileId)}/content`;
-function parseCsv(source, maxRows = 500) {
-  const text = String(source ?? "").replace(/\r\n?/g, "\n");
-  const rows = [];
-  let row = [], cell = "", inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else inQuotes = false;
-      } else cell += ch;
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n") {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-      if (rows.length >= maxRows) break;
-    } else {
-      cell += ch;
-    }
-  }
-  if ((cell.length > 0 || row.length > 0) && rows.length < maxRows) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((c) => c !== ""));
-}
-var apiCaches = /* @__PURE__ */ new WeakMap();
-var STORAGE_PREFIX = "pm.drive.swr.v1:";
-var PREFETCH_TTL_MS = 15e3;
-var NAVIGATION_WINDOW_MS = 500;
-function readSessionCache(key) {
-  try {
-    if (typeof window === "undefined" || !window.sessionStorage) return null;
-    const raw = window.sessionStorage.getItem(STORAGE_PREFIX + key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && "data" in parsed ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-function writeSessionCache(key, data) {
-  try {
-    if (typeof window === "undefined" || !window.sessionStorage) return;
-    window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify({ ts: Date.now(), data }));
-  } catch {
-  }
-}
-function clearSessionCache() {
-  try {
-    if (typeof window === "undefined" || !window.sessionStorage) return;
-    const keys = [];
-    for (let i = 0; i < window.sessionStorage.length; i++) {
-      const k = window.sessionStorage.key(i);
-      if (k && k.startsWith(STORAGE_PREFIX)) keys.push(k);
-    }
-    for (const k of keys) window.sessionStorage.removeItem(k);
-  } catch {
-  }
-}
-function cacheFor(api) {
-  let box = apiCaches.get(api);
-  const owner = api.cacheKey?.() ?? "";
-  if (!box || box.owner !== owner) {
-    box = { owner, data: /* @__PURE__ */ new Map(), ts: /* @__PURE__ */ new Map(), inflight: /* @__PURE__ */ new Map(), prefetched: /* @__PURE__ */ new Set() };
-    apiCaches.set(api, box);
-  }
-  return box;
-}
-function itemsCacheKey(params = {}) {
-  return JSON.stringify([
-    params.folder ?? "",
-    params.kind && params.kind !== "all" ? params.kind : "",
-    params.view && params.view !== "all" ? params.view : "",
-    params.q || "",
-    params.sort || ""
-  ]);
-}
-var OPENED_EVENT = "hermes:drive-opened";
-var recordOpen = (api, { kind: kind4, id }) => kind4 === "page" ? api.post(`/view/${enc(id)}/opened`) : api.post("/drive/opened", { kind: kind4, id });
-function emitDriveChanged() {
-  clearSessionCache();
-  try {
-    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-      window.dispatchEvent(new CustomEvent("hermes:drive-changed"));
-    }
-  } catch {
-  }
-}
-function createDriveApi(api) {
-  const invalidate = () => {
-    const box = cacheFor(api);
-    box.prefetched.clear();
-    box.data.clear();
-    box.ts.clear();
-    box.inflight.clear();
-  };
-  const afterWrite = async (promise) => {
-    const out = await promise;
-    invalidate();
-    emitDriveChanged();
-    return out;
-  };
-  const cachedGet = (key, persist, fetcher, warming = false) => {
-    const box = cacheFor(api);
-    const checkOwner = () => {
-      if (cacheFor(api) !== box) throw new ApiError("owner_changed", UNAVAILABLE, { unreachable: true });
-    };
-    if (!warming && box.prefetched.delete(key) && box.data.has(key) && !box.inflight.has(key)) {
-      const age = Date.now() - box.ts.get(key);
-      if (age >= 0 && age < NAVIGATION_WINDOW_MS) return Promise.resolve().then(() => {
-        checkOwner();
-        return box.data.has(key) ? box.data.get(key) : cachedGet(key, persist, fetcher);
-      });
-    }
-    if (box.inflight.has(key)) return box.inflight.get(key);
-    if (warming) box.prefetched.add(key);
-    const p = Promise.resolve().then(() => {
-      checkOwner();
-      return fetcher();
-    }).then((out) => {
-      checkOwner();
-      if (box.inflight.get(key) !== p) return out;
-      box.inflight.delete(key);
-      box.data.set(key, out);
-      box.ts.set(key, Date.now());
-      if (persist) writeSessionCache(JSON.stringify([box.owner, key]), out);
-      return out;
-    }, (err) => {
-      if (box.inflight.get(key) === p) {
-        box.inflight.delete(key);
-        box.prefetched.delete(key);
-      }
-      throw err;
-    });
-    box.inflight.set(key, p);
-    return p;
-  };
-  const peek = (key, persist) => {
-    const box = cacheFor(api);
-    if (box.data.has(key)) return box.data.get(key);
-    if (persist) {
-      const stored = readSessionCache(JSON.stringify([box.owner, key]));
-      if (stored !== null) {
-        box.data.set(key, stored);
-        return stored;
-      }
-    }
-    return null;
-  };
-  const prefetch2 = (key, persist, fetcher) => {
-    const box = cacheFor(api);
-    const age = Date.now() - (box.ts.get(key) ?? 0);
-    if (box.data.has(key) && age < PREFETCH_TTL_MS) return;
-    if (box.inflight.has(key)) return;
-    cachedGet(key, persist, fetcher, true).catch(() => {
-    });
-  };
-  const fetchTree = () => api.get("/drive/tree");
-  const fetchItems = async (params = {}) => {
-    const query = {
-      folder: params.folder ?? void 0,
-      kind: params.kind && params.kind !== "all" ? params.kind : void 0,
-      view: params.view && params.view !== "all" ? params.view : void 0,
-      q: params.q || void 0,
-      sort: params.sort || void 0
-    }, out = await api.get("/drive/items", query);
-    keptPictures.note(out?.items, ownerKey(api.owner?.()), !query.folder && !query.kind && !query.view && !query.q);
-    return out;
-  };
-  const fetchFile = (fileId) => api.get(`/drive/files/${enc(fileId)}`);
-  return {
-    tree: () => cachedGet("tree", true, fetchTree),
-    peekTree: () => peek("tree", true),
-    prefetchTree: () => prefetch2("tree", true, fetchTree),
-    items: (params = {}) => {
-      const key = "items:" + itemsCacheKey(params);
-      const persist = !params.q;
-      return cachedGet(key, persist, () => fetchItems(params));
-    },
-    peekItems: (params = {}) => peek("items:" + itemsCacheKey(params), !params.q),
-    prefetchItems: (params = {}) => {
-      const key = "items:" + itemsCacheKey(params);
-      prefetch2(key, !params.q, () => fetchItems(params));
-    },
-    invalidate,
-    place: (first, second, third = null) => {
-      const args = first && typeof first === "object" ? first : { kind: first, id: second, folderId: third };
-      return afterWrite(api.post("/drive/place", { kind: args.kind, id: args.id, folderId: args.folderId ?? null }));
-    },
-    star: (first, second, third) => {
-      const args = first && typeof first === "object" ? first : { kind: first, id: second, starred: third };
-      return afterWrite(api.post("/drive/star", { kind: args.kind, id: args.id, starred: Boolean(args.starred) }));
-    },
-    // A thing is on screen: a note of when, not a change, so no list is read again for it. A failure is nobody's concern.
-    opened: async ({ kind: kind4, id }) => {
-      try {
-        await recordOpen(api, { kind: kind4, id });
-      } catch {
-        return;
-      }
-      try {
-        globalThis.window?.dispatchEvent?.(new CustomEvent(OPENED_EVENT));
-      } catch {
-      }
-    },
-    contextPin: (first, second, third) => {
-      const args = first && typeof first === "object" ? first : { kind: first, id: second, pinned: third };
-      return afterWrite(api.post("/drive/context-pin", { kind: args.kind, id: args.id, pinned: Boolean(args.pinned) }));
-    },
-    getInstructions: (nodeId) => api.get(`/drive/spaces/${enc(nodeId)}/instructions`),
-    setInstructions: (nodeId, instructions) => afterWrite(api.put(`/drive/spaces/${enc(nodeId)}/instructions`, { instructions: String(instructions ?? "") })),
-    spaceContext: (nodeId) => api.get(`/drive/spaces/${enc(nodeId)}/context`),
-    uploadFile: ({ filename, title, mime, contentBase64, folderId = null }) => afterWrite(api.post("/drive/files/upload", {
-      filename,
-      ...title ? { title } : {},
-      ...mime ? { mime } : {},
-      contentBase64,
-      ...folderId ? { folderId } : {}
-    })),
-    getFile: (fileId) => cachedGet("file:" + String(fileId), false, () => fetchFile(fileId)),
-    peekFile: (fileId) => peek("file:" + String(fileId), false),
-    prefetchFile: (fileId) => prefetch2("file:" + String(fileId), false, () => fetchFile(fileId)),
-    getFileRevisions: (fileId) => api.get(`/drive/files/${enc(fileId)}/revisions`),
-    getFileRevision: (fileId, version) => api.get(`/drive/files/${enc(fileId)}/revisions/${enc(version)}`),
-    getFileContentJson: (fileId) => api.get(`/drive/files/${enc(fileId)}/content`, { as: "json" }),
-    updateFile: (fileId, { expectedVersion, title, text, reason, provenance }) => afterWrite(api.put(`/drive/files/${enc(fileId)}`, {
-      expectedVersion,
-      ...title !== void 0 ? { title } : {},
-      text,
-      ...reason ? { reason } : {},
-      ...provenance ? { provenance } : {}
-    })),
-    trashFile: (fileId) => afterWrite(api.post(`/drive/files/${enc(fileId)}/trash`, {})),
-    restoreFile: (fileId) => afterWrite(api.post(`/drive/files/${enc(fileId)}/restore`, {})),
-    // An older version saved again as a new one (the backend's restore with a version; the head must still be
-    // expectedVersion, else stale_base). The versions in between stay in the history.
-    restoreFileVersion: (fileId, { version, expectedVersion }) => afterWrite(api.post(`/drive/files/${enc(fileId)}/restore`, { version, expectedVersion })),
-    deleteFile: (fileId) => afterWrite(api.del(`/drive/files/${enc(fileId)}`)),
-    // The folder a site's page belongs to (site-broker.mjs), or null. Its files and saved state are never cached here.
-    site: (fileId) => cachedGet("site:" + String(fileId), false, () => api.get(`/drive/files/${enc(fileId)}/site`)).then((out) => out?.site ?? null),
-    siteRead: (fileId, path) => api.post(`/drive/files/${enc(fileId)}/site/read`, { path }),
-    // Data of the owner's accounts for a site (dashboard/sites_live.py). Never cached here.
-    siteLive: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/live`),
-    siteLiveDecide: (fileId, hash, allow) => api.put(`/drive/files/${enc(fileId)}/site/live`, { hash, allow }),
-    siteLiveRead: (fileId, key) => api.post(`/drive/files/${enc(fileId)}/site/live/read`, { key }),
-    // A film's facts and still (kept while its version stands), the render going on now, and its newest frame.
-    video: (fileId, version = null) => api.get(`/drive/files/${enc(fileId)}/video`, { version }),
-    videoRender: (fileId) => api.get(`/drive/files/${enc(fileId)}/video/render`),
-    videoFrame: (fileId) => api.get(`/drive/files/${enc(fileId)}/video/frame`),
-    addVideo: ({ path, folderId = null }) => afterWrite(api.post("/drive/videos/add", { path, folderId })),
-    siteState: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/state`),
-    siteSave: (fileId, baseRev, data) => api.put(`/drive/files/${enc(fileId)}/site/state`, { baseRev, data }),
-    fileContext: (fileId, version) => api.get(`/context/files/${enc(fileId)}/revisions/${enc(version)}`),
-    bookContext: (bookId) => api.get(`/context/books/${enc(bookId)}`),
-    commitCanvas: (canvasId, { expectedRevision, title, text, extension, reason, provenance }) => afterWrite(api.post(`/canvas/${enc(canvasId)}/commit`, {
-      expectedRevision,
-      ...title !== void 0 ? { title } : {},
-      text,
-      ...extension ? { extension } : {},
-      ...reason ? { reason } : {},
-      ...provenance ? { provenance } : {}
-    }))
-  };
-}
-
 // src/drive-file.mjs
 import { createElement as h15, useCallback as useCallback9, useEffect as useEffect13, useMemo as useMemo8, useRef as useRef11, useState as useState12 } from "react";
 
@@ -6056,606 +6797,6 @@ function diffLines(before, after) {
   return [...head, ...middle, ...tail];
 }
 var diffSummary = (rows) => ({ added: rows.filter((r) => r.op === "added").length, removed: rows.filter((r) => r.op === "removed").length });
-
-// src/html-page.mjs
-var PAGE_SANDBOX = "allow-scripts";
-var PAGE_POLICY = "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-var tagOf = (policy) => `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
-function isHtmlFile(file) {
-  const mime = String(file?.mime ?? "").toLowerCase().split(";")[0].trim();
-  const name = String(file?.filename ?? file?.title ?? "").toLowerCase();
-  return mime === "text/html" || mime === "application/xhtml+xml" || /\.(html?|xhtml)$/.test(name);
-}
-function pageDocument(text, extra = "") {
-  const source = String(text ?? "");
-  const lead = /^(?:\s|<!--[\s\S]*?-->)*/.exec(source)[0].length;
-  const rest = source.slice(lead);
-  const opening = /^(?:<!doctype[^>]*>(?:\s|<!--[\s\S]*?-->)*)?(?:<html(?:\s[^>]*)?>(?:\s|<!--[\s\S]*?-->)*)?(?:<head(?:\s[^>]*)?>)?/i.exec(rest)[0].length;
-  const at = lead + opening;
-  return source.slice(0, at) + tagOf(PAGE_POLICY) + extra + source.slice(at);
-}
-var noncePolicy = (nonce) => `script-src 'nonce-${nonce}'`;
-var FRAMES = /<(?=\/?(?:iframe|frame|frameset|object|embed|portal|fencedframe)\b)/gi;
-var seal = function(frames) {
-  for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport", "RTCDtlsTransport"]) {
-    try {
-      delete window[name];
-    } catch {
-    }
-  }
-  window.trustedTypes.createPolicy("default", {
-    createHTML: (text, type, sink) => /srcdoc/i.test(sink) ? "" : text.replace(frames, "&lt;"),
-    createScript: (text) => text,
-    createScriptURL: () => null
-  });
-  if (window.RTCPeerConnection) document.documentElement.remove();
-};
-var outer = function(inner) {
-  const frame = document.createElement("iframe");
-  let passed = false;
-  frame.setAttribute("sandbox", "allow-scripts");
-  frame.referrerPolicy = "no-referrer";
-  frame.srcdoc = inner;
-  window.addEventListener("message", (event) => {
-    if (passed || event.source !== frame.contentWindow || event.data?.hermesSite !== 1 || !event.ports?.[0]) return;
-    passed = true;
-    window.parent.postMessage({ hermesSite: 1 }, "*", [event.ports[0]]);
-  });
-  document.body.append(frame);
-};
-function sealedDocument(text, extra, nonce, color = null) {
-  if (!/^[a-zA-Z0-9-]{16,64}$/.test(nonce)) throw Error("A nonce is required.");
-  const own3 = (html) => html.replace(/<script(?=[\s>/])/gi, `<script nonce="${nonce}"`), page = pageDocument(own3(String(text ?? "").replace(FRAMES, "&lt;")), tagOf(`${noncePolicy(nonce)}; require-trusted-types-for 'script'; trusted-types default`) + own3(`<script>(${seal.toString()})(${FRAMES})<\/script>${extra}`));
-  return `<!doctype html><html><head>${tagOf(PAGE_POLICY)}${tagOf(noncePolicy(nonce))}<style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden;background:${/^#[0-9a-f]{3,8}$/i.test(color ?? "") ? color : "#fff"}}</style></head><body><script nonce="${nonce}">(${outer.toString()})(${JSON.stringify(page).replace(/</g, "\\u003c")})<\/script></body></html>`;
-}
-
-// src/site-broker.mjs
-var SITE_HOME = "index.html";
-var MAX_ACTIVE = 8;
-var MAX_ASK = 2e4;
-var refuse = (code, message) => Object.assign(Error(message), { code });
-function pageOf(value) {
-  const match = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(String(value ?? ""));
-  const path = match?.[1] || SITE_HOME;
-  if (!match || path.length > 1024 || !/\.html?$/i.test(path) || path.split("/").some((part) => !part || part.startsWith("."))) return null;
-  return { path, search: match[2] ?? "", hash: match[3] ?? "" };
-}
-function pageColor(text) {
-  const tag = /<meta\b[^>]*\bname=["']?theme-color["']?[^>]*>/i.exec(String(text ?? "").slice(0, 2e4))?.[0];
-  return /\bcontent=["']?(#[0-9a-f]{3,8})\b/i.exec(tag ?? "")?.[1] ?? null;
-}
-var OWN2 = /* @__PURE__ */ new Set(["mail.google.com", "calendar.google.com"]);
-function ownPlace(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.port && (OWN2.has(url.hostname) || url.hostname === "www.google.com" && url.pathname === "/calendar/event");
-  } catch {
-    return false;
-  }
-}
-function bytesOf(data) {
-  const binary = atob(data), out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out.buffer;
-}
-function createSiteBroker({ drive, fileId, actions = null, active = () => globalThis.navigator?.userActivation?.isActive !== false }) {
-  const queue = [];
-  let running = 0, closed = false, port = null, listens = false, deaf = null;
-  const act = (name, value) => {
-    if (!actions?.[name]) throw refuse("read_only", "Not available here.");
-    return actions[name](value);
-  };
-  const ops = {
-    async read(path) {
-      const out = await drive.siteRead(fileId, path);
-      return typeof out?.text === "string" ? { mime: out.mime, text: out.text } : { mime: out.mime, bytes: bytesOf(out.data) };
-    },
-    listen(value) {
-      listens = value === true;
-      return null;
-    },
-    // the page takes newer data by itself
-    // Data of the owner's accounts. Whether it is allowed, the backend decides; a card or another reader never gets any.
-    async live(key) {
-      if (!actions?.live) throw refuse(actions ? "unavailable" : "read_only", "Not available here.");
-      return drive.siteLiveRead(fileId, String(key ?? ""));
-    },
-    // The books and the painting each one wears on the bookcase. The host gives these actions to one site (site-view.mjs).
-    async books() {
-      return act("books");
-    },
-    async cover(value) {
-      const { book, painting } = value ?? {};
-      if (![book, painting].every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(id))) throw refuse("invalid_input", "A book and a painting are required.");
-      if (!actions?.cover) throw refuse("read_only", "Not available here.");
-      if (!active()) throw refuse("no_click", "Only from a click.");
-      await act("cover", { book, painting });
-      return null;
-    },
-    // A sound of this site's folder. Only starting one needs a click.
-    async audio(value) {
-      if (!actions?.audio) throw refuse("read_only", "Not available here.");
-      if (value?.do === "play" && !active()) throw refuse("no_click", "Only from a click.");
-      return actions.audio.do(value);
-    },
-    state: () => drive.siteState(fileId),
-    save(value) {
-      if (!actions) throw refuse("read_only", "Not available here.");
-      return drive.siteSave(fileId, value?.rev, value?.data ?? null);
-    },
-    go(value) {
-      const page = pageOf(value);
-      if (!page) throw refuse("invalid_input", "Not a page of this site.");
-      act("go", page);
-      return null;
-    },
-    back() {
-      act("back");
-      return null;
-    },
-    async ask(value) {
-      const text = String(value ?? "").trim();
-      if (!text || text.length > MAX_ASK) throw refuse("invalid_input", "A question is required.");
-      if (!active()) throw refuse("no_click", "Only from a click.");
-      return Boolean(await act("ask", text));
-    },
-    open(value) {
-      let url = null;
-      try {
-        url = new URL(String(value));
-      } catch {
-      }
-      if (url?.protocol !== "https:" || url.username || url.password) throw refuse("invalid_input", "Only https links.");
-      if (!active()) throw refuse("no_click", "Only from a click.");
-      act("open", url.href);
-      return null;
-    }
-  };
-  const pump = () => {
-    while (running < MAX_ACTIVE && queue.length) {
-      const job = queue.shift();
-      running += 1;
-      Promise.resolve().then(() => ops[job.op](job.value)).then(
-        (value) => {
-          if (!closed) port.postMessage({ id: job.id, ok: true, value }, value?.bytes ? [value.bytes] : []);
-        },
-        (problem) => {
-          if (!closed) port.postMessage({ id: job.id, ok: false, code: String(problem?.code ?? "unavailable"), message: String(problem?.message ?? "Unavailable.") });
-        }
-      ).finally(() => {
-        running -= 1;
-        if (!closed) pump();
-      });
-    }
-  };
-  return {
-    // Take the port a page offers. Once: a frame that later shows another document gets nothing.
-    connect(offered) {
-      if (port || closed || !offered) return false;
-      port = offered;
-      deaf = actions?.audio?.listen((audio) => {
-        if (!closed) port.postMessage({ audio });
-      }) ?? null;
-      port.onmessage = ({ data }) => {
-        if (!Number.isSafeInteger(data?.id) || !Object.hasOwn(ops, data.op)) return;
-        queue.push({ id: data.id, op: data.op, value: data.value });
-        pump();
-      };
-      return true;
-    },
-    // Newer data is there. False when the page did not ask to hear of it: it has to be opened again to show it.
-    refreshed() {
-      if (!listens || closed) return false;
-      port.postMessage({ refreshed: 1 });
-      return true;
-    },
-    close() {
-      closed = true;
-      queue.length = 0;
-      deaf?.();
-      actions?.audio?.close();
-      port?.close?.();
-    }
-  };
-}
-function serveSite(frame, options) {
-  const broker = createSiteBroker(options);
-  const hear = (event) => {
-    if (event.data?.hermesSite === 1 && event.source && event.source === frame()?.contentWindow) broker.connect(event.ports?.[0]);
-  };
-  window.addEventListener("message", hear);
-  return Object.assign(() => {
-    window.removeEventListener("message", hear);
-    broker.close();
-  }, { refreshed: broker.refreshed });
-}
-
-// src/site-point.mjs
-function pagePoint() {
-  let on = false, over = null, picked = null, frame = 0, style = null;
-  const words2 = { A: "link", BUTTON: "button", IMG: "picture", PICTURE: "picture", SVG: "picture", VIDEO: "video", CANVAS: "drawing", INPUT: "field", TEXTAREA: "field", SELECT: "field", P: "text", LI: "list item", UL: "list", OL: "list", TABLE: "table", TD: "cell", TH: "cell", TR: "row", NAV: "menu", HEADER: "header", FOOTER: "footer", FORM: "form", FIGURE: "figure", BLOCKQUOTE: "quote", BODY: "whole page", MAIN: "main part" };
-  const wordOf = (el) => {
-    const tag = el.tagName.toUpperCase();
-    return /^H[1-6]$/.test(tag) ? "heading" : words2[tag] ?? (el.closest("svg") ? "picture" : el.children.length ? "section" : "text");
-  };
-  const textOf2 = (el) => (el.getAttribute("aria-label") || el.getAttribute("alt") || el.innerText || el.textContent || el.getAttribute("placeholder") || el.getAttribute("title") || "").replace(/\s+/g, " ").trim().slice(0, 200);
-  const pathOf = (el) => {
-    const only = (path) => {
-      try {
-        return document.querySelectorAll(path).length === 1;
-      } catch {
-        return false;
-      }
-    };
-    const step = (node) => {
-      const tag = node.tagName.toLowerCase();
-      if (node.id && /^[A-Za-z][\w-]{0,40}$/.test(node.id) && only(`#${node.id}`)) return `#${node.id}`;
-      const name = [...node.classList].find((c) => /^[A-Za-z][A-Za-z-]{2,30}$/.test(c)), own3 = name ? `${tag}.${name}` : tag, like = node.parentElement ? [...node.parentElement.children].filter((n) => n.matches(own3)) : [];
-      return like.length > 1 ? `${tag}:nth-of-type(${[...node.parentElement.children].filter((n) => n.tagName === node.tagName).indexOf(node) + 1})` : own3;
-    };
-    const parts = [];
-    for (let node = el; node && node !== document.documentElement && parts.length < 6; node = node.parentElement) {
-      parts.unshift(step(node));
-      if (only(parts.join(" > "))) break;
-    }
-    return parts.join(" > ");
-  };
-  const tell = (el, at) => {
-    const box = el.getBoundingClientRect();
-    parent.postMessage({ hermesPoint: { at, rect: [box.left, box.top, box.width, box.height], word: wordOf(el), text: textOf2(el), path: pathOf(el), more: Boolean(el.parentElement && el !== document.body) } }, "*");
-  };
-  const under = (event) => {
-    const el = event.composedPath?.()[0] ?? event.target;
-    const node = el instanceof Element ? el : document.body;
-    return node === document.documentElement ? document.body : node.closest("svg") ?? node;
-  };
-  const later = () => {
-    if (!frame) frame = requestAnimationFrame(() => {
-      frame = 0;
-      const el = picked ?? over;
-      if (on && el?.isConnected) tell(el, picked ? "picked" : "over");
-    });
-  };
-  const stop = (event) => {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
-  const set = (next) => {
-    on = next;
-    picked = null;
-    over = null;
-    if (on && !style) {
-      style = document.createElement("style");
-      style.textContent = "*{cursor:crosshair!important}";
-      document.documentElement.append(style);
-    }
-    if (!on) {
-      style?.remove();
-      style = null;
-    }
-  };
-  window.addEventListener("message", (event) => {
-    if (event.source !== parent) return;
-    const ask = event.data?.hermesPointing;
-    if (ask === "on") set(true);
-    else if (ask === "off") set(false);
-    else if (ask === "wider" && on && picked?.parentElement && picked !== document.body) {
-      event.stopImmediatePropagation();
-      const box = picked.getBoundingClientRect();
-      let next = picked.parentElement;
-      for (let b = next.getBoundingClientRect(); next !== document.body && Math.abs(b.width - box.width) < 2 && Math.abs(b.height - box.height) < 2; b = next.getBoundingClientRect()) next = next.parentElement;
-      picked = next === document.documentElement ? document.body : next;
-      tell(picked, "picked");
-    }
-  });
-  window.addEventListener("pointermove", (event) => {
-    if (!on || picked) return;
-    const el = under(event);
-    if (el !== over) {
-      over = el;
-      later();
-    }
-  }, true);
-  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "dblclick", "auxclick", "contextmenu", "submit", "dragstart"]) window.addEventListener(type, (event) => {
-    if (on) stop(event);
-  }, { capture: true, passive: false });
-  window.addEventListener("click", (event) => {
-    if (!on) return;
-    stop(event);
-    picked = under(event);
-    tell(picked, "picked");
-  }, true);
-  window.addEventListener("keydown", (event) => {
-    if (!on) return;
-    stop(event);
-    if (event.key === "Escape") parent.postMessage({ hermesPoint: null }, "*");
-  }, true);
-  window.addEventListener("scroll", later, { capture: true, passive: true });
-  window.addEventListener("resize", later);
-}
-var POINT_TAG = `<script>(${pagePoint.toString()})()<\/script>`;
-var plain = (value, most) => {
-  const text = String(typeof value === "string" ? value : "").replace(/[\p{C}\s]+/gu, " ").trim();
-  const letters = Array.from(text);
-  return letters.length > most ? `${letters.slice(0, most).join("").trimEnd()}\u2026` : text;
-};
-var WORD = /^[a-z][a-z ]{1,20}$/;
-var PATH = /^[\w#.:()> -]{1,300}$/;
-function readPoint(raw) {
-  if (!raw || typeof raw !== "object" || !["over", "picked"].includes(raw.at) || !Array.isArray(raw.rect) || raw.rect.length !== 4 || !raw.rect.every(Number.isFinite)) return null;
-  const [left, top, width, height] = raw.rect;
-  return { at: raw.at, rect: { left, top, width: Math.max(0, width), height: Math.max(0, height) }, word: WORD.test(raw.word) ? raw.word : "part", text: plain(raw.text, 70), path: PATH.test(raw.path) ? raw.path : "", more: raw.more === true };
-}
-var pointName = (point) => `${point.word[0].toUpperCase()}${point.word.slice(1)}${point.text ? ` \u201C${point.text}\u201D` : ""}`;
-function pointWords({ lead, point, where, note, draft = "" }) {
-  const head = lead.trim(), at = String(draft ?? "").lastIndexOf(head), said = at < 0 ? "" : draft.slice(at + head.length);
-  const numbers = [...said.matchAll(/^\s*(\d+)\. /gm)].map((hit) => Number(hit[1])), next = numbers.length ? Math.max(...numbers) + 1 : 1;
-  const spot = [where.page, point.path, where.width ? `${Math.round(where.width)} px wide` : null].filter(Boolean).join(" \xB7 ");
-  const line2 = `${next}. ${pointName(point)} [${spot}]: ${plain(note, 2e3)}`;
-  return at >= 0 && numbers.length ? line2 : `${head}
-${line2}`;
-}
-
-// src/site-script.mjs
-function siteScript(page) {
-  const waiting2 = /* @__PURE__ */ new Map(), urls = /* @__PURE__ */ new Map(), channel = new MessageChannel(), port = channel.port1;
-  let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
-  port.onmessage = ({ data }) => {
-    if (data?.audio) {
-      if (heard) heard(data.audio);
-      return;
-    }
-    if (data?.refreshed) {
-      urls.clear();
-      if (fresh) fresh();
-      return;
-    }
-    const job = waiting2.get(data?.id);
-    if (!job) return;
-    waiting2.delete(data.id);
-    if (data.ok) job.resolve(data.value);
-    else job.reject(Object.assign(Error(data.message || "Unavailable."), { code: data.code }));
-  };
-  const call = (op, value) => new Promise((resolve2, reject) => {
-    next += 1;
-    waiting2.set(next, { resolve: resolve2, reject });
-    port.postMessage({ id: next, op, value });
-  });
-  const relative = (value) => typeof value === "string" && value !== "" && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(value);
-  const resolve = (value, from = page.path) => {
-    const [path] = String(value).split(/[?#]/), out = path.startsWith("/") ? [] : from.split("/").slice(0, -1);
-    for (const part of path.split("/")) {
-      if (part === "..") out.pop();
-      else if (part && part !== ".") out.push(decodeURIComponent(part));
-    }
-    return out.join("/");
-  };
-  const read = (path) => call("read", path);
-  const text = async (path) => {
-    const out = await read(path);
-    return out.text ?? new TextDecoder().decode(out.bytes);
-  };
-  const blob = async (path) => {
-    const out = await read(path);
-    return new Blob([out.bytes ?? out.text], { type: out.mime });
-  };
-  const url = (path) => {
-    if (!urls.has(path)) {
-      const made = blob(path).then((value) => URL.createObjectURL(value));
-      urls.set(path, made);
-      made.catch(() => urls.delete(path));
-    }
-    return urls.get(path);
-  };
-  const style = async (path, before = null) => {
-    let sheet = await text(path);
-    const parts = [...new Set([...sheet.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)].map((hit) => hit[2]).filter(relative))];
-    for (const part of parts) {
-      const made = await url(resolve(part, path)).catch(() => null);
-      if (made) sheet = sheet.replaceAll(part, made);
-    }
-    const el = document.createElement("style");
-    el.textContent = sheet;
-    (before?.parentNode ?? document.head).insertBefore(el, before?.nextSibling ?? null);
-  };
-  const run2 = async (path, type = "") => {
-    const el = document.createElement("script");
-    if (type) el.type = type;
-    if (page.nonce) el.nonce = page.nonce;
-    el.textContent = `${await text(path)}
-//# sourceURL=${path}`;
-    document.head.append(el);
-  };
-  window.site = Object.freeze({
-    page: page.path,
-    search: page.search,
-    hash: page.hash,
-    readOnly: page.readOnly,
-    text,
-    blob,
-    url,
-    style,
-    run: run2,
-    json: async (path) => JSON.parse(await text(path)),
-    state: async () => {
-      const out = await call("state");
-      rev = out.rev;
-      return out.data;
-    },
-    save(data) {
-      const task = saving.then(async () => {
-        if (rev === null) rev = (await call("state")).rev;
-        rev = (await call("save", { rev, data })).rev;
-      });
-      saving = task.catch(() => {
-      });
-      return task;
-    },
-    books: () => call("books"),
-    cover: (book, painting) => call("cover", { book, painting }),
-    live: (key) => call("live", key),
-    audio: Object.freeze({
-      play: (path, { title, at } = {}) => call("audio", { do: "play", path, title, at }),
-      pause: (path) => call("audio", { do: "pause", path }),
-      seek: (path, at) => call("audio", { do: "seek", path, at }),
-      state: (path) => call("audio", { do: "state", path }),
-      on(fn) {
-        heard = typeof fn === "function" ? fn : null;
-      }
-    }),
-    onRefresh(fn) {
-      fresh = typeof fn === "function" ? fn : null;
-      void call("listen", Boolean(fresh)).catch(() => {
-      });
-    },
-    go: (path) => call("go", path),
-    back: () => call("back"),
-    ask: (value) => call("ask", value),
-    open: (value) => call("open", value)
-  });
-  const dress = (el) => {
-    if (el.matches("img[src],video[src],audio[src],source[src]")) {
-      const value = el.getAttribute("src");
-      if (relative(value)) url(resolve(value)).then((made) => {
-        if (el.getAttribute("src") === value) el.src = made;
-      }, () => {
-      });
-    } else if (el.matches("link[rel~=stylesheet][href]") && relative(el.getAttribute("href"))) style(resolve(el.getAttribute("href")), el).catch(() => {
-    });
-  };
-  const all = "img[src],video[src],audio[src],source[src],link[rel~=stylesheet][href]";
-  new MutationObserver((rows) => {
-    for (const row of rows) {
-      if (row.type === "attributes") dress(row.target);
-      else for (const node of row.addedNodes) if (node.nodeType === 1) {
-        dress(node);
-        node.querySelectorAll(all).forEach(dress);
-      }
-    }
-  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
-  document.addEventListener("DOMContentLoaded", async () => {
-    for (const el of document.querySelectorAll("script[src]")) if (relative(el.getAttribute("src"))) await run2(resolve(el.getAttribute("src")), el.type).catch(() => {
-    });
-    if (page.hash) document.getElementById(page.hash.slice(1))?.scrollIntoView();
-  });
-  document.addEventListener("click", (event) => {
-    const link = event.target.closest?.("a[href]");
-    if (!link || event.defaultPrevented || event.button !== 0) return;
-    const href = link.getAttribute("href");
-    if (relative(href)) {
-      event.preventDefault();
-      const tail = /[?#].*$/.exec(href)?.[0] ?? "";
-      void call("go", resolve(href) + tail).catch(() => {
-      });
-    } else if (/^https:\/\//i.test(href)) {
-      event.preventDefault();
-      void call("open", href).catch(() => {
-      });
-    }
-  });
-  document.addEventListener("click", (event) => {
-    const button2 = event.target.closest?.("button,input[type=submit],input[type=image]"), form = button2?.form;
-    if (!form || button2.disabled || event.defaultPrevented || !["submit", "image"].includes(button2.type)) return;
-    event.preventDefault();
-    if (form.noValidate || button2.formNoValidate || form.reportValidity()) form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: button2 }));
-  });
-  window.parent.postMessage({ hermesSite: 1 }, "*", [channel.port2]);
-}
-var siteTag = (page) => `<script>(${siteScript.toString()})(${JSON.stringify(page).replace(/</g, "\\u003c")})<\/script>`;
-
-// src/sites.mjs
-var SITE_LABEL = "Site";
-var SITES_KIND = "site";
-var isSite = (item) => Boolean(item && item.kind === "file" && isHtmlFile(item));
-var DOCS_KIND = "page";
-var isDoc = (item) => item?.kind === "page" || item?.kind === "canvas" && !["slides", "deck", "sheet", "spreadsheet"].includes(item.subtype);
-var serverKind = (kind4) => kind4 === SITES_KIND || kind4 === VIDEOS_KIND ? "file" : kind4 === DOCS_KIND ? "all" : kind4;
-function filterByKind(items, kind4) {
-  const rows = Array.isArray(items) ? items : [];
-  if (kind4 === SITES_KIND) return rows.filter(isSite);
-  if (kind4 === VIDEOS_KIND) return rows.filter(isVideo);
-  if (kind4 === DOCS_KIND) return rows.filter(isDoc);
-  if (kind4 === "file") return rows.filter((item) => item?.kind === "file" && !isSite(item) && !isVideo(item));
-  return rows;
-}
-function splitCounts(counts, items, kind4, known2 = null, knownFilms = null) {
-  const out = { ...counts ?? {} };
-  const listedAllFiles = kind4 === "all" || kind4 === DOCS_KIND || kind4 === SITES_KIND || kind4 === VIDEOS_KIND || kind4 === "file";
-  const sites = listedAllFiles ? Array.isArray(items) ? items.filter(isSite).length : 0 : typeof known2 === "number" ? known2 : null;
-  out.site = sites;
-  if (typeof out.file === "number" && typeof sites === "number") out.file = Math.max(0, out.file - sites);
-  const films = listedAllFiles ? Array.isArray(items) ? items.filter(isVideo).length : 0 : knownFilms;
-  if (films > 0) {
-    out.video = films;
-    if (typeof out.file === "number") out.file = Math.max(0, out.file - films);
-  }
-  return out;
-}
-var VIEWPORTS = [
-  { id: "phone", label: "Phone", width: 390 },
-  { id: "tablet", label: "Tablet", width: 820 },
-  { id: "full", label: "Full", width: null }
-];
-var viewportWidth = (id) => VIEWPORTS.find((row) => row.id === id)?.width ?? null;
-var isViewport = (id) => VIEWPORTS.some((row) => row.id === id);
-var THUMB_WIDTH = 1280;
-var THUMB_HEIGHT = 800;
-var thumbScale = (boxWidth) => Number.isFinite(boxWidth) && boxWidth > 0 ? Math.min(1, boxWidth / THUMB_WIDTH) : 0;
-var JUMP_TAG = `<script>(${(function() {
-  window.addEventListener("click", (event) => {
-    const href = event.target.closest?.("a[href]")?.getAttribute("href") ?? "";
-    if (!href.startsWith("#") || event.defaultPrevented || event.button !== 0) return;
-    event.preventDefault();
-    if (href === "#" || href === "#top" && !document.getElementById("top")) {
-      location.hash = "";
-      window.scrollTo(0, 0);
-    } else if (location.hash === href) document.querySelector(":target")?.scrollIntoView();
-    else location.hash = href;
-  });
-}).toString()})()<\/script>`;
-var placeTag = (y) => `<script>(${(function(from) {
-  let told = 0, wanted = from;
-  const tell = () => {
-    told = 0;
-    parent.postMessage({ hermesPlace: Math.round(window.scrollY) }, "*");
-  };
-  window.addEventListener("scroll", () => {
-    told = told || setTimeout(tell, 120);
-  }, { passive: true });
-  if (!wanted) return;
-  const stop = () => {
-    wanted = 0;
-  }, until = Date.now() + 3e3;
-  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) window.addEventListener(type, stop, { once: true, passive: true });
-  const go = () => {
-    if (!wanted || Date.now() > until) return;
-    window.scrollTo({ top: wanted, behavior: "instant" });
-    if (Math.abs(window.scrollY - wanted) > 2 || document.readyState !== "complete") setTimeout(go, 60);
-  };
-  document.addEventListener("DOMContentLoaded", go);
-}).toString()})(${Math.max(0, Math.round(Number(y) || 0))})<\/script>`;
-function siteFrameProps(text, title, page = null, place = null) {
-  const extra = JUMP_TAG + (place === null || page?.nonce ? "" : placeTag(place) + POINT_TAG) + (page ? siteTag(page) : "");
-  return { sandbox: PAGE_SANDBOX, referrerPolicy: "no-referrer", srcDoc: page?.nonce ? sealedDocument(text, extra, page.nonce, pageColor(text)) : pageDocument(text, extra), title: String(title || "Site") };
-}
-var REASONS = { upload: "Uploaded", create: "Uploaded", restore: "Restored", proposal: "Applied a proposed change", edit: "Edited" };
-var revisionReason = (row) => REASONS[String(row?.reason ?? "").toLowerCase()] ?? "Edited";
-function revisionRows(revisions, headVersion) {
-  return (Array.isArray(revisions) ? revisions : []).filter((row) => Number.isSafeInteger(row?.version) && row.version > 0).map((row) => ({
-    version: row.version,
-    createdAt: typeof row.createdAt === "number" ? row.createdAt : null,
-    size: bytesLabel(row.sizeBytes),
-    reason: revisionReason(row),
-    restoredFrom: Number.isSafeInteger(row.provenance?.restoredFrom) ? row.provenance.restoredFrom : null,
-    current: row.version === headVersion
-  })).sort((a, b) => b.version - a.version);
-}
-function siteFileName(file) {
-  const name = String(file?.filename ?? "").trim();
-  if (name) return name;
-  const base = String(file?.title ?? "site").trim().replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "site";
-  return /\.html?$/i.test(base) ? base : `${base}.html`;
-}
 
 // src/drive-kinds.mjs
 var KIND_PILLS = [
@@ -7918,60 +8059,6 @@ function useOpened(app, drive, file) {
 // src/site-view.mjs
 import { createElement as h13, useCallback as useCallback7, useEffect as useEffect11, useLayoutEffect as useLayoutEffect5, useMemo as useMemo6, useRef as useRef9, useState as useState10 } from "react";
 
-// src/site-audio.mjs
-var PLAYER = "hermes:rss-radio:v1";
-var REPORT = "hermes:site-sound:v1";
-var refuse2 = (code, message) => Object.assign(Error(message), { code });
-var seconds = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-function createSiteAudio({ drive, fileId, owner, target = globalThis.window }) {
-  const prefix = `site:${fileId}:`;
-  let wanted = 0, closed = false;
-  const tell = (detail) => {
-    let answer = null;
-    target.dispatchEvent(new CustomEvent(PLAYER, { detail: { version: 1, ...detail, respond: (value) => {
-      answer = value;
-    } } }));
-    return answer;
-  };
-  const sound = (path, what, at) => {
-    const answer = tell({ kind: "sound", id: prefix + path, do: what, at });
-    if (!answer?.ok) throw refuse2("no_player", "There is no player for this here.");
-    return { path, state: answer.state, time: answer.time, duration: answer.duration };
-  };
-  return {
-    async do(value) {
-      const path = String(value?.path ?? ""), at = seconds(value?.at);
-      if (path.length > 1024 || !/^[^:?#]+\.(?:mp3|m4a)$/i.test(path)) throw refuse2("invalid_input", "Not a sound file of this site.");
-      if (value.do !== "play") {
-        if (!["state", "pause", "seek"].includes(value.do)) throw refuse2("invalid_input", "Unknown request.");
-        if (value.do === "pause") wanted += 1;
-        return sound(path, value.do, at);
-      }
-      const mine = wanted += 1, now = sound(path, "state");
-      if (now.state !== "idle") return sound(path, "play", at);
-      const out = await drive.siteRead(fileId, path);
-      if (mine !== wanted || closed) return sound(path, "state");
-      if (typeof out?.data !== "string" || !/^audio\//.test(out.mime)) throw refuse2("unavailable", "That file is not available.");
-      const bytes = Uint8Array.from(atob(out.data), (letter) => letter.charCodeAt(0));
-      const title = String(value.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || path.split("/").at(-1);
-      const taken = tell({ kind: "episode", owner: owner(), id: prefix + path, title, mediaType: out.mime, blob: new Blob([bytes], { type: out.mime }), resumeAt: at ?? now.time });
-      if (!taken?.ok) throw refuse2("unavailable", "It could not be played.");
-      return sound(path, "state");
-    },
-    // hear({path, state, time, duration}) for this site's sounds, until the returned function is called.
-    listen(hear) {
-      const on = ({ detail }) => {
-        if (typeof detail?.id === "string" && detail.id.startsWith(prefix)) hear({ path: detail.id.slice(prefix.length), state: detail.state, time: detail.time, duration: detail.duration });
-      };
-      target.addEventListener(REPORT, on);
-      return () => target.removeEventListener(REPORT, on);
-    },
-    close() {
-      closed = true;
-    }
-  };
-}
-
 // src/site-live.mjs
 import { createElement as h10 } from "react";
 var NOTHING = Object.freeze({ asks: [], hash: null, allowed: false });
@@ -8199,14 +8286,14 @@ function useSiteFile(drive, fileId, seed, app) {
 }
 function download(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/html;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.rel = "noopener";
-  link.style.display = "none";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  const link2 = document.createElement("a");
+  link2.href = url;
+  link2.download = name;
+  link2.rel = "noopener";
+  link2.style.display = "none";
+  document.body.appendChild(link2);
+  link2.click();
+  link2.remove();
   setTimeout(() => URL.revokeObjectURL(url), 15e3);
 }
 function Segmented({ label, options, value, onPick, data }) {
@@ -8507,8 +8594,8 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   }, [canPoint]);
   async function addPoint(point, note) {
     const draft2 = inPanel ? await Promise.resolve(app.host.composer.getDraft?.(null)).catch(() => null) : null;
-    const words2 = pointWords({ lead: editRequest(title, folder?.name ?? fileId), point, note, draft: draft2, where: { page: folder ? at?.path ?? SITE_HOME : null, width: frameRef.current?.clientWidth } });
-    if (!await say(app.host, words2)) {
+    const words3 = pointWords({ lead: editRequest(title, folder?.name ?? fileId), point, note, draft: draft2, where: { page: folder ? at?.path ?? SITE_HOME : null, width: frameRef.current?.clientWidth } });
+    if (!await say(app.host, words3)) {
       setNotice({ tone: "alert", text: "Couldn't reach the message box. Your words are still here." });
       return false;
     }
@@ -9598,21 +9685,21 @@ function DriveFileView({ fileId, rev = null }) {
   }
   function downloadFile() {
     const name = file.filename || `${shownTitle.replace(/[^a-zA-Z0-9._-]+/g, "-")}`;
-    const link = document.createElement("a");
+    const link2 = document.createElement("a");
     let revoke = null;
     if (editable) {
       const blob = new Blob([shownText], { type: file.mime || "text/plain;charset=utf-8" });
       revoke = URL.createObjectURL(blob);
-      link.href = revoke;
+      link2.href = revoke;
     } else {
-      link.href = binaryUrl || driveContentUrl(fileId);
+      link2.href = binaryUrl || driveContentUrl(fileId);
     }
-    link.download = name;
-    link.rel = "noopener";
-    link.style.display = "none";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    link2.download = name;
+    link2.rel = "noopener";
+    link2.style.display = "none";
+    document.body.appendChild(link2);
+    link2.click();
+    link2.remove();
     if (revoke) setTimeout(() => URL.revokeObjectURL(revoke), 15e3);
   }
   async function forkFile() {
@@ -9833,7 +9920,7 @@ function DriveFileView({ fileId, rev = null }) {
 }
 
 // src/drive-home.mjs
-import { createElement as h23, useCallback as useCallback10, useEffect as useEffect18, useLayoutEffect as useLayoutEffect9, useMemo as useMemo11, useRef as useRef17, useState as useState20 } from "react";
+import { createElement as h24, useCallback as useCallback10, useEffect as useEffect19, useLayoutEffect as useLayoutEffect9, useMemo as useMemo11, useRef as useRef17, useState as useState21 } from "react";
 
 // src/node-actions.mjs
 import { createElement as h16, useState as useState13 } from "react";
@@ -9932,7 +10019,7 @@ function DriveHero({ name, note }) {
   return h17(
     "header",
     { ref: root, className: "wb-hero", style: width ? { height } : void 0 },
-    h17("p", { className: "wb__note wb-hero__note" }, note),
+    h17("div", { className: "wb__note wb-hero__note" }, note),
     h17("h1", { className: "wb__title wb-hero__name", tabIndex: -1, "data-focus-home": "", style: { fontSize: size, top, clipPath: above(top, size, height), marginLeft: -size * lead } }, name),
     width > 0 && h17("img", { className: "wb-hero__figure", src: amerling_default, alt: "", draggable: false, style: { height: height * 0.985, marginLeft: lean } }),
     h17("i", { className: "wb-hero__line" })
@@ -10303,12 +10390,12 @@ function noteFor(blocks, leafIndex2) {
   search(blocks, 0, []);
   return found;
 }
-function renderBlocks(blocks, h36, options = {}) {
+function renderBlocks(blocks, h37, options = {}) {
   const { onInternal, onExternal, onNote, noteOpen, hidden, after } = options;
-  const Image = options.Image ?? ((props) => h36(
+  const Image = options.Image ?? ((props) => h37(
     "span",
     { className: "bk-img", "data-skip": "", "data-sha": props.sha },
-    h36("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
+    h37("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
   ));
   const activate = (run2) => ({ onClick: (event) => {
     event.preventDefault();
@@ -10328,16 +10415,16 @@ function renderBlocks(blocks, h36, options = {}) {
         continue;
       }
       const t = kind(item);
-      if (t === "br") out2.push(h36("br", null));
+      if (t === "br") out2.push(h37("br", null));
       else if (MARKS[t]) {
         const props = common(item);
         let name = t === "em" ? "bk-em" : t === "code" ? "bk-code" : t === "span" && own(item, "role") === "math" ? "bk-math" : "";
         name = withFx(name, item, INLINE_FX);
         if (name) props.className = name;
-        out2.push(h36(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
+        out2.push(h37(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
       } else if (t === "a") {
         const target = linkTarget(own(item, "href")), children2 = inlines(kids(item), depth + 1, leaf2), props = common(item);
-        if (target?.kind === "external") out2.push(h36("a", {
+        if (target?.kind === "external") out2.push(h37("a", {
           ...props,
           className: "bk-link bk-link--out",
           role: "link",
@@ -10346,7 +10433,7 @@ function renderBlocks(blocks, h36, options = {}) {
           "data-url": target.url,
           ...onExternal ? activate(() => onExternal(target.url)) : {}
         }, ...children2));
-        else if (target?.kind === "internal") out2.push(h36("a", {
+        else if (target?.kind === "internal") out2.push(h37("a", {
           ...props,
           className: "bk-link",
           role: "link",
@@ -10354,12 +10441,12 @@ function renderBlocks(blocks, h36, options = {}) {
           "data-internal": "",
           ...onInternal ? activate(() => onInternal({ spine: target.spine, id: target.id })) : {}
         }, ...children2));
-        else out2.push(h36("span", props, ...children2));
+        else out2.push(h37("span", props, ...children2));
       } else if (t === "nref") {
         const to = internalTarget(own(item, "to")), raw = own(item, "x");
         const marker = typeof raw === "string" ? raw.replace(CONTROL, "").slice(0, 16) : "";
         const usable = Boolean(to && onNote);
-        out2.push(h36(
+        out2.push(h37(
           "button",
           {
             type: "button",
@@ -10370,13 +10457,13 @@ function renderBlocks(blocks, h36, options = {}) {
             "aria-expanded": usable ? Boolean(noteOpen?.(leaf2, to)) : void 0,
             onClick: usable ? (event) => onNote(to, leaf2, event.currentTarget) : void 0
           },
-          h36("sup", null, marker || "*")
+          h37("sup", null, marker || "*")
         ));
       } else if (t === "img") {
         const sha = own(item, "src");
         if (typeof sha !== "string" || !SHA2.test(sha)) continue;
         const alt = typeof own(item, "alt") === "string" ? item.alt.replace(CONTROL, " ").slice(0, 500) : "";
-        out2.push(h36(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
+        out2.push(h37(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
       }
     }
     return out2;
@@ -10390,11 +10477,11 @@ function renderBlocks(blocks, h36, options = {}) {
     const content = inlines(kids(node), 0, i);
     if (node.t === "h") {
       const level = within(own(node, "l"), 1, 6) ?? 2;
-      out2.push(h36(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
-    } else if (node.t === "pre") out2.push(h36("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
+      out2.push(h37(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
+    } else if (node.t === "pre") out2.push(h37("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
     else {
       const opening = options.openings?.get?.(i), open2 = opening ? opening.lead ? " bk-open bk-open--lead" : " bk-open" : "";
-      out2.push(h36("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
+      out2.push(h37("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
     }
     const extra = after?.(i);
     if (Array.isArray(extra)) out2.push(...extra.filter(Boolean));
@@ -10409,42 +10496,42 @@ function renderBlocks(blocks, h36, options = {}) {
     const t = kind(node);
     if (!t || depth > MAX_DEPTH2) return;
     if (LEAVES.has(t)) return leaf(node, out2);
-    if (t === "hr") return void out2.push(h36("hr", { className: "bk-hr" }));
+    if (t === "hr") return void out2.push(h37("hr", { className: "bk-hr" }));
     if (t === "hs") {
       const label = typeof own(node, "x") === "string" ? node.x.replace(CONTROL, " ").trim().slice(0, 300) : "";
       const level = within(own(node, "l"), 1, 6) ?? 2;
       const align = ALIGN[own(node, "align")];
-      if (label) out2.push(h36(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
+      if (label) out2.push(h37(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
       return;
     }
-    if (t === "quote") return void out2.push(h36("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
+    if (t === "quote") return void out2.push(h37("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
     if (t === "note") {
       if (hidden && leafIndices(node).some((i) => hidden.has(i))) return;
-      return void out2.push(h36("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
+      return void out2.push(h37("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
     }
     if (t === "list") {
       const ordered = own(node, "ord") === true, start = ordered ? within(own(node, "start"), -999999, 999999) : null, items = [];
-      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h36("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h37("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, items);
-      return void out2.push(h36(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
+      return void out2.push(h37(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
     }
     if (t === "table") {
       const caption = [], rows = [];
       for (const kid of kids(node)) {
         const k = kind(kid);
-        if (k === "caption") caption.push(h36("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
-        else if (k === "tr") rows.push(h36("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h36(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
+        if (k === "caption") caption.push(h37("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+        else if (k === "tr") rows.push(h37("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h37(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
       }
       if (!rows.length && !caption.length) return;
-      return void out2.push(h36("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h36("table", common(node), ...caption, h36("tbody", null, ...rows))));
+      return void out2.push(h37("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h37("table", common(node), ...caption, h37("tbody", null, ...rows))));
     }
     if (t === "figure") {
       const parts = [];
-      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h36("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h37("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, parts);
-      return void out2.push(h36("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
+      return void out2.push(h37("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
     }
-    if (t === "caption") return void out2.push(h36("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
+    if (t === "caption") return void out2.push(h37("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
     if (t === "li" || t === "tr" || t === "td") for (const kid of kids(node)) block(kid, depth + 1, out2);
   }
   const out = [];
@@ -10688,12 +10775,12 @@ function readColor(storage) {
   }
 }
 function writeColor(storage, value) {
-  const clean2 = cleanColor(value);
+  const clean3 = cleanColor(value);
   try {
-    storage?.set?.(COLOR_KEY, clean2);
+    storage?.set?.(COLOR_KEY, clean3);
   } catch {
   }
-  return clean2;
+  return clean3;
 }
 var paintNames = (color) => cleanColor(color) === DEFAULT_COLOR ? { mark: "bk-mark", active: "bk-mark-active" } : { mark: `bk-mark-${color}`, active: `bk-mark-active-${color}` };
 
@@ -11449,6 +11536,178 @@ function CardThumb({ pool, item }) {
   );
 }
 
+// src/home-pick.mjs
+import { createElement as h23, useEffect as useEffect18, useState as useState20 } from "react";
+
+// ../../_shared/home-link.mjs
+var HOME_KEY = "pm.artifacts.home";
+var HOME_EVENT = "pm-artifacts-home";
+function clean2(value) {
+  const id = typeof value?.id === "string" ? value.id.trim() : "";
+  if (!id || id === "local" || id.length > 200) return null;
+  const label = typeof value.label === "string" ? value.label.trim().slice(0, 80) : "";
+  return { id, label: label || id };
+}
+var pageStorage = () => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+};
+function createHomeLink({ storage = pageStorage(), target = globalThis.window } = {}) {
+  let text, now = null;
+  const get = () => {
+    let next = null;
+    try {
+      next = storage?.getItem(HOME_KEY) ?? null;
+    } catch {
+    }
+    if (next !== text) {
+      text = next;
+      try {
+        now = next ? clean2(JSON.parse(next)) : null;
+      } catch {
+        now = null;
+      }
+    }
+    return now;
+  };
+  return {
+    get,
+    set(value) {
+      const next = clean2(value);
+      try {
+        if (next) storage.setItem(HOME_KEY, JSON.stringify(next));
+        else storage.removeItem(HOME_KEY);
+      } catch {
+        return false;
+      }
+      target?.dispatchEvent?.(new Event(HOME_EVENT));
+      return true;
+    },
+    listen(fn) {
+      let last2 = get()?.id ?? null;
+      const look2 = (event) => {
+        if (event?.type === "storage" && event.key !== HOME_KEY && event.key !== null) return;
+        const home = get(), id = home?.id ?? null;
+        if (id !== last2) {
+          last2 = id;
+          fn(home);
+        }
+      };
+      for (const type of [HOME_EVENT, "storage"]) target?.addEventListener?.(type, look2);
+      return () => {
+        for (const type of [HOME_EVENT, "storage"]) target?.removeEventListener?.(type, look2);
+      };
+    }
+  };
+}
+function homeHost(host5, link2, { away = null, target = globalThis.window } = {}) {
+  let owner = null;
+  const home = () => away?.() ? null : link2.get();
+  const ownerFor = (id) => owner?.connectionId === id ? owner : owner = { connectionId: id, profile: "default" };
+  const over = (key, pick2) => {
+    const real = host5?.state?.[key];
+    const get = () => {
+      const chosen = home();
+      return chosen ? pick2(chosen) : real?.get?.();
+    };
+    return { get, listen(fn) {
+      let last2 = get();
+      const look2 = () => {
+        const next = get();
+        if (next !== last2) {
+          last2 = next;
+          fn(next);
+        }
+      };
+      const stops = [link2.listen(look2), real?.listen?.(look2)];
+      if (away) {
+        target?.addEventListener?.("hashchange", look2);
+        stops.push(() => target?.removeEventListener?.("hashchange", look2));
+      }
+      return () => stops.forEach((stop) => stop?.());
+    } };
+  };
+  const own3 = (value) => ({ value, enumerable: true });
+  const state = Object.create(host5?.state ?? null, {
+    connectionId: own3(over("connectionId", (chosen) => chosen.id)),
+    profile: own3(over("profile", () => "default")),
+    focusedSessionOwner: own3(over("focusedSessionOwner", (chosen) => ownerFor(chosen.id)))
+  });
+  return Object.create(host5, { state: own3(state) });
+}
+var bridge = () => globalThis.window?.hermesDesktop?.api;
+function homeRest(pluginId, rest, link2, api = bridge) {
+  return async (path, options = {}) => {
+    const home = link2.get();
+    if (!home) return rest(path, options);
+    const suffix = path.startsWith("/") ? path : `/${path}`;
+    if (suffix.split(/[?#]/, 1)[0].split("/").includes("..")) throw new Error(`Refused path "${path}"`);
+    const send = api();
+    if (typeof send !== "function") throw new Error(`${home.label} cannot be reached from here.`);
+    const { method, body, upload, timeoutMs } = options;
+    return send({ path: `/api/plugins/${pluginId}${suffix}`, method, body, upload, timeoutMs, profile: "default", connectionId: home.id });
+  };
+}
+var named = (row) => String(row.label || row.id).replace(/^([a-z0-9-]+)\.[a-z0-9-]+\.ts\.net(?::\d+)?$/i, "$1");
+function homeChoices(saved2, current, chosen) {
+  const rows = (Array.isArray(saved2) ? saved2 : []).filter((row) => typeof row?.id === "string");
+  const here = !current || current === "local" ? "This Mac" : named(rows.find((row) => row.id === current) ?? { id: "This connection" });
+  const others = rows.filter((row) => row.kind !== "local" && row.kind !== "cloud" && row.id !== current);
+  const out = [{ id: null, label: here, on: !chosen }, ...others.map((row) => ({ id: row.id, label: named(row), on: row.id === chosen?.id }))];
+  if (chosen && !others.some((row) => row.id === chosen.id)) out.push({ id: chosen.id, label: chosen.label, on: true, gone: true });
+  return out;
+}
+
+// src/home-pick.mjs
+function useHomeChoices(link2, appHost2) {
+  const [saved2, setSaved] = useState20([]), [chosen, setChosen] = useState20(() => link2.get()), [here, setHere] = useState20(() => appHost2.state?.connectionId?.get?.() ?? "local");
+  useEffect18(() => {
+    let live = true;
+    const read = () => {
+      Promise.resolve().then(() => appHost2.connections?.()).then((rows) => {
+        if (live) setSaved(Array.isArray(rows) ? rows : []);
+      }, () => {
+      });
+    };
+    read();
+    const stops = [link2.listen(setChosen), appHost2.state?.connectionId?.listen?.((next) => {
+      setHere(next ?? "local");
+      read();
+    })];
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      stops.forEach((stop) => stop?.());
+      window.removeEventListener("focus", read);
+    };
+  }, [link2, appHost2]);
+  return homeChoices(saved2, here, chosen);
+}
+function HomePick({ home, fallback }) {
+  const rows = useHomeChoices(home.link, home.appHost), on = rows.find((row) => row.on);
+  if (rows.length < 2 || !on) return fallback;
+  return h23(
+    Menu,
+    {
+      className: "wb-home",
+      ariaLabel: `Artifacts on ${on.label}. Choose another computer`,
+      title: "Choose the computer Artifacts comes from",
+      items: rows.map((row) => ({ label: row.label, on: row.on, onSelect: () => {
+        if (!row.on) home.link.set(row.id ? { id: row.id, label: row.label } : null);
+      } }))
+    },
+    h23("span", null, `On ${on.id ? on.label : on.label.replace(/^This Mac$/, "this Mac")}`),
+    ICONS.chevronDown()
+  );
+}
+function awayText(home, problem) {
+  if (problem?.status === 401 || problem?.status === 403) return `${home.label} asks you to sign in again. Do that in Settings, under Gateways.`;
+  return `${home.label} doesn\u2019t answer. It may be asleep, or off your network.`;
+}
+
 // src/drive-home.mjs
 var DRAG_MIME = "application/x-hermes-drive-item";
 var activeDrag = null;
@@ -11510,14 +11769,14 @@ function flattenFolders(folders = []) {
 }
 function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, initialPinned = null, onChanged }) {
   const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [instructions, setInstructions] = useState20(initialInstructions ?? "");
-  const [draft, setDraft] = useState20(initialInstructions ?? "");
-  const [pinned, setPinned] = useState20(Array.isArray(initialPinned) ? initialPinned : []);
-  const [editing, setEditing] = useState20(false);
-  const [saving, setSaving] = useState20(false);
-  const [notice, setNotice] = useState20(null);
-  const [loaded, setLoaded] = useState20(initialInstructions !== null && Array.isArray(initialPinned));
-  useEffect18(() => {
+  const [instructions, setInstructions] = useState21(initialInstructions ?? "");
+  const [draft, setDraft] = useState21(initialInstructions ?? "");
+  const [pinned, setPinned] = useState21(Array.isArray(initialPinned) ? initialPinned : []);
+  const [editing, setEditing] = useState21(false);
+  const [saving, setSaving] = useState21(false);
+  const [notice, setNotice] = useState21(null);
+  const [loaded, setLoaded] = useState21(initialInstructions !== null && Array.isArray(initialPinned));
+  useEffect19(() => {
     if (initialInstructions !== null) {
       setInstructions(initialInstructions);
       if (!editing) setDraft(initialInstructions);
@@ -11525,7 +11784,7 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
     if (Array.isArray(initialPinned)) setPinned(initialPinned);
     if (initialInstructions !== null && Array.isArray(initialPinned)) setLoaded(true);
   }, [folderId, initialInstructions, initialPinned]);
-  useEffect18(() => {
+  useEffect19(() => {
     if (!folderId || initialInstructions !== null && Array.isArray(initialPinned)) return;
     if (!app.can("drive.v1") && !app.can("drive.spaces.v1")) return;
     let live = true;
@@ -11603,25 +11862,25 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
   }
   const firstLine = instructions.trim().split("\n")[0] || "";
   const summary = firstLine.length > 140 ? `${firstLine.slice(0, 139)}\u2026` : firstLine;
-  return h23(
+  return h24(
     "section",
     { className: "wb-space-banner", "aria-label": "Folder workspace", "data-space-banner": folderId },
-    h23(
+    h24(
       "div",
       { className: "wb-space-banner__row" },
-      h23("span", { className: "wb-space-banner__label" }, "Instructions"),
-      h23("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
-      !app.readOnly && !editing && h23(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
+      h24("span", { className: "wb-space-banner__label" }, "Instructions"),
+      h24("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
+      !app.readOnly && !editing && h24(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
         setDraft(instructions);
         setEditing(true);
         setNotice(null);
       } })
     ),
-    editing && h23(
+    editing && h24(
       "div",
       { className: "wb-space-banner__editor" },
-      h23("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
-      h23("textarea", {
+      h24("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
+      h24("textarea", {
         id: `wb-space-inst-${folderId}`,
         className: "wb-space-banner__textarea",
         rows: 4,
@@ -11630,34 +11889,34 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
         placeholder: "Describe the background, tone, or rules for chats in this folder\u2026",
         onChange: (event) => setDraft(event.target.value)
       }),
-      h23(
+      h24(
         "div",
         { className: "wb-ask__row" },
-        h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
-        h23("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
+        h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
+        h24("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
           setDraft(instructions);
           setEditing(false);
         } }, "Cancel")
       )
     ),
-    h23(
+    h24(
       "div",
       { className: "wb-space-banner__row wb-space-banner__pins" },
-      h23("span", { className: "wb-space-banner__label" }, "Context"),
-      pinned.length > 0 ? h23("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h23(
+      h24("span", { className: "wb-space-banner__label" }, "Context"),
+      pinned.length > 0 ? h24("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h24(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-pin-chip" },
-        h23("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
-        h23("span", { className: "wb-pin-chip__title" }, item.title),
-        !app.readOnly && h23("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
-      ))) : h23("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
+        h24("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
+        h24("span", { className: "wb-pin-chip__title" }, item.title),
+        !app.readOnly && h24("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
+      ))) : h24("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
     ),
-    h23(
+    h24(
       "div",
       { className: "wb-space-banner__row" },
-      h23("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h23("span", { className: "wb-space-banner__label" }, "New chat"), h23("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
+      h24("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h24("span", { className: "wb-space-banner__label" }, "New chat"), h24("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
     ),
-    notice && h23("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
+    notice && h24("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
   );
 }
 function trashedFolders(rows, q = "") {
@@ -11665,8 +11924,8 @@ function trashedFolders(rows, q = "") {
   return (Array.isArray(rows) ? rows : []).filter((row) => (row?.kind === "space" || row?.kind === "folder") && (!word || String(row.title).toLowerCase().includes(word))).map((row) => ({ kind: row.kind, id: row.id, title: row.title, updatedAt: row.trashedAt, trashed: true, breadcrumb: row.breadcrumb ?? [] }));
 }
 function DeleteBookDialog({ book, onClose, onDone }) {
-  const app = useApp(), [busy, setBusy] = useState20(false), [error, setError] = useState20(null), [marks, setMarks] = useState20("");
-  useEffect18(() => {
+  const app = useApp(), [busy, setBusy] = useState21(false), [error, setError] = useState21(null), [marks, setMarks] = useState21("");
+  useEffect19(() => {
     let live = true;
     app.api.get("/books", { view: "trash" }).then((out) => {
       const full = out?.items?.find((row) => row.id === book.id);
@@ -11693,23 +11952,23 @@ function DeleteBookDialog({ book, onClose, onDone }) {
       setError(problem?.message || "Couldn't delete it.");
     }
   }
-  return h23(
+  return h24(
     Dialog,
     { title: `Delete \u201C${book.title}\u201D?`, onClose },
-    h23("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
-    error && h23("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h23(
+    h24("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
+    error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h24(
       "div",
       { className: "wb-dialog__acts" },
-      h23("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
-      h23("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
+      h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
+      h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
     )
   );
 }
 function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
   const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [selected, setSelected] = useState20(item.folderId ?? "");
-  const [busy, setBusy] = useState20(false), [error, setError] = useState20(null);
+  const [selected, setSelected] = useState21(item.folderId ?? "");
+  const [busy, setBusy] = useState21(false), [error, setError] = useState21(null);
   const flat = useMemo11(() => flattenFolders(folders).filter((f) => f.id !== item.id), [folders, item.id]);
   async function submit(event) {
     event.preventDefault();
@@ -11728,23 +11987,23 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
       setBusy(false);
     }
   }
-  return h23(
+  return h24(
     Dialog,
     { title: `Move \u201C${item.title}\u201D`, onClose },
-    h23(
+    h24(
       "form",
       { onSubmit: submit },
-      h23("p", { className: "wb-dialog__text" }, "Choose a folder in Artifacts for this item."),
-      h23(
+      h24("p", { className: "wb-dialog__text" }, "Choose a folder in Artifacts for this item."),
+      h24(
         "ul",
         { className: "wb-pick", role: "radiogroup", "aria-label": "Destination folder" },
-        h23("li", { key: "root" }, h23(
+        h24("li", { key: "root" }, h24(
           "button",
           { type: "button", className: "wb-pick__row", "aria-pressed": selected === "", onClick: () => setSelected("") },
-          h23("span", null, "Artifacts (top level)"),
-          h23("span", { className: "wb-pick__kind" }, "Root")
+          h24("span", null, "Artifacts (top level)"),
+          h24("span", { className: "wb-pick__kind" }, "Root")
         )),
-        flat.map((f) => h23("li", { key: f.id }, h23(
+        flat.map((f) => h24("li", { key: f.id }, h24(
           "button",
           {
             type: "button",
@@ -11753,34 +12012,34 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
             style: { paddingLeft: `${8 + f.depth * 18}px` },
             onClick: () => setSelected(f.id)
           },
-          h23("span", null, f.title),
-          h23("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
+          h24("span", null, f.title),
+          h24("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
         )))
       ),
-      error && h23("p", { className: "wb-dialog__warn", role: "alert" }, error),
-      h23(
+      error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
+      h24(
         "div",
         { className: "wb-dialog__acts" },
-        h23("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-        h23("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
+        h24("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+        h24("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
       )
     )
   );
 }
 function DriveHome({ route }) {
   const app = useApp(), { api } = app, drive = useMemo11(() => createDriveApi(api), [api]);
-  const [layout, setLayout] = useState20(() => {
+  const [layout, setLayout] = useState21(() => {
     const saved2 = app.ctx.storage?.get?.("drive.layout", "list");
     return saved2 === "grid" || saved2 === "shelf" ? saved2 : "list";
   });
   const sorts = useMemo11(() => sortsFor(app.caps), [app.caps]);
-  const [sort, setSort] = useState20(() => {
+  const [sort, setSort] = useState21(() => {
     const saved2 = app.ctx.storage?.get?.("drive.sort", "modified");
     return sorts.some((o) => o.id === saved2) ? saved2 : "modified";
   });
-  const [searchText, setSearchText] = useState20(route.q ?? "");
-  const [turn2, setTurn] = useState20(0);
-  const [state, setState] = useState20(() => {
+  const [searchText, setSearchText] = useState21(route.q ?? "");
+  const [turn2, setTurn] = useState21(0);
+  const [state, setState] = useState21(() => {
     const cached = drive.peekItems?.({ folder: route.folder, kind: serverKind(route.kind), view: route.driveView, q: route.q, sort });
     if (cached) {
       const items = Array.isArray(cached.items) ? cached.items : [];
@@ -11789,17 +12048,17 @@ function DriveHome({ route }) {
     }
     return { phase: "loading", items: [], folders: [], folder: null, counts: { all: 0, page: 0, canvas: 0, book: 0, file: 0 } };
   });
-  const [tree, setTree] = useState20(() => {
+  const [tree, setTree] = useState21(() => {
     const cached = drive.peekTree?.();
     return cached ? { folders: cached.folders ?? [], starred: cached.starred ?? [] } : { folders: [], starred: [] };
   });
-  const [knownCounts, setKnownCounts] = useState20(null);
-  const [notice, setNotice] = useState20(null);
-  const [uploading, setUploading] = useState20(null);
-  const [dropZone, setDropZone] = useState20(null);
-  const [dialog, setDialog] = useState20(null);
+  const [knownCounts, setKnownCounts] = useState21(null);
+  const [notice, setNotice] = useState21(null);
+  const [uploading, setUploading] = useState21(null);
+  const [dropZone, setDropZone] = useState21(null);
+  const [dialog, setDialog] = useState21(null);
   const fileInput = useRef17(null);
-  const [cardPool, setCardPool] = useState20(null);
+  const [cardPool, setCardPool] = useState21(null);
   useLayoutEffect9(() => {
     const pool = createThumbPool({ max: MAX_CARDS, root: fileInput.current?.closest(".wb__scroll") ?? null });
     setCardPool(pool);
@@ -11808,8 +12067,8 @@ function DriveHome({ route }) {
       setCardPool(null);
     };
   }, []);
-  useEffect18(() => setSearchText(route.q ?? ""), [route.q]);
-  useEffect18(() => {
+  useEffect19(() => setSearchText(route.q ?? ""), [route.q]);
+  useEffect19(() => {
     if (route.createNew && !app.readOnly) {
       setDialog({ type: "create", kind: route.folder ? "folder" : "space" });
       app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: route.kind, q: route.q }), { force: true });
@@ -11821,7 +12080,7 @@ function DriveHome({ route }) {
   }, [drive]);
   const quiet = useRef17(false), calm = useRef17(false);
   calm.current = state.phase === "ready" && !dialog && !uploading;
-  useEffect18(() => {
+  useEffect19(() => {
     const page = fileInput.current?.closest(".wb__scroll") ?? null;
     const look2 = () => {
       if (!calm.current || activeDrag || document.hidden || page?.checkVisibility?.({ visibilityProperty: true }) === false) return;
@@ -11841,7 +12100,7 @@ function DriveHome({ route }) {
       window.removeEventListener("focus", look2);
     };
   }, []);
-  useEffect18(() => {
+  useEffect19(() => {
     let live = true;
     drive.tree().then((out) => {
       if (live && out) setTree({ folders: out.folders ?? [], starred: out.starred ?? [] });
@@ -11851,7 +12110,7 @@ function DriveHome({ route }) {
       live = false;
     };
   }, [drive, turn2]);
-  useEffect18(() => {
+  useEffect19(() => {
     let live = true;
     const quietly = quiet.current;
     quiet.current = false;
@@ -12285,10 +12544,10 @@ function DriveHome({ route }) {
   const top = !route.folder && !route.q;
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = (id) => drive.items({ folder: id, kind: "all", view: "all", q: "", sort: "modified" });
-  return h23(
+  return h24(
     "div",
     { className: "wb__inner wb-drive", "data-hero": top ? "" : void 0, "data-folder-page": inFolder ? "" : void 0, "data-drive-view": route.driveView, "data-drop-target": dropZone === "root" ? "over" : void 0, ...dropHandlersFor("root", route.folder) },
-    h23("input", {
+    h24("input", {
       ref: fileInput,
       type: "file",
       multiple: true,
@@ -12303,45 +12562,45 @@ function DriveHome({ route }) {
       }
     }),
     // Breadcrumbs (when inside a folder, each crumb is also an internal drop target)
-    crumbs.length > 0 && h23(
+    crumbs.length > 0 && h24(
       "nav",
       { "aria-label": "Breadcrumb", className: "wb-drive__crumbs" },
-      h23(
+      h24(
         "ol",
         { className: "wb-crumbs" },
-        h23(
+        h24(
           "li",
           { key: "drive-root", "data-drop-target": dropZone === "crumb-root" ? "over" : void 0, ...dropHandlersFor("crumb-root", null) },
-          h23("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Artifacts")
+          h24("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Artifacts")
         ),
-        crumbs.slice(0, -1).map((crumb) => h23(
+        crumbs.slice(0, -1).map((crumb) => h24(
           "li",
           { key: crumb.id, "data-drop-target": dropZone === `crumb-${crumb.id}` ? "over" : void 0, ...dropHandlersFor(`crumb-${crumb.id}`, crumb.id) },
-          h23("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
+          h24("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
         )),
-        h23("li", { key: "here", "aria-current": "page" }, h23("span", null, crumbs.at(-1).title))
+        h24("li", { key: "here", "aria-current": "page" }, h24("span", null, crumbs.at(-1).title))
       )
     ),
     // Top title + toolbar row (no redundant top-level tab bar above the pills)
-    top && h23(DriveHero, { name: headingTitle, note: "Private to this profile" }),
-    inFolder && h23(FolderHero, { name: headingTitle, note: "Private to this profile" }),
-    h23(
+    top && h24(DriveHero, { name: headingTitle, note: app.home ? h24(HomePick, { home: app.home, fallback: "Private to this profile" }) : "Private to this profile" }),
+    inFolder && h24(FolderHero, { name: headingTitle, note: "Private to this profile" }),
+    h24(
       "div",
       { className: "wb__top wb-drive__top" },
-      !top && !inFolder && h23(
+      !top && !inFolder && h24(
         "div",
         { className: "wb-drive__heading" },
-        h23("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
-        h23("p", { className: "wb__note" }, "Private to this profile")
+        h24("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
+        h24("p", { className: "wb__note" }, "Private to this profile")
       ),
-      h23(
+      h24(
         "div",
         { className: "wb__tools wb-drive__tools" },
-        h23(
+        h24(
           "form",
           { role: "search", className: "wb__find", onSubmit: submitSearch },
-          h23("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
-          h23("input", {
+          h24("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
+          h24("input", {
             className: "wb__search",
             type: "search",
             "aria-label": "Search Artifacts",
@@ -12351,38 +12610,38 @@ function DriveHome({ route }) {
             onChange: (event) => setSearchText(event.target.value)
           })
         ),
-        h23(
+        h24(
           "label",
           { className: "wb-drive__sort" },
-          h23("span", { className: "wb-sr" }, "Sort by"),
-          h23(
+          h24("span", { className: "wb-sr" }, "Sort by"),
+          h24(
             "select",
             { className: "wb-drive__select", "aria-label": "Sort by", value: sort, onChange: (event) => pickSort(event.target.value) },
-            h23("button", { type: "button" }, h23("selectedcontent")),
-            sorts.map((opt) => h23("option", { key: opt.id, value: opt.id }, opt.label))
+            h24("button", { type: "button" }, h24("selectedcontent")),
+            sorts.map((opt) => h24("option", { key: opt.id, value: opt.id }, opt.label))
           )
         ),
         // Sites always show as cards with their pages on them, so the list and grid choice is not offered there.
-        !sitesView && h23(
+        !sitesView && h24(
           "div",
           { className: "wb-drive__layout", role: "group", "aria-label": "Layout" },
-          h23(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
-          h23(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
+          h24(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
+          h24(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
           // The bookcase is for books: it is offered on the Books filter, and a saved choice of it shows as a list elsewhere.
-          route.kind === "book" && h23(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
+          route.kind === "book" && h24(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
         ),
-        !app.readOnly && h23(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
-        inFolder && !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
+        !app.readOnly && h24(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
+        inFolder && !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
       )
     ),
     // Artifacts view + Type filter pills
-    h23(
+    h24(
       "div",
       { className: "wb-pills", role: "toolbar", "aria-label": "Filter Artifacts", "data-drive-pills": "" },
-      !route.folder && h23(
+      !route.folder && h24(
         "div",
         { className: "wb-pills__views", role: "group", "aria-label": "View" },
-        VIEW_TABS.map((t) => h23("button", {
+        VIEW_TABS.map((t) => h24("button", {
           key: t.id,
           type: "button",
           className: "wb-pill",
@@ -12391,11 +12650,11 @@ function DriveHome({ route }) {
           onClick: () => app.go(buildDriveRoute({ view: t.id, kind: route.kind, q: route.q }))
         }, t.label))
       ),
-      !route.folder && route.driveView !== "trash" && h23("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
+      !route.folder && route.driveView !== "trash" && h24("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
       route.driveView !== "trash" && KIND_PILLS.map((pill) => {
         const count2 = countForPill(pill.id);
         if (pill.quiet && !(count2 > 0) && route.kind !== pill.id) return null;
-        return h23(
+        return h24(
           "button",
           {
             key: pill.id,
@@ -12407,13 +12666,13 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: route.folder, kind: serverKind(pill.id), view: route.driveView, q: route.q, sort }),
             onClick: () => app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: pill.id, q: route.q }))
           },
-          h23("span", null, pill.label),
-          count2 !== null && h23("span", { className: "wb-pill__count" }, String(count2))
+          h24("span", null, pill.label),
+          count2 !== null && h24("span", { className: "wb-pill__count" }, String(count2))
         );
       })
     ),
     // Space workspace banner when inside a folder
-    route.folder && h23(SpaceWorkspaceBanner, {
+    route.folder && h24(SpaceWorkspaceBanner, {
       folderId: route.folder,
       title: currentFolderNode?.title ?? headingTitle,
       initialInstructions: state.folder ? state.folder.instructions ?? "" : null,
@@ -12421,36 +12680,36 @@ function DriveHome({ route }) {
       onChanged: reload
     }),
     // Upload / Drop / Notice feedback
-    uploading && h23(
+    uploading && h24(
       "div",
       { className: "wb-banner", role: "status", "data-drive-uploading": "" },
-      h23("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
+      h24("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
     ),
-    dropZone === "root" && h23(
+    dropZone === "root" && h24(
       "div",
       { className: "wb-banner", role: "status" },
-      h23("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
+      h24("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
     ),
-    notice && h23("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
+    notice && h24("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
     // Loading / Error
-    state.phase === "loading" && h23("p", { className: "wb-state", role: "status" }, "Loading Artifacts\u2026"),
-    state.phase === "error" && h23(
+    state.phase === "loading" && h24("p", { className: "wb-state", role: "status" }, "Loading Artifacts\u2026"),
+    state.phase === "error" && h24(
       "p",
       { className: "wb-state", role: "alert" },
-      h23("span", null, state.error?.message || "Couldn't load Artifacts."),
-      h23("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
+      h24("span", null, state.error?.message || "Couldn't load Artifacts."),
+      h24("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
     ),
     // Folders section
-    state.phase === "ready" && showFolders && h23(
+    state.phase === "ready" && showFolders && h24(
       "section",
       { className: "wb-sec", "aria-label": "Folders", "data-drive-folders": "" },
-      h23(
+      h24(
         "div",
         { className: "wb-sec__head" },
-        h23("h2", { className: "wb-sec__title" }, "Folders"),
-        h23("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
+        h24("h2", { className: "wb-sec__title" }, "Folders"),
+        h24("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
       ),
-      h23("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h23(
+      h24("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h24(
         "li",
         {
           key: f.id,
@@ -12459,7 +12718,7 @@ function DriveHome({ route }) {
           "data-drop-target": dropZone === `folder-${f.id}` ? "over" : void 0,
           ...dropHandlersFor(`folder-${f.id}`, f.id)
         },
-        h23(
+        h24(
           "button",
           {
             type: "button",
@@ -12467,88 +12726,88 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: f.id, kind: "all", view: "all", q: "", sort }),
             onClick: () => app.go(buildDriveRoute({ folder: f.id }))
           },
-          h23(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
-          h23(
+          h24(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
+          h24(
             "span",
             { className: "wb-site-card__text wb-folder-card__body" },
-            h23("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
-            h23(
+            h24("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
+            h24(
               "span",
               { className: "wb-site-card__meta wb-folder-card__meta" },
               [plural(f.itemCount ?? 0, "item"), f.hasInstructions ? "Instructions" : null, f.pinnedContextCount ? `${f.pinnedContextCount} pinned` : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        !app.readOnly && h23("div", { className: "wb-site-card__tools" }, h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
+        !app.readOnly && h24("div", { className: "wb-site-card__tools" }, h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
       )))
     ),
     // Items section (List or Grid)
-    state.phase === "ready" && !(searchBooks && route.kind === "book") && h23(
+    state.phase === "ready" && !(searchBooks && route.kind === "book") && h24(
       "section",
       { className: "wb-sec", "aria-label": "Items", "data-drive-items": "" },
-      h23(
+      h24(
         "div",
         { className: "wb-sec__head" },
-        h23("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
-        h23("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
+        h24("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
+        h24("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
       ),
-      shown.length === 0 && sitesView && !route.q ? h23("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.") : shown.length === 0 ? h23(
+      shown.length === 0 && sitesView && !route.q ? h24("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.") : shown.length === 0 ? h24(
         "p",
         { className: "wb-state", role: "status", "data-drive-empty": "" },
-        h23("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
-        !app.readOnly && route.driveView !== "trash" && h23("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
-      ) : sitesView ? h23(SiteGrid, { items: shown, when, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h23(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h23("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h23(
+        h24("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
+        !app.readOnly && route.driveView !== "trash" && h24("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
+      ) : sitesView ? h24(SiteGrid, { items: shown, when, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h24(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h24("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h24(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-site-card wb-drive-card", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h23(
+        h24(
           "button",
           { type: "button", className: "wb-site-card__open wb-drive-card__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) },
-          h23(ItemThumb, { pool: cardPool, item }),
-          h23(
+          h24(ItemThumb, { pool: cardPool, item }),
+          h24(
             "span",
             { className: "wb-site-card__text" },
-            h23("span", { className: "wb-site-card__title" }, item.title),
-            h23("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
+            h24("span", { className: "wb-site-card__title" }, item.title),
+            h24("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
           )
         ),
-        !app.readOnly && h23(
+        !app.readOnly && h24(
           "div",
           { className: "wb-site-card__tools" },
-          route.driveView !== "trash" && h23(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          route.driveView !== "trash" && h24(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
-      ))) : h23("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h23(
+      ))) : h24("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h24(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-row wb-drive-row", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h23(
+        h24(
           "div",
           { className: "wb-row__main wb-drive-row__main" },
-          h23("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h23(ItemThumb, { pool: cardPool, item })),
-          h23(
+          h24("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h24(ItemThumb, { pool: cardPool, item })),
+          h24(
             "div",
             { className: "wb-drive-row__text" },
-            h23("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
-            (item.authors?.length || item.pinnedContext) && h23(
+            h24("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
+            (item.authors?.length || item.pinnedContext) && h24(
               "span",
               { className: "wb-row__sub" },
               [Array.isArray(item.authors) ? item.authors.join(", ") : item.authors, item.pinnedContext ? "Pinned to Space context" : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        h23("span", { className: "wb-row__meta" }, renderItemMeta(item)),
-        h23(
+        h24("span", { className: "wb-row__meta" }, renderItemMeta(item)),
+        h24(
           "span",
           { className: "wb-row__tools" },
-          !app.readOnly && route.driveView !== "trash" && h23(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          !app.readOnly && h23(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          !app.readOnly && route.driveView !== "trash" && h24(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
       )))
     ),
     // Inside the books: a group for each, with the passages, each opening the book at its place.
-    searchBooks && state.phase === "ready" && h23(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
+    searchBooks && state.phase === "ready" && h24(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
     // Dialogs
     folderActs.element,
-    dialog?.type === "restore" && h23(RestoreDialog, {
+    dialog?.type === "restore" && h24(RestoreDialog, {
       node: dialog.item,
       reason: dialog.reason,
       onClose: () => setDialog(null),
@@ -12558,7 +12817,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "delete-book" && h23(DeleteBookDialog, {
+    dialog?.type === "delete-book" && h24(DeleteBookDialog, {
       book: dialog.item,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -12567,7 +12826,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "create" && h23(CreateDialog, {
+    dialog?.type === "create" && h24(CreateDialog, {
       kind: dialog.kind,
       parent: dialog.kind === "space" ? null : currentFolderNode,
       onClose: () => setDialog(null),
@@ -12580,7 +12839,7 @@ function DriveHome({ route }) {
         }
       }
     }),
-    dialog?.type === "move" && h23(MoveToFolderDialog, {
+    dialog?.type === "move" && h24(MoveToFolderDialog, {
       item: dialog.item,
       folders: tree.folders,
       onClose: () => setDialog(null),
@@ -12590,7 +12849,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "trash-node" && h23(TrashDialog, {
+    dialog?.type === "trash-node" && h24(TrashDialog, {
       node: dialog.node,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -12797,7 +13056,7 @@ function createHoverPictures({ api, drive, files, storage }) {
 
 // src/page.mjs
 import { writeClipboardText as writeClipboardText3 } from "@hermes/plugin-sdk";
-import { createElement as h24, forwardRef, useCallback as useCallback11, useEffect as useEffect19, useLayoutEffect as useLayoutEffect10, useMemo as useMemo12, useRef as useRef18, useState as useState21 } from "react";
+import { createElement as h25, forwardRef, useCallback as useCallback11, useEffect as useEffect20, useLayoutEffect as useLayoutEffect10, useMemo as useMemo12, useRef as useRef18, useState as useState22 } from "react";
 
 // src/autosave.mjs
 var same4 = (a, b) => a.title === b.title && a.markdown === b.markdown && JSON.stringify(a.refs) === JSON.stringify(b.refs);
@@ -12988,7 +13247,7 @@ var GrowingText = forwardRef(function GrowingText2(props, outer2) {
     box.style.height = `${box.scrollHeight}px`;
   };
   useLayoutEffect10(fit, [props.value]);
-  useEffect19(() => {
+  useEffect20(() => {
     const box = inner.current;
     if (!box || typeof ResizeObserver !== "function") return;
     let width = box.clientWidth;
@@ -13001,16 +13260,16 @@ var GrowingText = forwardRef(function GrowingText2(props, outer2) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
-  return h24("textarea", { ...props, rows: 1, ref: (node) => {
+  return h25("textarea", { ...props, rows: 1, ref: (node) => {
     inner.current = node;
     if (typeof outer2 === "function") outer2(node);
     else if (outer2) outer2.current = node;
   } });
 });
 function RefCard({ refRow, label, from }) {
-  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState21("checking"), [turn2, setTurn] = useState21(0);
+  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState22("checking"), [turn2, setTurn] = useState22(0);
   const name = refRow.displayAlias || label || "Document";
-  useEffect19(() => {
+  useEffect20(() => {
     let live = true;
     setState("checking");
     app.api.canvasRevision(refRow.canvasId, number).then(
@@ -13026,28 +13285,28 @@ function RefCard({ refRow, label, from }) {
     };
   }, [refRow.canvasId, number, turn2]);
   const open2 = () => app.go(`/artifact-view?id=${encodeURIComponent(refRow.canvasId)}&rev=${number}&from=${encodeURIComponent(from)}`);
-  return h24(
+  return h25(
     "span",
     { className: "wb-ref", "data-ref": refRow.refId, "data-ref-state": state },
-    h24("span", { className: "wb-ref__label" }, "Related document:"),
-    h24("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
-    state === "ok" ? h24("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h24("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
-    state === "unknown" && h24("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
+    h25("span", { className: "wb-ref__label" }, "Related document:"),
+    h25("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
+    state === "ok" ? h25("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h25("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
+    state === "unknown" && h25("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
   );
 }
 function Read({ revision, from }) {
   const app = useApp();
-  const body = useMemo12(() => renderMarkdown(parseMarkdown(revision.markdown), h24, {
+  const body = useMemo12(() => renderMarkdown(parseMarkdown(revision.markdown), h25, {
     refs: revision.refs,
     onExternal: (href) => {
       void app.ctx.os?.openExternal?.(href);
     },
-    renderRef: (refRow, label, key) => h24(RefCard, { key, refRow, label, from })
+    renderRef: (refRow, label, key) => h25(RefCard, { key, refRow, label, from })
   }), [revision.revisionId, revision.markdown, from]);
-  return revision.markdown.trim() ? h24("div", { className: "wb-md", "data-page-text": "" }, body) : h24("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
+  return revision.markdown.trim() ? h25("div", { className: "wb-md", "data-page-text": "" }, body) : h25("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
 }
 function ArtifactPicker({ onClose, onInsert }) {
-  const app = useApp(), { api } = app, [chosen, setChosen] = useState21(null), [number, setNumber] = useState21(1), [busy, setBusy] = useState21(false), [error, setError] = useState21(null);
+  const app = useApp(), { api } = app, [chosen, setChosen] = useState22(null), [number, setNumber] = useState22(1), [busy, setBusy] = useState22(false), [error, setError] = useState22(null);
   const list = useList(async () => api.get("/canvas"), []);
   const item = list.items.find((row) => row.id === chosen) ?? null;
   async function insert() {
@@ -13067,61 +13326,61 @@ function ArtifactPicker({ onClose, onInsert }) {
       setError(problem?.status === 404 ? "That document version is unavailable, so it was not linked." : problem?.message || "Couldn't check that version.");
     }
   }
-  return h24(
+  return h25(
     Dialog,
     { title: "Link a document", onClose },
-    h24("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
-    list.items.length > 0 && h24(
+    h25("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
+    list.items.length > 0 && h25(
       "fieldset",
       { style: { border: 0, margin: 0, padding: 0 } },
-      h24("legend", { className: "wb-field__label" }, "Saved documents"),
-      h24("ul", { className: "wb-pick" }, list.items.map((row) => h24("li", { key: row.id }, h24(
+      h25("legend", { className: "wb-field__label" }, "Saved documents"),
+      h25("ul", { className: "wb-pick" }, list.items.map((row) => h25("li", { key: row.id }, h25(
         "label",
         { className: "wb-pick__row" },
-        h24("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
+        h25("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
           setChosen(row.id);
           setNumber(row.latest);
           setError(null);
         } }),
-        h24("span", null, row.title),
-        h24("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
+        h25("span", null, row.title),
+        h25("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
       ))))
     ),
-    h24(ListState, { list, empty: "No saved documents.", noun: "documents" }),
-    item && h24(
+    h25(ListState, { list, empty: "No saved documents.", noun: "documents" }),
+    item && h25(
       "label",
       { className: "wb-field", style: { marginTop: 16 } },
-      h24("span", { className: "wb-field__label" }, "Version"),
-      h24(
+      h25("span", { className: "wb-field__label" }, "Version"),
+      h25(
         "select",
         { className: "wb-field__input", value: number, onChange: (event) => {
           setNumber(Number(event.target.value));
           setError(null);
         } },
-        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h24("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
+        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h25("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
       )
     ),
-    item && h24("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
-    error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h24(
+    item && h25("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
+    error && h25("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h25(
       "div",
       { className: "wb-dialog__acts" },
-      h24("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-      h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
+      h25("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+      h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
     )
   );
 }
 function Compare2({ title, mine, theirs, theirsLabel, onClose }) {
-  return h24(
+  return h25(
     Dialog,
     { title, onClose, wide: true },
-    h24(
+    h25(
       "div",
       { className: "wb-compare" },
-      h24("div", null, h24("h3", null, "Your draft"), h24("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
-      h24("div", null, h24("h3", null, theirsLabel), h24("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
+      h25("div", null, h25("h3", null, "Your draft"), h25("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
+      h25("div", null, h25("h3", null, theirsLabel), h25("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
     ),
-    h24("div", { className: "wb-dialog__acts" }, h24("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
+    h25("div", { className: "wb-dialog__acts" }, h25("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
   );
 }
 function History({ pageId, viewing, turn: turn2, onClose, lead }) {
@@ -13136,13 +13395,13 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
     const said = row.reason === "proposal" && typeof row.provenance?.instruction === "string" ? row.provenance.instruction.replace(/\s+/g, " ").trim() : "";
     return said.length > 140 ? `${said.slice(0, 139)}\u2026` : said;
   };
-  return h24(
+  return h25(
     "aside",
     { className: "wb-side", "aria-label": "History", "data-side": "history" },
-    h24("div", { className: "wb-side__head" }, h24("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h24(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
-    list.items.length > 0 && h24("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
+    h25("div", { className: "wb-side__head" }, h25("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h25(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
+    list.items.length > 0 && h25("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
       const current = row.revisionId === head, shown = viewing ? row.revisionId === viewing : current;
-      return h24("li", { key: row.revisionId }, h24(
+      return h25("li", { key: row.revisionId }, h25(
         "button",
         {
           type: "button",
@@ -13151,33 +13410,33 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
           "data-seq": row.sequence,
           onClick: () => app.go(buildRoute({ page: pageId, rev: current ? null : row.revisionId }))
         },
-        h24("span", null, `Version ${row.sequence}`),
-        current && h24("span", { className: "wb-tag" }, "Current"),
-        shown && !current && h24("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
-        h24("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
-        asked(row) && h24("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
+        h25("span", null, `Version ${row.sequence}`),
+        current && h25("span", { className: "wb-tag" }, "Current"),
+        shown && !current && h25("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
+        h25("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
+        asked(row) && h25("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
       ));
     })),
-    h24(ListState, { list, empty: "No versions." })
+    h25(ListState, { list, empty: "No versions." })
   );
 }
 var HINT = "Markdown. The title and the text are saved together as one version.";
 var STATUS = { clean: "Editing. Changes save as you type.", dirty: "Unsaved changes", saving: "Saving\u2026", draft_kept: "Draft kept", saved: "Saved", needs_title: "Add a title to save." };
 function PageView({ pageId, rev }) {
   const app = useApp(), { api } = app;
-  const [load, setLoad] = useState21({ phase: "loading" }), [turn2, setTurn] = useState21(0), [old, setOld] = useState21(null);
-  const [side, setSide] = useState21(null), [historyTurn, setHistoryTurn] = useState21(0), [showDiff, setShowDiff] = useState21(false);
-  const [edit, setEdit] = useState21(null), [snap, setSnap] = useState21(null), [form, setForm] = useState21(null);
-  const [drafts, setDrafts] = useState21([]), [railDialog, setRailDialog] = useState21(null), [dialog, setDialog] = useState21(null), [notice, setNotice] = useState21(null), [busy, setBusy] = useState21(false);
+  const [load, setLoad] = useState22({ phase: "loading" }), [turn2, setTurn] = useState22(0), [old, setOld] = useState22(null);
+  const [side, setSide] = useState22(null), [historyTurn, setHistoryTurn] = useState22(0), [showDiff, setShowDiff] = useState22(false);
+  const [edit, setEdit] = useState22(null), [snap, setSnap] = useState22(null), [form, setForm] = useState22(null);
+  const [drafts, setDrafts] = useState22([]), [railDialog, setRailDialog] = useState22(null), [dialog, setDialog] = useState22(null), [notice, setNotice] = useState22(null), [busy, setBusy] = useState22(false);
   const askButton = useRef18(null), proposeButton = useRef18(null), proposeMemory = useRef18(null), historyButton = useRef18(null), editButton = useRef18(null), sideLead = useRef18(null), area = useRef18(null), titleField = useRef18(null), select = useRef18(null), opened = useRef18(null), wantTitle = useRef18(false), editRef = useRef18(null), formRef = useRef18(null);
   editRef.current = edit;
   formRef.current = form;
   const here = buildRoute({ page: pageId, rev: rev && rev !== "invalid" ? rev : null });
   const reread = useCallback11(() => setTurn((n) => n + 1), []);
-  useEffect19(() => onNews(() => {
+  useEffect20(() => onNews(() => {
     if (!editRef.current && !document.hidden) reread();
   }), [reread]);
-  useEffect19(() => {
+  useEffect20(() => {
     let live = true;
     api.node(pageId).then(
       (node2) => {
@@ -13193,7 +13452,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, turn2]);
-  useEffect19(() => {
+  useEffect20(() => {
     setShowDiff(false);
     if (!rev) {
       setOld(null);
@@ -13220,7 +13479,7 @@ function PageView({ pageId, rev }) {
     };
   }, [pageId, rev, turn2]);
   const node = load.phase === "ready" ? load.node : null, head = node?.revision ?? null;
-  useEffect19(() => {
+  useEffect20(() => {
     if (!node || node.trashed) return;
     let live = true;
     api.get(`/pages/${pageId}/drafts`).then((out) => {
@@ -13233,7 +13492,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, node?.head]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (!node || node.trashed || rev || app.readOnly || opened.current === pageId) return;
     opened.current = pageId;
     api.post(`/view/${pageId}/opened`).catch(() => {
@@ -13298,17 +13557,27 @@ function PageView({ pageId, rev }) {
       setBusy(false);
     }
   }
-  const leave = useCallback11(async () => {
-    const current = editRef.current;
+  const leave = useCallback11(async ({ stay = false } = {}) => {
+    const current = editRef.current, fine = (status3) => status3 === "saved" || status3 === "clean";
     if (!current) return true;
-    const status2 = await current.machine.flush();
-    if (status2 === "saved" || status2 === "clean") {
+    let status2 = await current.machine.flush(), next = null;
+    while (stay && fine(status2) && next?.head !== current.machine.snapshot().head) {
+      const asked = current.machine.snapshot().head;
+      next = await api.node(pageId).catch(() => null);
+      if (editRef.current !== current) return true;
+      if (!next) break;
+      const now = current.machine.snapshot();
+      if (now.dirty) status2 = await current.machine.flush();
+      else if (now.head === asked) break;
+    }
+    if (fine(status2)) {
+      if (next) setLoad({ phase: "ready", node: next });
       await endEdit();
       return true;
     }
     return new Promise((resolve) => setDialog({ type: "leave", resolve }));
   }, [endEdit]);
-  useEffect19(() => () => {
+  useEffect20(() => () => {
     const current = editRef.current;
     app.setLeaveGuard(null);
     if (current) current.machine.flush().then((status2) => {
@@ -13317,24 +13586,24 @@ function PageView({ pageId, rev }) {
       });
     }, () => current.machine.stop());
   }, [pageId]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (node && !rev && app.takeIntent(pageId)) {
       wantTitle.current = true;
       void startEdit();
     }
   }, [node?.id]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (!edit) return;
     const field = wantTitle.current ? titleField.current : area.current;
     wantTitle.current = false;
     field?.focus();
     if (field === titleField.current) field?.select();
   }, [Boolean(edit)]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (snap && node && snap.head !== node.head && snap.status === "saved") api.node(pageId).then((next) => setLoad({ phase: "ready", node: next }), () => {
     });
   }, [snap?.head, snap?.status]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (rev && editRef.current) void leave();
   }, [rev]);
   const change = (next) => {
@@ -13439,7 +13708,7 @@ ${value.slice(to)}`;
       setSubTurn((n) => n + 1);
     }
   });
-  const [subTurn, setSubTurn] = useState21(0);
+  const [subTurn, setSubTurn] = useState22(0);
   const subpages = useList((cursor) => api.get("/nodes", { parent: pageId, cursor, limit: 30 }), [pageId, subTurn, node?.childCount ?? 0]);
   const closeSide = () => {
     const opener = side === "ask" ? askButton : side === "propose" ? proposeButton : historyButton;
@@ -13450,16 +13719,16 @@ ${value.slice(to)}`;
     setSide((current) => current === which ? null : which);
     if (which === "history") queueMicrotask(() => sideLead.current?.focus());
   };
-  if (load.phase === "loading") return h24("div", { className: "wb__inner" }, h24("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
-  if (!node) return h24(
+  if (load.phase === "loading") return h25("div", { className: "wb__inner" }, h25("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
+  if (!node) return h25(
     "div",
     { className: "wb__inner" },
-    h24(Crumbs, {}),
-    h24(
+    h25(Crumbs, {}),
+    h25(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
-      h24("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
-      load.phase === "error" && h24("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
+      h25("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
+      load.phase === "error" && h25("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
     )
   );
   const past = rev ? old : null, shown = past?.phase === "ready" ? past.revision : head;
@@ -13474,7 +13743,7 @@ ${row.markdown}` : "" };
   const status = snap?.status, conflict = status === "conflict", failed = status === "failed";
   const mineText = form ? asText(form) : "";
   const canLink = app.caps.has("canvas.exact-read.v1");
-  const tool = (label, kind4, icon, title) => h24(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
+  const tool = (label, kind4, icon, title) => h25(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
   const key = (event) => {
     if (event.key === "Escape" && side && !event.defaultPrevented) {
       event.preventDefault();
@@ -13485,98 +13754,98 @@ ${row.markdown}` : "" };
       void edit.machine.flush();
     }
   };
-  const draftBanner = (draft) => h24(
+  const draftBanner = (draft) => h25(
     "div",
     { className: "wb-banner", key: draft.slot, role: "group", "aria-label": "Unsaved draft", "data-draft": draft.slot },
-    h24("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
-    !draft.behind && !app.readOnly && h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
-    h24("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
-    h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
-    draft.behind && !app.readOnly && h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
+    h25("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
+    !draft.behind && !app.readOnly && h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
+    h25("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
+    h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
+    draft.behind && !app.readOnly && h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
     })) }, "Save as another doc"),
-    !app.readOnly && h24("button", { type: "button", className: "wb-btn", onClick: () => {
+    !app.readOnly && h25("button", { type: "button", className: "wb-btn", onClick: () => {
       api.del(`/pages/${pageId}/drafts/${draft.slot}`).then(() => setDrafts((rows) => rows.filter((row) => row.slot !== draft.slot)), () => {
       });
     } }, "Discard draft")
   );
   let body;
   if (edit && form) {
-    body = h24(
+    body = h25(
       "div",
       { className: "wb-edit", "data-editor": "" },
-      h24("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
-      h24("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
-      h24(
+      h25("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
+      h25("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
+      h25(
         "div",
         { className: "wb-edit__bar", role: "toolbar", "aria-label": "Insert" },
         tool("Heading", "heading", "heading", "Heading: start this line with ##"),
         tool("List", "list", "list", "List: a bullet before each selected line"),
         tool("Link", "link", "link"),
         tool("Code", "code", "code", "Code block"),
-        canLink && h24(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
-        h24("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
+        canLink && h25(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
+        h25("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
       ),
-      h24("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
-      h24(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
-      h24("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
+      h25("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
+      h25(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
+      h25("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
     );
   } else if (rev && past?.phase !== "ready") {
-    body = h24(
+    body = h25(
       "p",
       { className: "wb-state wb-state--big", role: past?.phase === "missing" ? "alert" : "status" },
-      h24("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
-      past?.phase === "missing" && h24("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
+      h25("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
+      past?.phase === "missing" && h25("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
     );
   } else if (rev && showDiff) {
     const rows = diffLines(asText(shown), asText(head)), sum = diffSummary(rows);
-    body = h24(
+    body = h25(
       "div",
       null,
-      h24("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
-      h24("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h24(
+      h25("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
+      h25("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h25(
         "div",
         { key: i, className: "wb-diff__line", "data-op": row.op },
-        h24("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
-        h24("span", null, row.op === "same" ? null : h24("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
+        h25("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
+        h25("span", null, row.op === "same" ? null : h25("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
       )))
     );
-  } else body = h24(Read, { revision: shown, from: here });
-  return h24(
+  } else body = h25(Read, { revision: shown, from: here });
+  return h25(
     "div",
     { className: "wb__inner", onKeyDown: key },
-    h24(Crumbs, { trail: node.breadcrumb, current: node.title }),
-    h24(
+    h25(Crumbs, { trail: node.breadcrumb, current: node.title }),
+    h25(
       "div",
       { className: "wb-page", "data-side": side ?? void 0 },
-      h24(
+      h25(
         "div",
         { className: "wb-page__main" },
-        h24(
+        h25(
           "div",
           { className: "wb-head" },
-          h24(
+          h25(
             "div",
             { className: "wb-head__text" },
             // While editing, the title field below is the visible title; the heading stays for structure.
-            h24("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
-            h24(
+            h25("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
+            h25(
               "div",
               { className: "wb-status", style: edit ? { marginTop: 0 } : void 0, role: "status", "aria-live": "polite", "data-save-status": status ?? "read" },
               edit ? [
-                h24("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
-                failed && h24("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
-                failed && h24("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
+                h25("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
+                failed && h25("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
+                failed && h25("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
               ] : rev ? `Version ${shown.sequence} \xB7 Read only` : `Private \xB7 Edited ${fmtDate(node.modifiedAt, true)} \xB7 Version ${head.sequence}`
             )
           ),
-          h24(
+          h25(
             "div",
             { className: "wb-head__acts" },
-            !node.trashed && !rev && !app.readOnly && h24(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave() : void startEdit() }),
-            app.caps.has("context.ask.v1") && !node.trashed && h24(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
-            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h24(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
-            h24(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
-            !node.trashed && !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
+            !node.trashed && !rev && !app.readOnly && h25(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave({ stay: true }) : void startEdit() }),
+            app.caps.has("context.ask.v1") && !node.trashed && h25(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
+            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h25(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
+            h25(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
+            !node.trashed && !app.readOnly && h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
               ...acts.items(node),
               { label: "New subpage", icon: "add", onSelect: () => acts.create("page", node) },
               app.can("drive.v1") && { label: "Star in Artifacts", icon: "star", onSelect: () => {
@@ -13593,41 +13862,41 @@ ${row.markdown}` : "" };
             ].filter(Boolean) }, ICONS.more())
           )
         ),
-        notice && h24("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
-        node.trashed && h24("div", { className: "wb-banner", role: "status" }, h24("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h24("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
-        conflict && h24(
+        notice && h25("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
+        node.trashed && h25("div", { className: "wb-banner", role: "status" }, h25("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h25("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
+        conflict && h25(
           "div",
           { className: "wb-banner", role: "alert", "data-conflict": "" },
-          h24("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
-          h24("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
-          h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-          h24("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
-          h24("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
+          h25("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
+          h25("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
+          h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+          h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
+          h25("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
         ),
         !edit && !rev && drafts.map(draftBanner),
-        rev && past?.phase === "ready" && h24(
+        rev && past?.phase === "ready" && h25(
           "div",
           { className: "wb-banner", role: "group", "aria-label": "Older version", "data-viewing": shown.sequence },
-          h24("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
-          !past.revision.current && h24("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
-          h24("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
-          !past.revision.current && !node.trashed && !app.readOnly && h24("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
+          h25("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
+          !past.revision.current && h25("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
+          h25("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
+          !past.revision.current && !node.trashed && !app.readOnly && h25("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
         ),
-        h24("div", { className: "wb-page__body" }, body),
-        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h24(
+        h25("div", { className: "wb-page__body" }, body),
+        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h25(
           "section",
           { className: "wb-sec", "aria-label": "Subpages" },
-          h24("div", { className: "wb-sec__head" }, h24("h2", { className: "wb-sec__title" }, "Subpages")),
-          subpages.items.length > 0 && h24("ul", { className: "wb-list" }, subpages.items.map((child) => h24(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
-          h24(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
+          h25("div", { className: "wb-sec__head" }, h25("h2", { className: "wb-sec__title" }, "Subpages")),
+          subpages.items.length > 0 && h25("ul", { className: "wb-list" }, subpages.items.map((child) => h25(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
+          h25(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
         )
       ),
-      side === "history" && h24(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
-      side === "ask" && h24("aside", { className: "wb-side", "data-side": "ask" }, h24(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
+      side === "history" && h25(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
+      side === "ask" && h25("aside", { className: "wb-side", "data-side": "ask" }, h25(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
         void app.ctx.os?.openExternal?.(href);
       } })),
       // One side rail at a time: Ask, Propose change and History share this slot and are never mounted together.
-      side === "propose" && !node.trashed && h24("aside", { className: "wb-side", "data-side": "propose" }, h24(ProposeRail, {
+      side === "propose" && !node.trashed && h25("aside", { className: "wb-side", "data-side": "propose" }, h25(ProposeRail, {
         api,
         pageId,
         head,
@@ -13651,67 +13920,67 @@ ${row.markdown}` : "" };
     ),
     acts.element,
     side === "propose" && railDialog,
-    dialog?.type === "artifact" && h24(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
+    dialog?.type === "artifact" && h25(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
       setDialog(null);
       insert("ref", refRow);
     } }),
-    dialog?.type === "compare" && h24(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
-    dialog?.type === "discard" && h24(
+    dialog?.type === "compare" && h25(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
+    dialog?.type === "discard" && h25(
       Dialog,
       { title: "Discard your draft?", onClose: () => setDialog(null) },
-      h24("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
-      h24(
+      h25("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
+      h25(
         "div",
         { className: "wb-dialog__acts" },
-        h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
-        h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h24("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
+        h25("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
+        h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h25("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
           setDialog(null);
           void endEdit();
         } }, "Discard draft")
       )
     ),
-    dialog?.type === "leave" && h24(
+    dialog?.type === "leave" && h25(
       Dialog,
       { title: "Your changes are not saved", onClose: () => {
         dialog.resolve(false);
         setDialog(null);
       } },
-      h24("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
-      h24(
+      h25("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
+      h25(
         "div",
         { className: "wb-dialog__acts" },
-        h24("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
+        h25("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
           dialog.resolve(false);
           setDialog(null);
         } }, "Stay"),
-        h24("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h24("button", { type: "button", className: "wb-btn", onClick: () => {
+        h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h25("button", { type: "button", className: "wb-btn", onClick: () => {
           const done = dialog.resolve;
           setDialog(null);
           void endEdit(false).then(() => done(true));
         } }, "Leave without saving")
       )
     ),
-    dialog?.type === "restore" && past?.phase === "ready" && h24(
+    dialog?.type === "restore" && past?.phase === "ready" && h25(
       Dialog,
       { title: `Restore version ${shown.sequence}?`, onClose: () => setDialog(null) },
-      h24("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
-      h24(
+      h25("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
+      h25(
         "div",
         { className: "wb-dialog__acts" },
-        h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
-        h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
+        h25("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
+        h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
       )
     )
   );
 }
 
 // src/panel-tab.mjs
-import { createElement as h25, useMemo as useMemo13, useState as useState22 } from "react";
-var panelLead = (tab) => h25("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h25("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
+import { createElement as h26, useMemo as useMemo13, useState as useState23 } from "react";
+var panelLead = (tab) => h26("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h26("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
 function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
-  const [place, setPlace] = useState22({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState22(null);
+  const [place, setPlace] = useState23({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState23(null);
   const extra = useMemo13(() => ({ guard }) => ({
     place: "panel",
     panel,
@@ -13743,14 +14012,14 @@ function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
       panel.close(tab.kind, tab.fileId);
     }
   }), [edit]);
-  return h25(SiteTab, {
+  return h26(SiteTab, {
     ctx,
     api,
     host: host5,
     tab,
     extra,
     label: tab.kind === "page" ? "Doc" : "File",
-    view: () => tab.kind === "page" ? h25(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h25(DriveFileView, { fileId: tab.fileId })
+    view: () => tab.kind === "page" ? h26(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h26(DriveFileView, { fileId: tab.fileId })
   });
 }
 
@@ -13824,7 +14093,7 @@ function createSiteTabs({ host: host5, owner, render, onFront = null }) {
 }
 
 // src/site-card.mjs
-import { createElement as h26, useEffect as useEffect20, useState as useState23 } from "react";
+import { createElement as h27, useEffect as useEffect21, useState as useState24 } from "react";
 
 // src/site-card-state.mjs
 var LINE = /^::(site|video)\{id="(fl_[A-Za-z0-9_-]{4,64})" version="([1-9][0-9]{0,5})"(?: title="[^"\n{}]{0,200}")?\}$/;
@@ -13854,13 +14123,18 @@ button.wb-reply-site:focus-visible{outline:1.5px solid var(--ui-accent,var(--ink
 .wb-reply-site__title{font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .wb-reply-site__meta{font-size:.875em;line-height:1.35;opacity:.6}
 div.wb-reply-site{border-color:transparent;min-width:0;padding-inline:0}`;
-function SiteCard({ api, drive, siteTabs, panel, host: host5, source }) {
-  const card = parseSiteCard(source), [file, setFile] = useState23(void 0), [turn2, setTurn] = useState23(0);
-  useEffect20(() => api.onOwnerChange(() => {
+function SiteCard({ link: link2, deps, source }) {
+  const [, moved] = useState24(0), { api, drive, siteTabs, panel, host: host5 } = deps();
+  useEffect21(() => link2?.listen(() => {
+    setFile(void 0);
+    moved((n) => n + 1);
+  }), [link2]);
+  const card = parseSiteCard(source), [file, setFile] = useState24(void 0), [turn2, setTurn] = useState24(0);
+  useEffect21(() => api.onOwnerChange(() => {
     setFile(void 0);
     setTurn((n) => n + 1);
   }), [api]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (!card || !api.ownerOk()) return;
     let live = true;
     drive.getFile(card.id).then((out) => {
@@ -13871,24 +14145,24 @@ function SiteCard({ api, drive, siteTabs, panel, host: host5, source }) {
     return () => {
       live = false;
     };
-  }, [card?.id, turn2]);
+  }, [card?.id, turn2, drive]);
   const view = siteCardView(card, file, !api.ownerOk());
   const body = [
-    h26("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h26("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" })),
-    h26("span", { key: "t", className: "wb-reply-site__text" }, view.title && h26("span", { className: "wb-reply-site__title" }, view.title), h26("span", { className: "wb-reply-site__meta" }, view.line))
+    h27("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h27("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" })),
+    h27("span", { key: "t", className: "wb-reply-site__text" }, view.title && h27("span", { className: "wb-reply-site__title" }, view.title), h27("span", { className: "wb-reply-site__meta" }, view.line))
   ];
-  if (!view.open) return h26("div", { className: "wb-reply-site", "data-site-card": "plain" }, body);
+  if (!view.open) return h27("div", { className: "wb-reply-site", "data-site-card": "plain" }, body);
   const open2 = () => {
     if (panel?.open?.({ kind: "file", id: card.id, title: view.title })) return;
     if (!card.film && siteTabs?.supported?.()) siteTabs.open({ file: card.id, title: view.title });
     else host5.navigate(buildDriveRoute({ file: card.id }));
   };
-  return h26("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
+  return h27("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
 }
 function registerSiteCard(ctx, deps) {
   try {
-    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h26(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
-    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h26(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h27(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h27(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
   } catch {
     return false;
   }
@@ -13967,13 +14241,13 @@ function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2, doc = g
 }
 
 // src/browser-library.mjs
-import { createElement as h27, useEffect as useEffect21, useRef as useRef19 } from "react";
+import { createElement as h28, useEffect as useEffect22, useRef as useRef19 } from "react";
 var BROWSER_LIBRARY_AREA = "browser.library";
 var SHOWN = 60;
 var FRESH = 4e3;
 function LibraryPicture({ item, pictures, from = () => null, look: look2 = () => "" }) {
   const box = useRef19(null);
-  useEffect21(() => {
+  useEffect22(() => {
     const holder = box.current;
     let turn2 = 0, on = false, stop = null, watch = null;
     const size = () => ({ width: holder.clientWidth, stage: holder.clientHeight });
@@ -14064,11 +14338,11 @@ function LibraryPicture({ item, pictures, from = () => null, look: look2 = () =>
       delete holder.dataset.painted;
     };
   }, [item.id, item.headVersion, item.updatedAt]);
-  return h27(
+  return h28(
     "span",
     { "data-library-picture": item.id, style: { position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" } },
-    h27("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h27("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
-    h27("span", { ref: box, style: { position: "absolute", inset: 0 } })
+    h28("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h28("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
+    h28("span", { ref: box, style: { position: "absolute", inset: 0 } })
   );
 }
 var ms = (seconds3) => typeof seconds3 === "number" && seconds3 > 0 ? Math.round(seconds3 * 1e3) : void 0;
@@ -14116,7 +14390,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
         said = key;
         const kept = new Map(items.slice(0, SHOWN).map((item) => {
           const id = `${item.kind}:${item.id}:${item.headVersion ?? ""}:${item.updatedAt ?? ""}`;
-          return [id, drawn.get(id) ?? (() => h27(LibraryPicture, { item, pictures, from, look: look2 }))];
+          return [id, drawn.get(id) ?? (() => h28(LibraryPicture, { item, pictures, from, look: look2 }))];
         }));
         drawn = kept;
         const faces = [...kept.values()];
@@ -14162,7 +14436,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
 }
 
 // src/books/reader.mjs
-import { createElement as h34, memo as memo4, useCallback as useCallback12, useEffect as useEffect26, useLayoutEffect as useLayoutEffect14, useMemo as useMemo18, useRef as useRef25, useState as useState27, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { createElement as h35, memo as memo4, useCallback as useCallback12, useEffect as useEffect27, useLayoutEffect as useLayoutEffect14, useMemo as useMemo18, useRef as useRef25, useState as useState28, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { writeClipboardText as writeClipboardText4 } from "@hermes/plugin-sdk";
 
 // src/books/sharing.mjs
@@ -14373,14 +14647,14 @@ async function continueBookInChat(host5, spec, { attempts = 25, wait = 120, slee
 }
 
 // src/books/send.mjs
-import { createElement as h28, useEffect as useEffect22, useMemo as useMemo14, useRef as useRef20, useState as useState24 } from "react";
+import { createElement as h29, useEffect as useEffect23, useMemo as useMemo14, useRef as useRef20, useState as useState25 } from "react";
 var RECENT = 30;
 var SHOWN2 = 8;
 var count = (groups) => groups.reduce((n, group) => n + group.items.length, 0);
 function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
-  const [pages, setPages] = useState24({ phase: "loading", items: [] }), [q, setQ] = useState24(""), [busy, setBusy] = useState24(false), [problem, setProblem] = useState24(null);
+  const [pages, setPages] = useState25({ phase: "loading", items: [] }), [q, setQ] = useState25(""), [busy, setBusy] = useState25(false), [problem, setProblem] = useState25(null);
   const box = useRef20(null), field = useRef20(null), ops = useRef20({}), total = count(groups);
-  useEffect22(() => {
+  useEffect23(() => {
     let live = true;
     api.get("/pages", { order: "edited", limit: RECENT }).then(
       (out) => {
@@ -14396,8 +14670,8 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
     };
   }, []);
   const shown = useMemo14(() => {
-    const words2 = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return pages.items.filter((page) => words2.every((word) => String(page.title ?? "").toLowerCase().includes(word))).slice(0, SHOWN2);
+    const words3 = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pages.items.filter((page) => words3.every((word) => String(page.title ?? "").toLowerCase().includes(word))).slice(0, SHOWN2);
   }, [pages, q]);
   const close = () => {
     onClose();
@@ -14426,19 +14700,19 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
       close();
     }
   };
-  return h28(
+  return h29(
     "div",
     { className: "bk-pick", role: "dialog", "aria-label": "Send to a doc", "data-page-picker": "", ref: box, onKeyDown: keys },
-    h28(
+    h29(
       "div",
       { className: "bk-pick__head" },
-      h28("h2", { className: "bk-pick__title" }, "Send to a doc"),
-      h28(IconButton, { icon: "close", label: "Close", onClick: close })
+      h29("h2", { className: "bk-pick__title" }, "Send to a doc"),
+      h29(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    h28("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
-    h28("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
-    h28("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
-    h28("input", {
+    h29("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
+    h29("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
+    h29("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
+    h29("input", {
       id: "bk-pick-q",
       ref: field,
       className: "bk-pick__field",
@@ -14455,26 +14729,26 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
         }
       }
     }),
-    pages.phase === "loading" ? h28("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h28("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h28("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h28("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h28(
+    pages.phase === "loading" ? h29("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h29("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h29("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h29("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h29(
       "li",
       { key: page.id },
-      h28("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h28("span", { dir: "auto" }, page.title || "Untitled"))
+      h29("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h29("span", { dir: "auto" }, page.title || "Untitled"))
     ))),
-    busy && h28("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
-    problem && h28("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
+    busy && h29("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
+    problem && h29("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
   );
 }
 
 // src/books/marks.mjs
-import { createElement as h30, useEffect as useEffect23, useLayoutEffect as useLayoutEffect11, useMemo as useMemo15, useRef as useRef21, useState as useState25 } from "react";
+import { createElement as h31, useEffect as useEffect24, useLayoutEffect as useLayoutEffect11, useMemo as useMemo15, useRef as useRef21, useState as useState26 } from "react";
 
 // src/books/palette.mjs
-import { createElement as h29 } from "react";
+import { createElement as h30 } from "react";
 function ColorDots({ value = null, onPick, name = (color) => color.label, label = "Highlight colour", className = "", disabled = false, ids = null }) {
-  return h29(
+  return h30(
     "div",
     { className: `bk-dots ${className}`.trim(), role: "group", "aria-label": label, "data-dots": "" },
-    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h29("button", {
+    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h30("button", {
       key: color.id,
       type: "button",
       className: "bk-dot",
@@ -14484,35 +14758,35 @@ function ColorDots({ value = null, onPick, name = (color) => color.label, label 
       "aria-pressed": value === color.id,
       disabled,
       onClick: (event) => onPick(color.id, event)
-    }, h29("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
+    }, h30("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
   );
 }
-var ColorMark = ({ color }) => h29("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
+var ColorMark = ({ color }) => h30("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
 
 // src/books/marks.mjs
 var askedLine = (ask) => ask.status === "failed" ? `No answer: ${ask.error || "couldn't get an answer."}` : ask.status === "stopped" ? "Stopped before an answer came back." : "No answer was saved.";
 function AskedItem({ ask, fold }) {
-  const [open2, setOpen] = useState25(false), [long, setLong] = useState25(false), body = useRef21(null);
-  const answer = useMemo15(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h30, {}) : null, [ask.answer, ask.status]);
+  const [open2, setOpen] = useState26(false), [long, setLong] = useState26(false), body = useRef21(null);
+  const answer = useMemo15(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h31, {}) : null, [ask.answer, ask.status]);
   useLayoutEffect11(() => {
     const node = body.current;
     if (node && fold && !open2) setLong(node.scrollHeight > node.clientHeight + 1);
   }, [answer, open2]);
-  return h30(
+  return h31(
     "li",
     { className: "bk-asked__item", "data-asked": ask.id, "data-status": ask.status },
-    h30("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
-    answer ? h30("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h30("p", { className: "bk-asked__none" }, askedLine(ask)),
-    fold && answer && (long || open2) ? h30("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
+    h31("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
+    answer ? h31("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h31("p", { className: "bk-asked__none" }, askedLine(ask)),
+    fold && answer && (long || open2) ? h31("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
   );
 }
 function AskedList({ asks, fold = false }) {
   const rows = Array.isArray(asks) ? asks : [];
-  return rows.length ? h30("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h30(AskedItem, { key: ask.id, ask, fold }))) : null;
+  return rows.length ? h31("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h31(AskedItem, { key: ask.id, ask, fold }))) : null;
 }
 function Marks({ article, page, ranges, items, version, onOpen, dir, frame = null, geometry = null }) {
-  const [spots, setSpots] = useState25([]), [tick, setTick] = useState25(0);
-  useEffect23(() => {
+  const [spots, setSpots] = useState26([]), [tick, setTick] = useState26(0);
+  useEffect24(() => {
     if (!article || typeof ResizeObserver !== "function") return;
     const watch = new ResizeObserver(() => setTick((n) => n + 1));
     watch.observe(article);
@@ -14544,7 +14818,7 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
     const side = dir === "rtl" ? Math.max(0, column.left - box.left - 30) : Math.min(box.width - 26, column.right - box.left + 8);
     setSpots(out.map((spot) => ({ ...spot, left: Math.round(spot.left ?? side) })));
   }, [article, page, ranges, version, tick, frame, geometry]);
-  return h30("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h30(IconButton, {
+  return h31("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h31(IconButton, {
     key: spot.id,
     icon: "note",
     className: `bk-mark${spot.note ? "" : " bk-mark--quiet"}`,
@@ -14555,7 +14829,7 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
   })));
 }
 function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy, onDelete, onClose, onAsk, onSend = null, onChat = null, reveal = null, onColor = null }) {
-  const [text, setText] = useState25(item.note ?? ""), [state, setState] = useState25("idle");
+  const [text, setText] = useState26(item.note ?? ""), [state, setState] = useState26("idle");
   const box = useRef21(null), field = useRef21(null), timer2 = useRef21(null), last2 = useRef21(item.note ?? ""), latest = useRef21(text);
   latest.current = text;
   const over = cps(text) > NOTE_LIMIT;
@@ -14573,7 +14847,7 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       setState("error");
     }
   }
-  useEffect23(() => {
+  useEffect24(() => {
     if (focusNote && write) field.current?.focus({ preventScroll: true });
     else box.current?.focus({ preventScroll: true });
     if (reveal) reveal(box.current);
@@ -14603,7 +14877,7 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
   };
   useLayoutEffect11(() => size(field.current), [text]);
   const status = over ? `${cps(text).toLocaleString()} / ${NOTE_LIMIT.toLocaleString()} characters. A note can be at most ${NOTE_LIMIT.toLocaleString()}.` : state === "saving" ? "Saving\u2026" : state === "saved" ? "Saved." : state === "error" ? "The note wasn't saved. It will be tried again when you type." : "";
-  return h30(
+  return h31(
     "aside",
     {
       className: "bk-hlcard",
@@ -14621,11 +14895,11 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
         }
       }
     },
-    h30(
+    h31(
       "div",
       { className: "bk-hlcard__acts" },
       // Its colour (books.colors.v1): a dot changes it.
-      write && onColor ? h30(ColorDots, {
+      write && onColor ? h31(ColorDots, {
         value: cleanColor(item.color),
         label: "Colour",
         className: "bk-hlcard__dots",
@@ -14634,24 +14908,24 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
           if (color !== cleanColor(item.color)) onColor(item, color);
         }
       }) : null,
-      canAsk && h30(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
-      onChat && h30(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
+      canAsk && h31(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
+      onChat && h31(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
         void save();
         onChat(item);
       } }),
-      onSend && h30(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
+      onSend && h31(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
         void save();
         onSend(item, event.currentTarget);
       } }),
-      h30(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
-      write && h30(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
+      h31(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
+      write && h31(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
         clearTimeout(timer2.current);
         timer2.current = null;
         onDelete(item);
       } }),
-      h30(IconButton, { icon: "close", label: "Close", onClick: close })
+      h31(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    write ? h30("textarea", {
+    write ? h31("textarea", {
       ref: field,
       className: "bk-hlcard__note",
       rows: 1,
@@ -14662,14 +14936,14 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       "aria-invalid": over || void 0,
       onChange: (event) => change(event.target.value),
       onBlur: () => void save()
-    }) : item.note ? h30("p", { className: "bk-hlcard__text" }, item.note) : h30("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
-    h30("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
-    h30(AskedList, { asks: item.asks, fold: true })
+    }) : item.note ? h31("p", { className: "bk-hlcard__text" }, item.note) : h31("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
+    h31("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
+    h31(AskedList, { asks: item.asks, fold: true })
   );
 }
 function NotesList({ api, bookId, version, write, canAsk = false, where = null, onJump, onAsk, onDelete, onItems = null, onSend = null, colors = false, quoteOf = null }) {
-  const [state, setState] = useState25({ phase: "loading", items: [] }), [turn2, setTurn] = useState25(0), [only, setOnly] = useState25(null);
-  useEffect23(() => {
+  const [state, setState] = useState26({ phase: "loading", items: [] }), [turn2, setTurn] = useState26(0), [only, setOnly] = useState26(null);
+  useEffect24(() => {
     let live = true;
     api.get(`/books/${bookId}/highlights`).then(
       (out) => {
@@ -14683,47 +14957,47 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
       live = false;
     };
   }, [bookId, version, turn2]);
-  useEffect23(() => {
+  useEffect24(() => {
     onItems?.(state.items);
   }, [state.items]);
-  if (state.phase === "loading" && !state.items.length) return h30("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
-  if (state.phase === "error" && !state.items.length) return h30("p", { className: "bk-state", role: "alert" }, h30("span", null, "Couldn't open the highlights."), h30("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
-  if (!state.items.length) return h30("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
+  if (state.phase === "loading" && !state.items.length) return h31("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
+  if (state.phase === "error" && !state.items.length) return h31("p", { className: "bk-state", role: "alert" }, h31("span", null, "Couldn't open the highlights."), h31("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
+  if (!state.items.length) return h31("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
   const used = colors ? new Set(state.items.map((item) => cleanColor(item.color))) : /* @__PURE__ */ new Set();
   const shown = only && used.has(only) ? state.items.filter((item) => cleanColor(item.color) === only) : state.items;
   const { chapters, lost } = groupNotes(shown);
-  const row = (item, jump) => h30(
+  const row = (item, jump) => h31(
     "li",
     { key: item.id, className: "bk-notes__item", "data-note-row": item.id },
-    h30(
+    h31(
       "div",
       { className: "bk-notes__main" },
-      jump ? h30(
+      jump ? h31(
         "button",
         { type: "button", className: "bk-notes__open", onClick: () => onJump(item) },
-        h30("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
-        item.note ? h30("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h30("span", { className: "bk-notes__date" }, colors ? h30(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
-      ) : h30(
+        h31("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
+        item.note ? h31("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h31("span", { className: "bk-notes__date" }, colors ? h31(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
+      ) : h31(
         "div",
         { className: "bk-notes__open bk-notes__open--lost" },
-        h30("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
-        item.note ? h30("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h30("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
+        h31("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
+        item.note ? h31("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h31("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
       ),
-      h30(AskedList, { asks: item.asks })
+      h31(AskedList, { asks: item.asks })
     ),
-    jump && canAsk ? h30(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
-    !jump && write ? h30(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
+    jump && canAsk ? h31(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
+    !jump && write ? h31(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
   );
-  return h30(
+  return h31(
     "div",
     { className: "bk-notes", "data-notes": "" },
-    used.size > 1 ? h30(
+    used.size > 1 ? h31(
       "div",
       { className: "bk-notes__filter", "data-notes-filter": "" },
-      h30("span", { className: "bk-notes__filterlabel" }, "Show"),
-      h30(ColorDots, {
+      h31("span", { className: "bk-notes__filterlabel" }, "Show"),
+      h31(ColorDots, {
         value: only && used.has(only) ? only : null,
         label: "Show highlights of one colour",
         ids: used,
@@ -14731,14 +15005,14 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
         onPick: (color) => setOnly((old) => old === color ? null : color)
       })
     ) : null,
-    ...chapters.map((group) => h30(
+    ...chapters.map((group) => h31(
       "section",
       { key: `c${group.spineIdx}`, className: "bk-notes__group", "aria-label": group.title },
-      h30(
+      h31(
         "div",
         { className: "bk-notes__chead" },
-        h30("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
-        onSend ? h30(IconButton, {
+        h31("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
+        onSend ? h31(IconButton, {
           icon: "toPage",
           label: `Send highlights from ${group.title} to a doc`,
           className: "bk-notes__send",
@@ -14746,20 +15020,20 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
           onClick: (event) => onSend(group.items, group.title, event.currentTarget)
         }) : null
       ),
-      h30("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
+      h31("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
     )),
-    lost.length ? h30(
+    lost.length ? h31(
       "section",
       { key: "lost", className: "bk-notes__group bk-notes__group--lost", "aria-label": "Not found in this edition", "data-notes-lost": "" },
-      h30("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
-      h30("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
-      h30("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
+      h31("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
+      h31("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
+      h31("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
     ) : null
   );
 }
 
 // src/books/asking.mjs
-import { createElement as h31, useMemo as useMemo16, useRef as useRef22 } from "react";
+import { createElement as h32, useMemo as useMemo16, useRef as useRef22 } from "react";
 var CAN_ASK = "books.ask.v1";
 var CONTEXT_BEFORE = 12e3;
 var CONTEXT_AFTER = 6e3;
@@ -14816,10 +15090,10 @@ function AskSide({ api, book, asking, top, onClose, onSaved, openExternal, onCha
   }), []);
   const shown = useMemo16(() => ({ quote: typeof asking.shown === "string" && asking.shown.trim() ? asking.shown : passage.quote, note: passageNote(cps(passage.quote)) }), []);
   const capabilities = useMemo16(() => () => api.get("/capabilities").then((out) => negotiate(out).caps), [api]);
-  return h31(
+  return h32(
     "aside",
     { className: "bk-drawer bk-askside", id: "bk-ask", "aria-label": "Ask about this passage", "data-ask-side": "", style: { top: `${top}px` } },
-    h31(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
+    h32(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
   );
 }
 
@@ -14855,12 +15129,12 @@ function readPrefs(storage) {
   }
 }
 function writePrefs(storage, prefs) {
-  const clean2 = cleanPrefs(prefs);
+  const clean3 = cleanPrefs(prefs);
   try {
-    storage?.set?.(PREFS_KEY, clean2);
+    storage?.set?.(PREFS_KEY, clean3);
   } catch {
   }
-  return clean2;
+  return clean3;
 }
 var sizePx = (prefs) => SIZES.find((item) => item.id === prefs.size)?.px ?? 19;
 var widthEm = (prefs) => WIDTHS.find((item) => item.id === prefs.width)?.em ?? 27;
@@ -14978,11 +15252,11 @@ function progressWords(fraction) {
 }
 
 // src/books/foot.mjs
-import { createElement as h32 } from "react";
+import { createElement as h33 } from "react";
 function ProgressLine({ fraction }) {
   if (typeof fraction !== "number" || !Number.isFinite(fraction)) return null;
-  const words2 = progressWords(fraction), share = Math.min(1, Math.max(0, fraction));
-  return h32(
+  const words3 = progressWords(fraction), share = Math.min(1, Math.max(0, fraction));
+  return h33(
     "div",
     {
       className: "bk-bookline",
@@ -14991,25 +15265,25 @@ function ProgressLine({ fraction }) {
       "aria-valuemin": 0,
       "aria-valuemax": 100,
       "aria-valuenow": bookPercent(fraction),
-      "aria-valuetext": words2,
-      title: words2,
+      "aria-valuetext": words3,
+      title: words3,
       "data-book-progress": bookPercent(fraction)
     },
-    h32("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
+    h33("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
   );
 }
 function PageFoot({ style, dir, pages, fraction, running = null }) {
-  return h32(
+  return h33(
     "div",
     { className: "bk-pagefoot", style, "data-page-foot": "", dir },
-    h32("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
-    h32("span", { className: "bk-pagefoot__where" }, pages),
-    h32(ProgressLine, { fraction })
+    h33("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
+    h33("span", { className: "bk-pagefoot__where" }, pages),
+    h33(ProgressLine, { fraction })
   );
 }
 
 // src/books/selection.mjs
-import { createElement as h33, useEffect as useEffect24, useLayoutEffect as useLayoutEffect12, useRef as useRef23, useState as useState26 } from "react";
+import { createElement as h34, useEffect as useEffect25, useLayoutEffect as useLayoutEffect12, useRef as useRef23, useState as useState27 } from "react";
 
 // src/books/toolbar.mjs
 var CLEAR = 8;
@@ -15034,8 +15308,8 @@ function placeClear({ sel, lines, bounds, page, width, room, clear = CLEAR, side
     place("margin", page.outer === "left" ? page.left - side - width : page.right + side, sideY),
     place("below", fitX(mid(last2)), last2.bottom + clear)
   ].filter(Boolean);
-  const clean2 = near.find((item) => item.cost === 0);
-  if (clean2) return { x: clean2.box.left + width / 2, y: clean2.box.top, where: clean2.where };
+  const clean3 = near.find((item) => item.cost === 0);
+  if (clean3) return { x: clean3.box.left + width / 2, y: clean3.box.top, where: clean3.where };
   const bands = [place("top", fitX(mid(first)), Math.max(bounds.top + 2, page.top - clear / 2 - room)), place("bottom", fitX(mid(last2)), page.bottom + clear / 2)].filter(Boolean);
   const away = (item) => item.where === "top" ? first.top - item.box.bottom : item.box.top - last2.bottom;
   const band = bands.filter((item) => item.cost === 0).sort((a, b) => away(a) - away(b))[0];
@@ -15104,10 +15378,10 @@ var keysSaid = (actions) => {
   return said.length ? `Press ${said.length > 1 ? `${said.slice(0, -1).join(", ")}${said.length > 2 ? "," : ""} or ${said.at(-1)}` : said[0]}.` : "";
 };
 function SelectionBar({ article, page, view, head, write, actions, onAction, announce, paged = false, spread = 0, colors = null }) {
-  const [state, setState] = useState26(null), bar = useRef23(null), latest = useRef23(null), [left, setLeft] = useState26(null), handlers = useRef23(null);
+  const [state, setState] = useState27(null), bar = useRef23(null), latest = useRef23(null), [left, setLeft] = useState27(null), handlers = useRef23(null);
   latest.current = state;
   handlers.current = { ...handlers.current, actions, onAction, announce, colors };
-  useEffect24(() => {
+  useEffect25(() => {
     if (!article) return;
     const doc = article.ownerDocument;
     let frame = 0, down = false, shown = false;
@@ -15185,7 +15459,7 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       doc.removeEventListener("keydown", keys, true);
     };
   }, [article, page, view, head, write, paged]);
-  useEffect24(() => {
+  useEffect25(() => {
     if (paged) handlers.current.later?.();
   }, [spread]);
   useLayoutEffect12(() => {
@@ -15197,7 +15471,7 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
     setLeft(Math.round(Math.max(8, Math.min(room - width - 8, state.place.x - width / 2))));
   }, [state]);
   const glides = useRef23(false);
-  useEffect24(() => {
+  useEffect25(() => {
     if (left === null) {
       glides.current = false;
       return void 0;
@@ -15209,12 +15483,12 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
   }, [left === null]);
   if (!state) return null;
   const style = { top: `${Math.round(state.place.top)}px`, left: left === null ? `${Math.round(state.place.x)}px` : `${left}px`, visibility: left === null ? "hidden" : "visible" };
-  if (state.kind !== "passage") return h33(
+  if (state.kind !== "passage") return h34(
     "div",
     { ref: bar, className: "bk-selbar bk-selbar--note", style, "data-selbar": state.kind, "data-place": state.place.where },
-    h33("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
+    h34("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
   );
-  return h33(
+  return h34(
     "div",
     {
       ref: bar,
@@ -15229,8 +15503,8 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       onPointerDown: (event) => event.preventDefault()
     },
     // keep the selection when a button is pressed
-    colors && write ? h33(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
-    ...shownActions(actions, colors && write).map((action) => h33("button", {
+    colors && write ? h34(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
+    ...shownActions(actions, colors && write).map((action) => h34("button", {
       key: action.id,
       type: "button",
       className: "bk-icon",
@@ -15457,25 +15731,25 @@ var ORDINAL = { first: 1, second: 2, third: 3, fourth: 4, "1st": 1, "2nd": 2, "3
 var STOP2 = /* @__PURE__ */ new Set(["the", "book", "of", "gospel", "according", "to", "saint", "st", "epistle", "letter", "apostle", "paul", "general", "prophet", "called", "holy"]);
 var BARE3 = /^\s*(\d{1,4}|[ivxlc]{1,7})\s*$/i;
 function nameKey(raw) {
-  let words2 = String(raw ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
-  if (!words2.length) return "";
+  let words3 = String(raw ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+  if (!words3.length) return "";
   let number = null;
   const asNumber = (word) => /^[1-4]$/.test(word) ? Number(word) : ROMAN[word] ?? ORDINAL[word] ?? null;
-  const glued = /^([1-4])(\p{L}{2,})$/u.exec(words2[0]);
+  const glued = /^([1-4])(\p{L}{2,})$/u.exec(words3[0]);
   if (glued) {
     number = Number(glued[1]);
-    words2[0] = glued[2];
-  } else if (words2.length > 1 && asNumber(words2[0]) !== null && !(words2[0] === "i" && words2.length === 1)) {
-    number = asNumber(words2[0]);
-    words2 = words2.slice(1);
+    words3[0] = glued[2];
+  } else if (words3.length > 1 && asNumber(words3[0]) !== null && !(words3[0] === "i" && words3.length === 1)) {
+    number = asNumber(words3[0]);
+    words3 = words3.slice(1);
   }
-  if (number === null && words2.length > 1 && /^(i|ii|iii|iv|[1-4])$/.test(words2.at(-1))) {
-    number = asNumber(words2.at(-1));
-    words2 = words2.slice(0, -1);
+  if (number === null && words3.length > 1 && /^(i|ii|iii|iv|[1-4])$/.test(words3.at(-1))) {
+    number = asNumber(words3.at(-1));
+    words3 = words3.slice(0, -1);
   }
-  words2 = words2.filter((word) => !STOP2.has(word)).map((word) => word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word);
-  if (!words2.length) return "";
-  return `${number !== null ? `${number} ` : ""}${words2.join(" ")}`;
+  words3 = words3.filter((word) => !STOP2.has(word)).map((word) => word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word);
+  if (!words3.length) return "";
+  return `${number !== null ? `${number} ` : ""}${words3.join(" ")}`;
 }
 var BOOKS = [
   ["Genesis", "gen", "ge", "gn"],
@@ -15691,8 +15965,8 @@ function goToOf(book, text, here = null) {
     const strip = (label) => titleKey2(String(label).replace(/^\s*(?:(?:chapter|chap\.?|ch\.?|part|book|section)\s+)?(?:\d{1,4}|[ivxlc]{1,7})(?:\s*[.:·–—-]\s*|\s+)/i, ""));
     found = items.find((entry) => titleKey2(entry.label) === key) ?? items.find((entry) => strip(entry.label) === key) ?? (key.length >= 3 ? items.find((entry) => titleKey2(entry.label).startsWith(key) || strip(entry.label).startsWith(key)) : null) ?? null;
     if (!found) {
-      const named = matchSection(all, query);
-      if (named && named.score >= 2) found = outline(book)[named.section.ord];
+      const named2 = matchSection(all, query);
+      if (named2 && named2.score >= 2) found = outline(book)[named2.section.ord];
     }
   }
   if (!found) return null;
@@ -15719,7 +15993,7 @@ function landing(index2, go, fromBlock = null) {
 }
 
 // src/books/versing.mjs
-import { useEffect as useEffect25, useLayoutEffect as useLayoutEffect13, useMemo as useMemo17, useRef as useRef24 } from "react";
+import { useEffect as useEffect26, useLayoutEffect as useLayoutEffect13, useMemo as useMemo17, useRef as useRef24 } from "react";
 
 // src/books/chapters.mjs
 var cache2 = /* @__PURE__ */ new Map();
@@ -15843,10 +16117,10 @@ function verseIndex(blocks) {
       length = start;
       if (t === "h") {
         heads.push(start);
-        const words2 = textOf(node), named = HEADING2.exec(words2);
-        if (named) {
-          chapter = Number(named[1]);
-          chapters.push({ chapter, start, numEnd: start + cpLength2(words2), block });
+        const words3 = textOf(node), named2 = HEADING2.exec(words3);
+        if (named2) {
+          chapter = Number(named2[1]);
+          chapters.push({ chapter, start, numEnd: start + cpLength2(words3), block });
         }
       }
       length = visitInline(kids3(node), start, block, 0);
@@ -15895,9 +16169,9 @@ function namer(book, spineIdx) {
     let name = (usable?.label ?? fallback).trim(), chapter = v.chapter;
     const split = ENDS.exec(name);
     if (split && (chapter === null || Number(split[2]) === chapter)) {
-      const words2 = split[1].replace(/[\s:.,·–-]+$/, "").trim();
+      const words3 = split[1].replace(/[\s:.,·–-]+$/, "").trim();
       chapter = Number(split[2]);
-      name = words2 && !GENERIC.test(words2) ? words2 : (parent2?.label ?? book?.title ?? name).trim();
+      name = words3 && !GENERIC.test(words3) ? words3 : (parent2?.label ?? book?.title ?? name).trim();
     }
     const out = { book: name, chapter };
     cache3.set(key, out);
@@ -16038,12 +16312,12 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
       if (!leaf || chapterOf(leaf) !== article) continue;
       const v = byStart.get(Number(leaf.dataset.o) + pointOffset(leaf, el, 0));
       if (!v) continue;
-      const words2 = `Select verse ${v.verse}`;
+      const words3 = `Select verse ${v.verse}`;
       el.dataset.verse = String(v.verse);
       el.dataset.verseAt = String(v.start);
       el.setAttribute("role", "button");
-      el.setAttribute("aria-label", words2);
-      el.title = words2;
+      el.setAttribute("aria-label", words3);
+      el.title = words3;
       el.tabIndex = -1;
       fresh = true;
     }
@@ -16057,10 +16331,10 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
     for (const el of article.querySelectorAll('[data-verse][tabindex="0"]')) if (el !== first) el.tabIndex = -1;
     if (first && first.tabIndex !== 0) first.tabIndex = 0;
   };
-  useEffect25(() => {
+  useEffect26(() => {
     roving();
   }, [spread, paged, verses]);
-  useEffect25(() => {
+  useEffect26(() => {
     const box = scroller?.current;
     if (paged || !box || !verses.has) return;
     let frame = 0;
@@ -16076,7 +16350,7 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
       box.removeEventListener("scroll", later);
     };
   }, [paged, verses, scroller?.current]);
-  useEffect25(() => {
+  useEffect26(() => {
     if (!article || !verses.has) return;
     const select = (el) => {
       const { verses: verses2 } = latest.current, at = Number(el.dataset.verseAt);
@@ -16141,7 +16415,7 @@ function useVerseHead({ article, verses, paged, geometry, spread, spreads, place
     const end = spread + 1 < spreads ? firstOffsetIn(article, spread + 1, geometry).offset : verses.index.length;
     tell(verses.reference(start, Math.max(end, start + 1)));
   }, [paged, article, geometry, spread, spreads, placed, verses]);
-  useEffect25(() => {
+  useEffect26(() => {
     const box = scroller?.current;
     if (paged || !box || !article) return;
     if (!verses.has) {
@@ -16186,8 +16460,8 @@ var DRAWERS = { contents: "Contents", text: "Text", notes: "Highlights and notes
 var CLOSE = { contents: "Close contents", text: "Close text settings", notes: "Close highlights and notes" };
 var OWN_KEYS = ".bk-drawer, .bk-find, .bk-askside, .bk-hlcard, .bk-noteopen, .bk-selbar, [role=toolbar], [role=listbox]";
 var useHash = () => {
-  const [hash, setHash] = useState27(() => window.location.hash);
-  useEffect26(() => {
+  const [hash, setHash] = useState28(() => window.location.hash);
+  useEffect27(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
@@ -16224,7 +16498,7 @@ function usePaneShown(host5, paneId) {
   }, [store]);
   return useSyncExternalStore2(subscribe2, () => store ? store.get() !== false : true);
 }
-var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h34("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h34("span", null, text), children);
+var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h35("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h35("span", null, text), children);
 var reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 async function copyText(text) {
   try {
@@ -16234,7 +16508,7 @@ async function copyText(text) {
   }
 }
 function useSharedStyle(ref) {
-  const [inline, setInline] = useState27(false);
+  const [inline, setInline] = useState28(false);
   useLayoutEffect14(() => {
     const node = ref.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
@@ -16243,24 +16517,24 @@ function useSharedStyle(ref) {
     }
     return retainStyle(doc);
   }, []);
-  return inline ? h34("style", null, css) : null;
+  return inline ? h35("style", null, css) : null;
 }
 function BooksRoute({ ctx, api, host: host5, tabs = null }) {
-  const [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef25(null);
+  const [epoch, setEpoch] = useState28(() => api.epoch()), rootRef = useRef25(null);
   const location2 = useHashLocation(tabs, epoch);
   const styleEl = useSharedStyle(rootRef);
-  useEffect26(() => api.onOwnerChange(setEpoch), [api]);
-  return h34(
+  useEffect27(() => api.onOwnerChange(setEpoch), [api]);
+  return h35(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5) },
     styleEl,
-    tabs?.supported() ? h34(RouteToTab, { host: host5, tabs, route: location2.route }) : h34(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
+    tabs?.supported() ? h35(RouteToTab, { host: host5, tabs, route: location2.route }) : h35(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
   );
 }
 function RouteToTab({ host: host5, tabs, route }) {
   const spec = route.view === "book" ? { book: route.book, at: route.at, mark: route.mark, q: route.q } : null;
   const leaving = route.view === "book" || route.view === "library";
-  useEffect26(() => {
+  useEffect27(() => {
     if (!leaving) return;
     let done = false;
     const run2 = () => {
@@ -16280,28 +16554,28 @@ function RouteToTab({ host: host5, tabs, route }) {
       if (!done) setTimeout(run2, 0);
     };
   }, [spec ? JSON.stringify(spec) : route.view]);
-  if (leaving) return h34("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  return h34("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (leaving) return h35("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  return h35("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h35("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
 }
 function BookTab({ ctx, api, host: host5, tab }) {
-  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState27(() => api.epoch()), rootRef = useRef25(null);
+  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState28(() => api.epoch()), rootRef = useRef25(null);
   const styleEl = useSharedStyle(rootRef);
-  useEffect26(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect27(() => api.onOwnerChange(setEpoch), [api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
-  return h34(
+  return h35(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5), "data-book-tab": tab.bookId },
     styleEl,
-    elsewhere ? h34("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h34(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
+    elsewhere ? h35("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h35(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
   );
 }
 function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
   const route = location2.route;
-  const [state, setState] = useState27({ phase: "checking" }), [attempt, setAttempt] = useState27(0);
-  useEffect26(() => {
+  const [state, setState] = useState28({ phase: "checking" }), [attempt, setAttempt] = useState28(0);
+  useEffect27(() => {
     let live = true;
     setState({ phase: "checking" });
     if (!api.ownerOk()) {
@@ -16318,35 +16592,35 @@ function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
       live = false;
     };
   }, [attempt]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (route.view === "library") host5.navigate(DRIVE_BOOKS);
   }, [route.view]);
-  if (state.phase === "checking") return h34("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  if (state.phase === "down") return h34("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
+  if (state.phase === "checking") return h35("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  if (state.phase === "down") return h35("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
     alert: true,
     "data-unavailable": "",
-    children: h34("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
+    children: h35("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
   }));
-  if (route.view !== "book") return h34("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (route.view !== "book") return h35("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h35("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
-  return h34(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
+  return h35(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
 }
 function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location2, shown = true, write, canAsk, colors = false, down }) {
   const token = location2.token, address = useRef25(location2), seen = useRef25(shown), firstToken = useRef25(token), root = useRef25(null);
   address.current = location2;
   seen.current = shown;
   const onShow = () => seen.current && onScreen(root.current);
-  const [book, setBook] = useState27({ phase: "loading" }), [turn2, setTurn] = useState27(0);
-  const [prefs, setPrefs] = useState27(() => readPrefs(ctx.storage));
-  const [drawer, setDrawer] = useState27(null), [view, setView] = useState27(null), [note] = useState27(() => takeNote(api, bookId));
-  const [finding, setFinding] = useState27(() => Boolean(q)), [findKey, setFindKey] = useState27(0), [place, setPlace] = useState27(null), [version, setVersion] = useState27(0);
-  const [toast, setToast] = useState27(null), [said, setSaid] = useState27(""), [asking, setAsking] = useState27(null), [sending, setSending] = useState27(null), [notesItems, setNotesItems] = useState27([]);
-  const [verseHead, setVerseHead] = useState27(null), [refLabels, setRefLabels] = useState27(() => /* @__PURE__ */ new Map()), [color, setColor] = useState27(() => readColor(ctx.storage));
+  const [book, setBook] = useState28({ phase: "loading" }), [turn2, setTurn] = useState28(0);
+  const [prefs, setPrefs] = useState28(() => readPrefs(ctx.storage));
+  const [drawer, setDrawer] = useState28(null), [view, setView] = useState28(null), [note] = useState28(() => takeNote(api, bookId));
+  const [finding, setFinding] = useState28(() => Boolean(q)), [findKey, setFindKey] = useState28(0), [place, setPlace] = useState28(null), [version, setVersion] = useState28(0);
+  const [toast, setToast] = useState28(null), [said, setSaid] = useState28(""), [asking, setAsking] = useState28(null), [sending, setSending] = useState28(null), [notesItems, setNotesItems] = useState28([]);
+  const [verseHead, setVerseHead] = useState28(null), [refLabels, setRefLabels] = useState28(() => /* @__PURE__ */ new Map()), [color, setColor] = useState28(() => readColor(ctx.storage));
   const scroller = useRef25(null), head = useRef25(null), openers = useRef25({}), written = useRef25(null), reading = useRef25(null), toastTimer = useRef25(null), pager = useRef25(null), lastArea = useRef25(null);
   const paged = prefs.layout === "pages";
-  const room = useMemo18(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState27(false);
+  const room = useMemo18(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState28(false);
   useLayoutEffect14(() => {
     if (!shown) return void 0;
     if (!room.enter(bookId)) return () => room.leave(bookId);
@@ -16358,10 +16632,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       room.leave(bookId);
     };
   }, [shown, bookId]);
-  useEffect26(() => () => room.leave(bookId, { closed: true }), [bookId]);
+  useEffect27(() => () => room.leave(bookId, { closed: true }), [bookId]);
   const stashOwner = useMemo18(() => ownerKey(api.owner()), []);
   const saver = useMemo18(() => createPositionSaver({ bookId, storage: ctx.storage, owner: stashOwner, send: (spot) => !write ? Promise.resolve() : ownerKey(api.owner()) !== stashOwner ? Promise.reject(Object.assign(new Error("owner changed"), { code: "owner_changed" })) : api.put(`/books/${bookId}/position`, spot) }), [bookId, write]);
-  useEffect26(() => {
+  useEffect27(() => {
     let live = true;
     setBook({ phase: "loading" });
     api.get(`/books/${bookId}`).then((data2) => {
@@ -16376,14 +16650,14 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     };
   }, [bookId, turn2]);
   const data = book.data;
-  useEffect26(() => {
+  useEffect27(() => {
     if (data && write && !data.trashed) api.post(`/books/${bookId}/opened`).catch(() => {
     });
   }, [data]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (data?.title) address.current.named?.(data.title);
   }, [data]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!data || data.trashed) return;
     if (written.current !== null && written.current === token) return;
     const spine = data.spine, start = { spineIdx: firstReadable(spine), offset: 0 };
@@ -16398,7 +16672,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       if (stash) saver.flush(stash);
     }
   }, [data, token]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (token !== firstToken.current && q) {
       setFinding(true);
       setFindKey((n) => n + 1);
@@ -16424,7 +16698,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     saver.later(settle);
   }, [saver, settle]);
   const now = () => reading.current?.() ?? null;
-  useEffect26(() => {
+  useEffect27(() => {
     const hidden = () => {
       if (document.visibilityState === "hidden") saver.flush(now());
     };
@@ -16441,10 +16715,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       window.removeEventListener("beforeunload", unload);
     };
   }, [saver]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!shown) saver.flush(now());
   }, [shown, saver]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!shown) return;
     const focused = document.activeElement;
     if (!focused || focused === document.body || !onScreen(focused)) root.current?.querySelector("article.bk-text")?.focus({ preventScroll: true });
@@ -16494,10 +16768,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     setToast(next);
     if (next) toastTimer.current = setTimeout(() => setToast(null), next.undo || next.open ? 8e3 : 5e3);
   }, []);
-  useEffect26(() => () => clearTimeout(toastTimer.current), []);
+  useEffect27(() => () => clearTimeout(toastTimer.current), []);
   const sendRef = useRef25(null), chatRef = useRef25(null);
   const onPickColor = useCallback12((next) => setColor(writeColor(ctx.storage, next)), [ctx.storage]);
-  const onVerseHead = useCallback12((at2, words2) => setVerseHead((old) => old?.idx === at2 && old.label === words2 ? old : { idx: at2, label: words2 }), []);
+  const onVerseHead = useCallback12((at2, words3) => setVerseHead((old) => old?.idx === at2 && old.label === words3 ? old : { idx: at2, label: words3 }), []);
   const onSendOne = useCallback12((item, from) => sendRef.current?.([item], null, from), []);
   const onChatFromChapter = useCallback12((spec) => chatRef.current?.(spec), []);
   const rtl = data?.direction === "rtl";
@@ -16536,7 +16810,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       setFinding(true);
     }
   };
-  useEffect26(() => {
+  useEffect27(() => {
     if (!paged) return;
     const loose = (event) => {
       if (event.target !== document.body && event.target !== document.documentElement) return;
@@ -16551,7 +16825,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     return () => window.removeEventListener("keydown", loose);
   }, [paged, rtl]);
   const versed = Boolean(verseHead?.label);
-  useEffect26(() => {
+  useEffect27(() => {
     if (drawer !== "notes" || !versed || !data) return;
     let live = true;
     verseLabels(api, data, notesItems, true).then((map) => {
@@ -16562,18 +16836,18 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       live = false;
     };
   }, [drawer, notesItems, versed]);
-  const back = h34(IconButton, { icon: "back", label: "Back to Artifacts", onClick: () => host5.navigate(location2.back()) });
-  if (book.phase !== "ready") return h34(
+  const back = h35(IconButton, { icon: "back", label: "Back to Artifacts", onClick: () => host5.navigate(location2.back()) });
+  if (book.phase !== "ready") return h35(
     "div",
     { className: "bk-page" },
-    h34("div", { className: "bk-head bk-head--bare" }, back),
-    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
+    h35("div", { className: "bk-head bk-head--bare" }, back),
+    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h35("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
   );
-  if (data.trashed) return h34(
+  if (data.trashed) return h35(
     "div",
     { className: "bk-page" },
-    h34("div", { className: "bk-head bk-head--bare" }, back),
-    stateLine("This book is in the Trash.", { children: h34("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
+    h35("div", { className: "bk-head bk-head--bare" }, back),
+    stateLine("This book is in the Trash.", { children: h35("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
   );
   const idx = view?.idx ?? null, author = authorsText(data.authors);
   const lang = typeof data.language === "string" && LANG2.test(data.language) ? data.language : void 0;
@@ -16616,30 +16890,30 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     const from = window.location.hash;
     const out = await continueBookInChat(host5, { book: data, location: location3, quote, question: last2?.question ?? "", answer: last2?.answer ?? "" });
     if (out.ok) return;
-    const words2 = out.reason === "owner" ? "Artifacts isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
+    const words3 = out.reason === "owner" ? "Artifacts isn\u2019t available on this connection. Nothing was sent." : "Couldn\u2019t put the passage in a new chat. Nothing was sent.";
     if (address.current.reveal) {
       try {
         address.current.reveal();
       } catch {
       }
-      offer({ text: words2 });
+      offer({ text: words3 });
       return;
     }
     if (window.location.hash !== from) {
-      leaveNote(api, bookId, words2);
+      leaveNote(api, bookId, words3);
       try {
         host5.navigate(from.replace(/^#/, ""));
       } catch {
       }
-    } else offer({ text: words2 });
+    } else offer({ text: words3 });
   };
   chatRef.current = toChat;
-  const drawerButton = (which, icon, label2) => h34(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
+  const drawerButton = (which, icon, label2) => h35(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
   const narrowed = Boolean(drawer || asking);
-  return h34(
+  return h35(
     "div",
     { className: "bk-reader", ref: root, onKeyDown: keys, "data-drawer": drawer ?? (asking ? "ask" : void 0), "data-layout": paged ? "pages" : "scroll", "data-entering": entering ? "" : void 0 },
-    h34(
+    h35(
       "div",
       { className: "bk__scroll", ref: scroller, onScroll: (event) => {
         if (paged) {
@@ -16652,25 +16926,25 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         head.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4);
         saver.later(settle);
       } },
-      h34(
+      h35(
         "header",
         { className: "bk-head", ref: head },
         back,
-        h34(
+        h35(
           "div",
           { className: "bk-head__text" },
-          h34("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h34("bdi", null, data.title)),
-          h34("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h34("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h34("bdi", null, where) : null)
+          h35("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h35("bdi", null, data.title)),
+          h35("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h35("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h35("bdi", null, where) : null)
         ),
-        h34(
+        h35(
           "div",
           { className: "bk-head__acts" },
-          h34(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
+          h35(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
           drawerButton("notes", "notebook", "Highlights and notes"),
           drawerButton("contents", "contents", "Contents"),
           drawerButton("text", "text", "Text settings")
         ),
-        finding && h34(FindRow, {
+        finding && h35(FindRow, {
           key: findKey,
           api,
           bookId,
@@ -16685,8 +16959,8 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onJump: (hit) => go(hit.spineIdx, { offset: hit.start, mark: { start: hit.matchStart, end: hit.matchEnd }, keepFocus: true })
         })
       ),
-      note && h34("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
-      idx !== null && h34(Chapter, {
+      note && h35("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
+      idx !== null && h35(Chapter, {
         key: idx,
         api,
         ctx,
@@ -16725,13 +16999,13 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         lastArea
       })
     ),
-    drawer && h34(
+    drawer && h35(
       Drawer,
       {
         which: drawer,
         onClose: closeDrawer,
         top: head.current?.offsetHeight ?? 0,
-        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h34(IconButton, {
+        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h35(IconButton, {
           icon: "toPage",
           label: "Send all highlights to a doc",
           "data-send-all": "",
@@ -16739,10 +17013,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onClick: (event) => sendHighlights(notesItems, null, event.currentTarget)
         }) : null
       },
-      drawer === "contents" ? h34(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
+      drawer === "contents" ? h35(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
         setDrawer(null);
         go(spineIdx, blockIdx === null || blockIdx === void 0 ? { top: true } : { block: blockIdx });
-      } }) : drawer === "notes" ? h34(NotesList, {
+      } }) : drawer === "notes" ? h35(NotesList, {
         api,
         bookId,
         version,
@@ -16762,9 +17036,9 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           go(item.spineIdx, { offset: item.start, ask: item.id });
         },
         onDelete: (item) => void deleteHighlight(api, bookId, item, { changed, offer, announce })
-      }) : h34(TextSettings, { prefs, setPref })
+      }) : h35(TextSettings, { prefs, setPref })
     ),
-    asking && h34(AskSide, {
+    asking && h35(AskSide, {
       key: asking.n,
       api,
       book: data,
@@ -16777,23 +17051,23 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         void ctx.os?.openExternal?.(url);
       }
     }),
-    sending && h34(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
-    toast && h34(
+    sending && h35(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
+    toast && h35(
       "div",
       { className: "bk-toast", role: "status", "data-toast": "" },
-      h34("span", null, toast.text),
-      toast.undo && h34("button", { type: "button", className: "wb-btn", onClick: () => {
+      h35("span", null, toast.text),
+      toast.undo && h35("button", { type: "button", className: "wb-btn", onClick: () => {
         const run2 = toast.undo;
         offer(null);
         void run2();
       } }, "Undo"),
-      toast.open && h34("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
+      toast.open && h35("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
         const run2 = toast.open;
         offer(null);
         run2();
       } }, "Open Doc")
     ),
-    h34("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
+    h35("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
   );
 }
 async function deleteHighlight(api, bookId, item, { changed, offer, announce, after }) {
@@ -16818,14 +17092,14 @@ async function deleteHighlight(api, bookId, item, { changed, offer, announce, af
 }
 function Drawer({ which, onClose, top, acts = null, children }) {
   const heading = useRef25(null), title = DRAWERS[which];
-  useEffect26(() => {
+  useEffect27(() => {
     heading.current?.focus({ preventScroll: true });
   }, [which]);
-  return h34(
+  return h35(
     "aside",
     { className: "bk-drawer", id: "bk-drawer", "aria-label": title, "data-drawer-panel": title, style: { top: `${top}px` } },
-    h34("div", { className: "bk-drawer__head" }, h34("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h34(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
-    h34("div", { className: "bk-drawer__body" }, children)
+    h35("div", { className: "bk-drawer__head" }, h35("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h35(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
+    h35("div", { className: "bk-drawer__body" }, children)
   );
 }
 function Contents({ book, idx, block, choose }) {
@@ -16833,9 +17107,9 @@ function Contents({ book, idx, block, choose }) {
   const items = useMemo18(() => outline(book), [book]);
   const current = useMemo18(() => entryAt(items, idx, block), [items, idx, block]);
   const tree = useMemo18(() => nestToc(items), [items]);
-  const [open2, setOpen] = useState27(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
+  const [open2, setOpen] = useState28(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
   const nav = useRef25(null);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!current) return;
     const want = ancestorsOf(items, current).map((entry) => entry.ord);
     setOpen((old) => want.every((ord) => old.has(ord)) ? old : /* @__PURE__ */ new Set([...old, ...want]));
@@ -16855,88 +17129,88 @@ function Contents({ book, idx, block, choose }) {
     return next;
   });
   const numbers = (nodes) => nodes.length > 1 && nodes.every((node) => !node.children.length && BARE4.test(node.entry.label) && typeof node.entry.spineIdx === "number");
-  const list = (nodes, top) => !top && numbers(nodes) ? h34("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h34(
+  const list = (nodes, top) => !top && numbers(nodes) ? h35("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h35(
     "li",
     { key: entry.ord },
-    h34("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
-  ))) : h34("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
+    h35("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
+  ))) : h35("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
     const entry = node.entry, folded = node.children.length > 0 && !open2.has(entry.ord);
-    return h34(
+    return h35(
       "li",
       { key: entry.ord, className: node.children.length ? "bk-toc__branch" : void 0 },
-      h34(
+      h35(
         "div",
         { className: "bk-toc__row" },
-        node.children.length ? h34(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
-        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h34("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h34("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
+        node.children.length ? h35(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
+        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h35("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h35("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
       ),
       node.children.length && !folded ? list(node.children, false) : null
     );
   }));
-  return h34("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h34("p", { className: "bk-state" }, "This book has no contents list."));
+  return h35("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h35("p", { className: "bk-state" }, "This book has no contents list."));
 }
 function TextSettings({ prefs, setPref }) {
-  const choices = (key, label, items) => h34(
+  const choices = (key, label, items) => h35(
     "div",
     { className: "bk-set", role: "group", "aria-label": label },
-    h34("p", { className: "bk-set__label" }, label),
-    h34("div", { className: "bk-set__row" }, ...items.map((item) => h34("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
+    h35("p", { className: "bk-set__label" }, label),
+    h35("div", { className: "bk-set__row" }, ...items.map((item) => h35("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
   );
-  return h34(
+  return h35(
     "div",
     { className: "bk-settings" },
     choices("layout", "Layout", LAYOUTS),
     prefs.layout === "pages" ? choices("spread", "Pages", SPREADS) : null,
-    prefs.layout === "pages" ? h34(
+    prefs.layout === "pages" ? h35(
       "label",
       { className: "bk-check bk-set" },
-      h34("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
-      h34(
+      h35("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
+      h35(
         "span",
         null,
-        h34("span", { className: "bk-check__label" }, "Start sections on a new page"),
-        h34("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
+        h35("span", { className: "bk-check__label" }, "Start sections on a new page"),
+        h35("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
       )
     ) : null,
     choices("size", "Text size", SIZES),
     choices("width", "Line width", WIDTHS),
-    h34(
+    h35(
       "label",
       { className: "bk-check bk-set" },
-      h34("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
-      h34(
+      h35("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
+      h35(
         "span",
         null,
-        h34("span", { className: "bk-check__label" }, "Justify"),
-        h34("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
+        h35("span", { className: "bk-check__label" }, "Justify"),
+        h35("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
       )
     ),
-    h34(
+    h35(
       "label",
       { className: "bk-check bk-set" },
-      h34("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
-      h34(
+      h35("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
+      h35(
         "span",
         null,
-        h34("span", { className: "bk-check__label" }, "Drop capitals"),
-        h34("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
+        h35("span", { className: "bk-check__label" }, "Drop capitals"),
+        h35("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
       )
     ),
-    h34(
+    h35(
       "label",
       { className: "bk-check" },
-      h34("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
-      h34(
+      h35("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
+      h35(
         "span",
         null,
-        h34("span", { className: "bk-check__label" }, "Show the author's italics"),
-        h34("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Artifacts.")
+        h35("span", { className: "bk-check__label" }, "Show the author's italics"),
+        h35("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Artifacts.")
       )
     )
   );
 }
 var Part = memo4(function Part2({ blocks, options, start, end }) {
-  return h34("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h34, options));
+  return h35("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h35, options));
 }, (a, b) => a.blocks === b.blocks && a.options.hidden === b.options.hidden && a.openNote === b.openNote && a.openCard === b.openCard && a.options.Image === b.options.Image && a.options.openings === b.options.openings);
 var clipFrom = (g) => Math.max(0, g.left - Math.floor(g.gap / 2) + 1);
 var clipTo = (g) => Math.min(g.width, g.left + g.articleWidth + Math.floor(g.gap / 2) - 1);
@@ -16990,19 +17264,19 @@ var Chapter = memo4(function Chapter2({
   onHead = null
 }) {
   const spine = book.spine[idx], meta = spine.parts ?? [];
-  const [first] = useState27(() => cachedParts(api, book, idx));
-  const [parts, setParts] = useState27(first.parts), [phase, setPhase] = useState27(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState27(null);
+  const [first] = useState28(() => cachedParts(api, book, idx));
+  const [parts, setParts] = useState28(first.parts), [phase, setPhase] = useState28(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState28(null);
   const partsTotal = Math.max(1, meta.length);
-  const [want, setWant] = useState27(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
-  const [open2, setOpen] = useState27(null), [retry, setRetry] = useState27(0);
-  const [items, setItems] = useState27([]), [active, setActive] = useState27(null), [ranges, setRanges] = useState27(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState27(0);
-  const [article, setArticle] = useState27(null), [page, setPage] = useState27(null);
+  const [want, setWant] = useState28(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
+  const [open2, setOpen] = useState28(null), [retry, setRetry] = useState28(0);
+  const [items, setItems] = useState28([]), [active, setActive] = useState28(null), [ranges, setRanges] = useState28(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState28(0);
+  const [article, setArticle] = useState28(null), [page, setPage] = useState28(null);
   const sentinel = useRef25(null), placedFor = useRef25(null), markers = useRef25(null), digest = useRef25(first.digest), stopMark2 = useRef25(null);
-  const [painter] = useState27(() => ({}));
-  const [box, setBox] = useState27(null), [clip2, setClip] = useState27(null), [area, setArea] = useState27(() => lastArea.current);
-  const [spread, setSpread] = useState27(0), [columns, setColumns] = useState27(1), [reflow, setReflow] = useState27(0);
+  const [painter] = useState28(() => ({}));
+  const [box, setBox] = useState28(null), [clip2, setClip] = useState28(null), [area, setArea] = useState28(() => lastArea.current);
+  const [spread, setSpread] = useState28(0), [columns, setColumns] = useState28(1), [reflow, setReflow] = useState28(0);
   const keptFor = useRef25(null);
-  const anchor = useRef25(null), arrived = useRef25(Boolean(target.turned)), shown = useRef25(0), waiting2 = useRef25(0), [ready, setReady] = useState27(null);
+  const anchor = useRef25(null), arrived = useRef25(Boolean(target.turned)), shown = useRef25(0), waiting2 = useRef25(0), [ready, setReady] = useState28(null);
   shown.current = spread;
   const geometry = useMemo18(
     () => paged && area ? pageGeometry({ ...area, size: sizePx(prefs), em: widthEm(prefs), spread: prefs.spread, narrowed }) : null,
@@ -17022,11 +17296,11 @@ var Chapter = memo4(function Chapter2({
   useLayoutEffect14(() => {
     if (article && !target.keepFocus) focusText();
   }, [article]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (paged || target.end) setWant(partsTotal);
     else if (target.offset !== void 0 || target.block !== void 0) setWant((k) => Math.max(k, partFor(meta, target) + 1));
   }, [n, paged]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!spine.available || parts.length >= Math.min(want, Math.max(1, meta.length))) {
       if (spine.available && parts.length) setPhase("ready");
       return;
@@ -17047,7 +17321,7 @@ var Chapter = memo4(function Chapter2({
       live = false;
     };
   }, [want, parts.length, retry]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (phase !== "ready") return;
     const later = setTimeout(() => {
       for (const step of [1, -1]) {
@@ -17057,7 +17331,7 @@ var Chapter = memo4(function Chapter2({
     }, 120);
     return () => clearTimeout(later);
   }, [phase]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!spine.available) return;
     let live = true;
     api.get(`/books/${book.id}/highlights`, { spine: idx }).then((out) => {
@@ -17069,7 +17343,7 @@ var Chapter = memo4(function Chapter2({
     };
   }, [version]);
   const anchors = parts[0]?.anchors ?? {};
-  useEffect26(() => {
+  useEffect27(() => {
     if (target.anchor === void 0 || !parts.length) return;
     const block = Object.prototype.hasOwnProperty.call(anchors, target.anchor) ? anchors[target.anchor] : null;
     if (typeof block === "number") setWant((k) => Math.max(k, partFor(meta, { block }) + 1));
@@ -17196,7 +17470,7 @@ var Chapter = memo4(function Chapter2({
     onAsk({ passage, highlightId: saved2?.id ?? null, turns: saved2?.asks ?? [], context: contextOf(passage.start, passage.end), from, shown: verses.words(passage.quote, passage.start) });
   };
   const askItem = useCallback12((item, from) => askAbout.current(passageOfItem(book, item, chapterTitle(book, idx)), item, from), []);
-  const card = activeItem && cardLeaf !== null ? h34(HighlightCard, {
+  const card = activeItem && cardLeaf !== null ? h35(HighlightCard, {
     key: `hl-${activeItem.id}`,
     item: activeItem,
     write,
@@ -17221,7 +17495,7 @@ var Chapter = memo4(function Chapter2({
     onExternal,
     noteOpen: (leaf, to) => Boolean(open2 && open2.leaf === leaf && open2.to.spine === to.spine && open2.to.id === to.id),
     after: (leaf) => [
-      open2 && open2.leaf === leaf ? h34(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
+      open2 && open2.leaf === leaf ? h35(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
       card && cardLeaf === leaf ? card : null
     ]
   }), [Image, hidden, openings2, onNote, onInternal, onExternal, open2, card, cardLeaf]);
@@ -17234,7 +17508,7 @@ var Chapter = memo4(function Chapter2({
     setRanges(ranges2);
     setPainted((k) => k + 1);
   }, [article, parts, items, active?.id, open2, cardLeaf, asking?.n, asked?.id]);
-  useEffect26(() => () => {
+  useEffect27(() => () => {
     unpaint(painter);
     stopMark2.current?.();
   }, []);
@@ -17324,7 +17598,7 @@ var Chapter = memo4(function Chapter2({
       watch.disconnect();
     };
   }, [box]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!paged || !article || typeof MutationObserver !== "function") return;
     let frame = 0;
     const watch = new MutationObserver(() => {
@@ -17419,7 +17693,7 @@ var Chapter = memo4(function Chapter2({
   };
   const turnRef = useRef25(turnTo);
   turnRef.current = turnTo;
-  useEffect26(() => {
+  useEffect27(() => {
     if (!paged) return;
     const mine = { turn: (step) => turnRef.current(step) };
     pager.current = mine;
@@ -17427,7 +17701,7 @@ var Chapter = memo4(function Chapter2({
       if (pager.current === mine) pager.current = null;
     };
   }, [paged]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!paged || !box) return;
     const turner = createWheelTurner();
     const wheel = (event) => {
@@ -17447,7 +17721,7 @@ var Chapter = memo4(function Chapter2({
     const focused = document.activeElement;
     if (article?.contains(focused)) reveal(focused);
   };
-  useEffect26(() => {
+  useEffect27(() => {
     const node = sentinel.current;
     if (paged || !node || phase !== "ready" || parts.length >= meta.length || typeof IntersectionObserver !== "function") return;
     const watch = new IntersectionObserver((entries) => {
@@ -17456,11 +17730,11 @@ var Chapter = memo4(function Chapter2({
     watch.observe(node);
     return () => watch.disconnect();
   }, [paged, phase, parts.length]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (target.open && items.some((item) => item.id === target.open) && placedFor.current === n) setActive({ id: target.open, focusNote: false });
   }, [items, n, parts.length, spread]);
   const askedFor = useRef25(null);
-  useEffect26(() => {
+  useEffect27(() => {
     if (!target.ask || askedFor.current === n || placedFor.current !== n) return;
     const item = items.find((row) => row.id === target.ask);
     if (item) {
@@ -17521,7 +17795,7 @@ var Chapter = memo4(function Chapter2({
   const holds = (k) => Boolean(cardLeaf !== null && (inPart(meta[k], cardLeaf) || meta.length < 2));
   const rtl = dir === "rtl";
   const g = geometry;
-  const [column, setColumn] = useState27(0);
+  const [column, setColumn] = useState28(0);
   useLayoutEffect14(() => {
     if (paged || !article) return;
     const read = () => setColumn(article.clientWidth);
@@ -17544,7 +17818,7 @@ var Chapter = memo4(function Chapter2({
       transform: `translateX(${(rtl ? 1 : -1) * spread * g.spreadPitch}px)`
     } : {}
   };
-  const text = h34(
+  const text = h35(
     "article",
     {
       className: `bk-text${prefs.italics ? " bk--italics" : ""}${prefs.breaks ? "" : " bk--runon"} ${typesetClasses(prefs, g ? g.measure : column, sizePx(prefs))}`,
@@ -17563,10 +17837,10 @@ var Chapter = memo4(function Chapter2({
       "data-placed": paged && ready === n ? "" : void 0
     },
     phase === "loading" && !parts.length && stateLine("Opening the chapter\u2026"),
-    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h35("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
     phase === "unavailable" && stateLine(warning || problem?.code === "chapter_unavailable" && problem.message || "This chapter couldn't be read when the book was imported.", { "data-chapter-unavailable": "" }),
     empty && stateLine("This chapter has no text.", { "data-chapter-empty": "" }),
-    ...parts.map((part, k) => h34(Part, {
+    ...parts.map((part, k) => h35(Part, {
       key: k,
       blocks: part.blocks,
       options,
@@ -17576,10 +17850,10 @@ var Chapter = memo4(function Chapter2({
       openCard: holds(k) ? card : null
     })),
     phase === "more" && stateLine("Loading the rest of the chapter\u2026"),
-    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h34("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
-    h34("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
+    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h35("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    h35("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
   );
-  const marks = h34(Marks, {
+  const marks = h35(Marks, {
     article,
     page,
     ranges,
@@ -17590,7 +17864,7 @@ var Chapter = memo4(function Chapter2({
     geometry: g,
     onOpen: (id, from) => setActive((old) => old?.id === id ? null : { id, focusNote: false, from })
   });
-  const selection = h34(SelectionBar, {
+  const selection = h35(SelectionBar, {
     article,
     page,
     view: paged ? clip2 : scroller.current,
@@ -17604,23 +17878,23 @@ var Chapter = memo4(function Chapter2({
     colors: colors && write ? { value: color, onPick: (next2, picked) => onAction({ id: "highlight", icon: "highlight", label: "Highlight", color: next2 }, picked) } : null
   });
   useVerseNumbers({ article, verses, view: paged ? clip2 : scroller.current, paged, spread, scroller, reveal });
-  useVerseHead({ article, verses, paged, geometry: g, spread, spreads, placed: !paged || ready === n, scroller, head, onHead: (words2) => onHead?.(idx, words2) });
-  if (!paged) return h34(
+  useVerseHead({ article, verses, paged, geometry: g, spread, spreads, placed: !paged || ready === n, scroller, head, onHead: (words3) => onHead?.(idx, words3) });
+  if (!paged) return h35(
     "div",
     { className: "bk-page", ref: setPage },
     text,
     marks,
     selection,
-    h34(
+    h35(
       "nav",
       { className: "bk-foot", "aria-label": "Chapters", dir },
-      prev !== null ? h34("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h34("span", { dir: "auto" }, chapterTitle(book, prev))) : h34("span", null),
-      next !== null ? h34("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h34("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h34("span", { className: "bk-foot__end" }, "The end of the book.")
+      prev !== null ? h35("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h35("span", { dir: "auto" }, chapterTitle(book, prev))) : h35("span", null),
+      next !== null ? h35("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h35("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h35("span", { className: "bk-foot__end" }, "The end of the book.")
     )
   );
   const atStart = spread === 0 && nextTurnable(book.spine, idx, -1) === null, atLast = spread >= spreads - 1 && nextTurnable(book.spine, idx, 1) === null;
   const clipBox = g ? { top: `${g.padTop}px`, height: `${g.columnHeight}px`, left: `${clipFrom(g)}px`, width: `${clipTo(g) - clipFrom(g)}px` } : { visibility: "hidden" };
-  const chevron2 = (step, side) => h34(IconButton, {
+  const chevron2 = (step, side) => h35(IconButton, {
     icon: step < 0 ? "previous" : "next",
     className: "bk-turn",
     label: step < 0 ? "Previous page" : "Next page",
@@ -17630,28 +17904,28 @@ var Chapter = memo4(function Chapter2({
     onClick: () => turnTo(step)
   });
   const foot = g ? { marginInlineStart: `${g.left}px`, width: `${g.articleWidth}px` } : void 0;
-  return h34(
+  return h35(
     "div",
     { className: "bk-page bk-page--pages", ref: setPage },
-    h34(
+    h35(
       "div",
       { className: "bk-pages", ref: setBox, "data-pages-area": "" },
-      h34("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
+      h35("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
       chevron2(rtl ? 1 : -1, "left"),
       chevron2(rtl ? -1 : 1, "right")
     ),
     marks,
     selection,
     // The page count and the book's progress hairline (foot.mjs); the place is named once, in the header.
-    h34(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
+    h35(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
   );
 });
 function NoteOpen({ note, options, onClose }) {
   const box = useRef25(null);
-  useEffect26(() => {
+  useEffect27(() => {
     if (note.phase === "ready") box.current?.focus({ preventScroll: true });
   }, [note.phase]);
-  return h34(
+  return h35(
     "aside",
     {
       className: "bk-noteopen",
@@ -17669,8 +17943,8 @@ function NoteOpen({ note, options, onClose }) {
         }
       }
     },
-    h34(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
-    note.phase === "loading" ? h34("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h34("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h34, options)
+    h35(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
+    note.phase === "loading" ? h35("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h35("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h35, options)
   );
 }
 
@@ -17871,10 +18145,12 @@ function createBookTabs({ host: host5, storage = null, owner, render, title = as
 }
 
 // src/index.mjs
+var link = createHomeLink();
+var host4 = homeHost(appHost, link);
 var intent = { current: null };
 function useHashRoute() {
-  const [hash, setHash] = useState28(() => window.location.hash);
-  useEffect27(() => {
+  const [hash, setHash] = useState29(() => window.location.hash);
+  useEffect28(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
@@ -17883,7 +18159,7 @@ function useHashRoute() {
   return useMemo19(() => parseRoute(hash), [hash]);
 }
 function ReadOnly({ api, reason }) {
-  const [state, setState] = useState28(null);
+  const [state, setState] = useState29(null);
   const run2 = async () => {
     setState("busy");
     try {
@@ -17893,31 +18169,33 @@ function ReadOnly({ api, reason }) {
       setState("failed");
     }
   };
-  return h35("div", { className: "wb__inner" }, h35(
+  return h36("div", { className: "wb__inner" }, h36(
     "div",
     { className: "wb-banner", role: "status", "data-read-only": reason ?? "" },
-    h35("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
-    h35("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
+    h36("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
+    h36("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
   ));
 }
-function Unavailable({ onRetry, checking }) {
-  return h35(
+function Unavailable({ onRetry, checking, problem }) {
+  const home = link.get();
+  return h36(
     "div",
     { className: "wb__inner" },
-    h35("h1", { className: "wb__title" }, "Artifacts"),
-    h35(
+    h36("h1", { className: "wb__title" }, "Artifacts"),
+    h36(
       "p",
       { className: "wb-state wb-state--big", role: "alert", "data-unavailable": "" },
-      h35("span", null, `${UNAVAILABLE}.`),
-      h35("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry")
+      h36("span", null, home ? awayText(home, problem) : `${UNAVAILABLE}.`),
+      h36("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry"),
+      home && h36("button", { type: "button", className: "wb-btn", onClick: () => link.set(null) }, "Use this Mac\u2019s")
     )
   );
 }
 function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
-  const [offer, setOffer] = useState28(null), [down, setDown] = useState28(null), [attempt, setAttempt] = useState28(0), [checking, setChecking] = useState28(true);
+  const [offer, setOffer] = useState29(null), [down, setDown] = useState29(null), [attempt, setAttempt] = useState29(0), [checking, setChecking] = useState29(true);
   const caps = offer?.caps ?? null;
   const guard = useRef26(null);
-  useEffect27(() => {
+  useEffect28(() => {
     let live = true;
     setChecking(true);
     if (!api.ownerOk()) {
@@ -17950,6 +18228,7 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
     api,
     siteTabs,
     panel,
+    home: { link, appHost },
     caps: caps ?? /* @__PURE__ */ new Set(),
     routeFor: routeForNode,
     bookLimits: offer?.bookLimits ?? null,
@@ -17987,24 +18266,24 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
     }
   }), [ctx, api, offer, tabs, siteTabs, panel]);
   let view = null;
-  if (down) view = h35(Unavailable, { checking, onRetry: () => {
+  if (down) view = h36(Unavailable, { checking, problem: down, onRetry: () => {
     setOffer(null);
     setAttempt((n) => n + 1);
   } });
-  else if (!caps) view = h35("div", { className: "wb__inner" }, h35("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Artifacts\u2026"));
-  else if (route.view === "drive") view = h35(DriveHome, { route });
-  else if (route.view === "drive-file") view = h35(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
-  else if (route.view === "page") view = h35(PageView, { pageId: route.page, rev: route.rev, key: route.page });
-  else if (route.view === "unavailable") view = h35(
+  else if (!caps) view = h36("div", { className: "wb__inner" }, h36("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Artifacts\u2026"));
+  else if (route.view === "drive") view = h36(DriveHome, { route });
+  else if (route.view === "drive-file") view = h36(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
+  else if (route.view === "page") view = h36(PageView, { pageId: route.page, rev: route.rev, key: route.page });
+  else if (route.view === "unavailable") view = h36(
     "div",
     { className: "wb__inner" },
-    h35("h1", { className: "wb__title" }, "Artifacts"),
-    h35("p", { className: "wb-state wb-state--big", role: "alert" }, h35("span", null, "This link is unavailable."), h35("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Artifacts"))
+    h36("h1", { className: "wb__title" }, "Artifacts"),
+    h36("p", { className: "wb-state wb-state--big", role: "alert" }, h36("span", null, "This link is unavailable."), h36("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Artifacts"))
   );
-  return h35(App.Provider, { value: app }, h35("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h35(ReadOnly, { api, reason: offer.reason }), view));
+  return h36(App.Provider, { value: app }, h36("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h36(ReadOnly, { api, reason: offer.reason }), view));
 }
 function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
-  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState28(() => api.epoch()), rootRef = useRef26(null), [inlineStyle, setInlineStyle] = useState28(false);
+  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState29(() => api.epoch()), rootRef = useRef26(null), [inlineStyle, setInlineStyle] = useState29(false);
   useLayoutEffect15(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
@@ -18013,8 +18292,8 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
     }
     return retainStyle(doc);
   }, []);
-  useEffect27(() => api.onOwnerChange(setEpoch), [api]);
-  useEffect27(() => {
+  useEffect28(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect28(() => {
     if (moved) {
       try {
         window.location.replace("#" + moved);
@@ -18023,32 +18302,46 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
       }
     }
   }, [moved]);
-  return h35("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h35("style", null, css), !moved && h35(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
+  return h36("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h36("style", null, css), !moved && h36(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
 }
 var index_default = {
   id: "workbench",
   name: "Artifacts",
   register(ctx) {
-    const api = createApi(ctx, host4);
+    const api = createApi({ rest: homeRest("workbench", (path, options) => ctx.rest(path, options), link) }, host4, { link });
     const driveApi = createDriveApi(api);
     const tabs = createBookTabs({
       host: host4,
       storage: ctx.storage,
       owner: () => ownerKey(api.owner()),
-      render: (tab) => h35(BookTab, { ctx, api, host: host4, tab }),
+      render: (tab) => h36(BookTab, { ctx, api, host: host4, tab }),
       title: async (bookId) => (await api.get(`/books/${bookId}`))?.title ?? null
     });
     const onFront = (item) => void driveApi.opened(item);
-    const siteTabs = createSiteTabs({ host: host4, onFront, owner: () => ownerKey(api.owner()), render: (tab) => h35(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
-    const panel = createDrivePanel({ host: host4, onFront, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h35(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
+    const siteTabs = createSiteTabs({ host: host4, onFront, owner: () => ownerKey(api.owner()), render: (tab) => h36(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
+    const panel = createDrivePanel({ host: host4, onFront, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h36(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));
     } }) });
     const stopNews = listenForNews(host4), stopNav = offerNavRow(ctx, { path: DRIVE_ROUTE });
-    registerSiteCard(ctx, { api, drive: driveApi, siteTabs, panel, host: host4 });
-    ctx.register({ id: "drive", area: "routes", title: "Artifacts", data: { path: DRIVE_ROUTE }, render: () => h35(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Artifacts" }) });
-    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h35(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
-    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h35(BooksRoute, { ctx, api, host: host4, tabs }) });
+    let chatSet = null;
+    const chatSide = () => {
+      if (chatSet) return chatSet;
+      const api2 = createApi(ctx, appHost), drive = createDriveApi(api2), owner = () => ownerKey(api2.owner());
+      const siteTabs2 = createSiteTabs({ host: appHost, owner, render: (tab) => h36(SiteTab, { ctx, api: api2, host: appHost, tab, extra: tab.extra ??= () => ({ place: "tab", panel: panel2, closeTab: () => siteTabs2.close(tab.fileId) }) }) });
+      const panel2 = createDrivePanel({ host: appHost, owner, lead: panelLead, render: (tab) => h36(PanelTab, { ctx, api: api2, host: appHost, tab, panel: panel2, siteTabs: siteTabs2, showBook: () => {
+      } }) });
+      return chatSet = { api: api2, drive, siteTabs: siteTabs2, panel: panel2, host: appHost };
+    };
+    ctx.onDispose?.(() => {
+      chatSet?.siteTabs.dispose();
+      chatSet?.panel.dispose();
+      chatSet?.api.dispose();
+    });
+    registerSiteCard(ctx, { link, deps: () => link.get() ? chatSide() : { api, drive: driveApi, siteTabs, panel, host: host4 } });
+    ctx.register({ id: "drive", area: "routes", title: "Artifacts", data: { path: DRIVE_ROUTE }, render: () => h36(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Artifacts" }) });
+    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h36(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
+    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h36(BooksRoute, { ctx, api, host: host4, tabs }) });
     const command = (id, label, path, keywords) => ctx.register({ id, area: PALETTE_AREA, data: { id, label, keywords, run: () => host4.navigate(path) } });
     command("open-drive", "Open Artifacts", DRIVE_ROUTE, ["arcadia", "meadows", "drive", "files", "documents", "spaces", "library"]);
     command("new-drive-folder", "New folder in Artifacts", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
@@ -18103,7 +18396,7 @@ var index_default = {
       const actions = chatActions ? chatSaveActions(api, caps) : [];
       if (!actions.length) return;
       try {
-        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h35(SaveHost, { api }) })];
+        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h36(SaveHost, { api }) })];
       } catch {
         dropSaves();
       }
@@ -18119,8 +18412,8 @@ var index_default = {
         return /* @__PURE__ */ new Set();
       }
     };
-    const SharedAskRail = (props) => h35(AskRail, { ...props, capabilities: offered, api });
-    const SharedUniversalProposeRail = (props) => h35(UniversalProposeRail, { ...props, capabilities: offered, api });
+    const SharedAskRail = (props) => h36(AskRail, { ...props, capabilities: offered, api });
+    const SharedUniversalProposeRail = (props) => h36(UniversalProposeRail, { ...props, capabilities: offered, api });
     const showBook = (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));
@@ -18132,8 +18425,11 @@ var index_default = {
       keptPictures.onOld(async (item, at) => isSite(item) && (parseRefresh((await driveApi.siteRead(item.id, REFRESH_FILE))?.text)?.at ?? 0) * 1e3 > at)
     ];
     const stopLibrary = offerToBrowser(ctx, { api, drive: driveApi, pictures, host: host4, title: "Artifacts", openBeside: (spec) => panel.open(spec), showBook });
+    const shows = createSiteShows({ drive: driveApi, audio: (fileId) => createSiteAudio({ drive: driveApi, fileId, owner: () => JSON.stringify([host4.state?.connectionId?.get() || "local", host4.state?.profile?.get()]) }) });
     const handshake = {
       v: 1,
+      // Whose store all of this is: the home computer chosen on this device, else the window's connection.
+      owner: () => api.owner(),
       capabilities: async () => [...await offered()].sort(),
       AskRail: SharedAskRail,
       UniversalProposeRail: SharedUniversalProposeRail,
@@ -18163,6 +18459,8 @@ var index_default = {
         chosen: () => readChosen(ctx.storage),
         set: (bookId, coverId) => writeChosen(ctx.storage, { ...readChosen(ctx.storage), [bookId]: coverId })
       },
+      // Sites whose sounds are a show, for Radio + Podcasts (site-shows.mjs).
+      shows: { list: shows.list, picture: shows.picture, play: shows.play },
       drive: {
         tree: driveApi.tree,
         items: driveApi.items,
@@ -18195,6 +18493,7 @@ var index_default = {
       readingRoom(ctx.storage).dispose();
     });
     ctx.onDispose?.(() => {
+      shows.dispose();
       if (globalThis.hermesWorkbench === handshake) delete globalThis.hermesWorkbench;
       asked += 1;
       stopWatching();

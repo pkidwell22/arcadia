@@ -21,7 +21,8 @@ export class ApiError extends Error {
 // ctx.rest rejects with Error("<status>: <body>"), body being JSON {"detail": {code, safeMessage, …}} for a Problem.
 export function readError(error) {
   if (error instanceof ApiError) return error;
-  const text = String(error?.message ?? error ?? ''), match = /^(\d{3}):\s*([\s\S]*)$/.exec(text);
+  // The app's own process hands an error on with words of its own in front.
+  const text = String(error?.message ?? error ?? '').replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/,''), match = /^(\d{3}):\s*([\s\S]*)$/.exec(text);
   if (!match && UPLOAD_REFUSED.test(text)) return new ApiError('upload_unsupported','Uploads are not available on this connection.',{retryable:false});
   if (!match) return new ApiError('offline',UNAVAILABLE,{unreachable:true, retryable:true});
   const status = Number(match[1]);
@@ -45,7 +46,9 @@ export function newRefId() {
   return 'ref_' + Array.from(bytes,b => b.toString(16).padStart(2,'0')).join('');
 }
 
-export function createApi(ctx, host) {
+// `link` (_shared/home-link.mjs): Artifacts' own link to its home computer. While one is chosen, `host` answers for it
+// and `ctx.rest` asks it; the chats stay on the window's computer.
+export function createApi(ctx, host, {link = null} = {}) {
   let epoch = 0;
   const watchers = new Set();
   const bump = () => { epoch += 1; watchers.forEach(fn => fn(epoch)) };
@@ -66,6 +69,10 @@ export function createApi(ctx, host) {
   const id = value => encodeURIComponent(value);
   return {
     ownerOk:() => ownerOk(host), epoch:() => epoch, owner:() => ownerOf(host),
+    // The home computer chosen on this device, {id, label}, or null. A chat may use what Artifacts holds when both are on
+    // the same computer, or when the person has chosen this home for the chats of this one.
+    home:() => link?.get() ?? null,
+    forChat:owner => link?.get() ? ownerAllowed(owner) : sameOwner(owner,ownerOf(host)),
     // For in-memory caches: changes with every owner change, so A → B → A never finds A's old answers either.
     cacheKey:() => `${epoch}\u0000${ownerKey(ownerOf(host))}`,
     onOwnerChange(fn) { watchers.add(fn); return () => watchers.delete(fn) },

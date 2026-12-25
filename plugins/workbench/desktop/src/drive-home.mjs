@@ -23,6 +23,7 @@ import { buildDriveRoute, buildRoute } from './route.mjs';
 import { onNews } from './drive-news.mjs';
 import { isVideo } from './video-state.mjs';
 import { Dialog, Menu, fmtDate, plural, useApp } from './ui.mjs';
+import { HomePick } from './home-pick.mjs';
 
 const DRAG_MIME = 'application/x-hermes-drive-item';
 let activeDrag = null;
@@ -755,7 +756,7 @@ export function DriveHome({route}) {
         h('li',{key:'here', 'aria-current':'page'},h('span',null,crumbs.at(-1).title)))),
 
     // Top title + toolbar row (no redundant top-level tab bar above the pills)
-    top && h(DriveHero,{name:headingTitle, note:'Private to this profile'}),
+    top && h(DriveHero,{name:headingTitle, note:app.home ? h(HomePick,{home:app.home, fallback:'Private to this profile'}) : 'Private to this profile'}),
     inFolder && h(FolderHero,{name:headingTitle, note:'Private to this profile'}),
     h('div',{className:'wb__top wb-drive__top'},
       !top && !inFolder && h('div',{className:'wb-drive__heading'},

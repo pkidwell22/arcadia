@@ -60,6 +60,11 @@ export const css = `
 .wb-menu__item{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border:0;border-radius:4px;background:none;text-align:left;font:400 15.5px/1.3 var(--wb-label);cursor:pointer;white-space:nowrap}
 .wb-menu__item:hover,.wb-menu__item:focus-visible{background:var(--wb-hover);outline-offset:-2px}
 .wb-menu__item:disabled{color:var(--wb-dim);cursor:default}
+.wb-menu__item[data-on]{color:var(--wb-ink)}
+.wb-menu__item[data-on=false]:not(:hover){color:var(--wb-dim)}
+.wb-home{display:inline-flex;align-items:center;gap:4px;min-height:24px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.wb-home:is(:hover,[aria-expanded=true]){color:var(--wb-ink)}
+.wb-home svg{flex:none;width:14px;height:14px}
 .wb-menu__item svg{flex:none;width:17px;height:17px;color:var(--wb-idle)}
 .wb-menu__item:is(:hover,:focus-visible) svg{color:var(--wb-ink)}
 

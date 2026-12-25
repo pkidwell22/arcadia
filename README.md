@@ -2,7 +2,7 @@
 
 A Mountain Meadow Systems product built on [Hermes](https://github.com/NousResearch/hermes-agent).
 
-Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and ten plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
+Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with a page for each project, two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and eleven plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
 This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc.
 
@@ -16,12 +16,13 @@ The gliding sidebars, quoting a line, the queue's look and the Scheduled jobs pa
 | --- | --- |
 | **Arcadia theme** (`arcadia-theme`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
 | **Artifacts** (`workbench`) | A page for what you and Hermes make: sites, docs, books, films and files, kept on your own computer. See [below](#the-artifacts-page). |
+| **Projects** (`pm-projects`) | A page for each project, with its own instructions, notes, attached artifacts and scheduled jobs. Chats in the project's folder read them. See [below](#projects). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
 | **One-click question answers** (`pm-clarify-quick-pick`) | Answers a single-choice question from the agent with one click. |
-| **Radio + Podcasts** (`pm-radio-podcasts`) | Internet radio, podcast episodes and a feed reader, with a player that stays while you work. |
-| **Media** (`pm-media`) | One page for radio, podcasts and news. Needs Radio + Podcasts. |
+| **Radio + Podcasts** (`pm-radio-podcasts`) | Internet radio, podcasts found by name or added by their feed's address, news feeds and Apple Music playlists, with a player that stays while you work. |
+| **Media** (`pm-media`) | One page for radio, podcasts, news and music. Needs Radio + Podcasts. |
 | **Work browser library** (`pm-browser-library`) | Your Chrome bookmarks, from an export you choose, in the Browser pane and on a page of their own. |
 | **New chat greeting** (`pm-girl-splash`) | A greeting by time of day on the new chat page. |
 | **Plan usage** (`pm-plan-usage`) | How much is left on each provider plan you are signed in to. |
@@ -49,29 +50,41 @@ Then, in Hermes Desktop:
 3. For the right sidebar, press **⌘⇧\\**, pick **Arcadia unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
-The Artifacts page has two halves, **Desktop** and **Agent**, each with its own switch. Leave both on: the second is what teaches Hermes to make things in it.
+Artifacts, Projects and Radio + Podcasts have two halves, **Desktop** and **Agent**, each with its own switch. Leave both on. For Artifacts the second is what teaches Hermes to make things in it, for Projects it is what lets a chat read the project, and for Radio + Podcasts it is what fetches shows and feeds.
 
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
 
 ### The redesigned interface
 
-The Artifacts page, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+The Artifacts page, Projects, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
 
 ## The Artifacts page
 
 An open-source version of artifacts. (It was called Meadows in 1.1.0 and Arcadia until 1.3.1; nothing you made in it moves.) Ask for a page, a dashboard, a tracker or a small game in any chat, and Hermes makes it as a real site that opens beside the chat and stays in Artifacts.
 
-- **Open** it from the card under the reply, or from **Artifacts** in the sidebar. **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
+- **Open** it from the card under the reply, or from **Artifacts** in the sidebar (with Sessions navigation on, the folder icon at its foot). **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
 - In the classic interface its row stands in for Hermes's own **Artifacts**, a list of the images and files from your chats. That page is still in the command menu (**⌘K**), and its row comes back when you turn this plugin off.
 - **Point**: click a part of the page, say what should change, and that goes into the message box. Nothing is sent until you send it.
 - **Edit with Hermes** starts a message about the site. A new version takes the old one's place on screen.
 - **History** keeps every version, and restores one as a new version.
 - A site can remember what you enter, fetch public data on a schedule, and show your own Google Calendar, Gmail, Tasks or a Sheet once you allow exactly that.
 - Docs, folders, EPUB books with a reader, films with their versions, and any other file live there too.
+- **Another computer**: once you have saved another computer's Hermes under **Settings > Gateways**, a line over the page's name lets you show the Artifacts kept there. Your chats stay where they are.
 
 A site runs in a frame that can't reach Hermes or your files, and that lets it load nothing from the network. One limit: a page's own script could still send its frame to another address, and carry along what is in that site. For a site that shows your Google data that way is closed too. Everything is in `workbench` and the `sites` folders inside `~/.hermes`, and stays there when you remove the plugin. There is no link to share.
 
 It works in the default profile. Fetching data on a schedule needs a Mac with Apple's Command Line Tools, films need `ffmpeg`, and Google data needs Hermes's Google Workspace skill to be signed in.
+
+## Projects
+
+A page for each project in Hermes: its name, its chats, and what they should know.
+
+- **Instructions** are read by every chat that starts in one of the project's folders.
+- **Context** attaches things from Artifacts, which a chat can open when it needs them.
+- **Memory** holds short notes about the project. You can write them, and so can a chat.
+- **Scheduled** runs a job in the project's folder every day, on weekdays or once a week.
+
+A figure from an old painting can stand beside the name; the button at the right of the line picks one. Open Projects from the first row of the sidebar's project list or from the command menu (**⌘K**). It works in the default profile. Everything is kept in `~/.hermes/pm-projects`, and nothing is written into the project's own folder. A new project without a folder gets an empty one in `~/Projects`.
 
 ## The lettering
 
@@ -80,9 +93,10 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 ## What it reads and sends
 
 - **Plan usage** asks each provider you are already signed in to how much of your plan is left, with the login Hermes already holds, and sends that login only to the provider it belongs to. For Grok and Ollama Cloud it uses addresses those services don't document, so they may stop working.
-- **Radio + Podcasts** fetches the stations and feeds you choose. It looks up stations at Radio Browser and song details at MusicBrainz and Apple's search. Feeds are fetched through Hermes's own gateway. If you connect the Music app on a Mac, it controls that app with AppleScript, and Hermes and macOS each ask you first.
+- **Radio + Podcasts** fetches the stations and feeds you choose. It looks up stations at Radio Browser, shows in Apple's podcast directory, and song details at MusicBrainz and Apple's search. Feeds are fetched through Hermes's own gateway. An Apple Music playlist is read from its public page after you paste its link, and its songs play as Apple's short previews. If you connect the Music app on a Mac, it controls that app with AppleScript, and Hermes and macOS each ask you first.
 - **Work browser library** reads only the export file you pick.
-- **Artifacts** keeps everything on this computer. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
+- **Artifacts** keeps everything on this computer, and shows another one's only after you pick it. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
+- **Projects** adds a project's instructions, notes and the names of its folders and artifacts to the chats in it, so the model you chat with reads them.
 - The rest make no requests of their own. There is no tracking in any of them.
 
 ## Update and remove

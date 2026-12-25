@@ -62,7 +62,7 @@ export function Menu({label, ariaLabel, title, items, align = 'start', className
     h('button',{type:'button', ref:button, className, 'aria-haspopup':'menu', 'aria-expanded':open, 'aria-label':ariaLabel, title:title ?? (/(^|\s)(wb|bk)-icon(\s|$)/.test(className) ? ariaLabel : undefined),
       onClick:() => setOpen(value => !value), onKeyDown:event => { if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true) } else if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false) } }},children ?? label),
     open && h('ul',{className:'wb-menu__list', role:'menu', ref:list, 'data-align':align, 'aria-label':ariaLabel ?? label, onKeyDown:key},
-      shown.map(item => h('li',{key:item.label, role:'none'},h('button',{type:'button', role:'menuitem', className:'wb-menu__item', disabled:item.disabled,
+      shown.map(item => h('li',{key:item.label, role:'none'},h('button',{type:'button', role:'menuitem', className:'wb-menu__item', disabled:item.disabled, 'data-on':item.on === undefined ? undefined : String(item.on), 'aria-current':item.on || undefined,
         onClick:() => { setOpen(false); button.current?.focus(); item.onSelect() }},item.icon ? ICONS[item.icon]() : null,item.label)))));
 }
 
