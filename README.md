@@ -2,13 +2,13 @@
 
 A Mountain Meadow Systems product built on [Hermes](https://github.com/NousResearch/hermes-agent).
 
-Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with a page for each project, two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and eleven plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
+Arcadia gives Hermes Desktop a dark look and a page for what you and the agent make, with a page for each project, two sidebars, a media page, bookmarks, a greeting and a few small things around it. It is a theme and twelve plugins. Take only what you want; Media is the only one that needs another (Radio + Podcasts).
 
 This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc.
 
 https://github.com/user-attachments/assets/16253bed-6c59-4873-bf66-9da95a90da88
 
-The gliding sidebars, quoting a line, the queue's look and the Scheduled jobs page aren't in the public version yet.
+The gliding sidebars and the queue's look aren't in the public version yet.
 
 ## What's in it
 
@@ -17,6 +17,7 @@ The gliding sidebars, quoting a line, the queue's look and the Scheduled jobs pa
 | **Arcadia theme** (`arcadia-theme`) | The theme: a black workspace, frosted panels and serif lettering. A painting by Caspar David Friedrich can go behind it (`wallpaper` at the top of its `plugin.js`). |
 | **Artifacts** (`workbench`) | A page for what you and Hermes make: sites, docs, books, films and files, kept on your own computer. See [below](#the-artifacts-page). |
 | **Projects** (`pm-projects`) | A page for each project, with its own instructions, notes, attached artifacts and scheduled jobs. Chats in the project's folder read them. See [below](#projects). |
+| **Arcadia extras** (`pm-extras`) | A page for your scheduled jobs, a look at a chat by resting the pointer on it in the sidebar, and quoting a line of a chat into the message box. See [below](#arcadia-extras). |
 | **Sessions navigation** (`pm-session-navigation`) | The left sidebar: chats, projects and scheduled jobs in one list, with previews and a page for each job. |
 | **Session details** (`pm-session-details`) | The right sidebar: what this chat is using and doing: context, services, audio, performance, files and terminal. |
 | **Settings frost** (`pm-settings-frost`) | Settings in the look of the theme. |
@@ -50,13 +51,13 @@ Then, in Hermes Desktop:
 3. For the right sidebar, press **⌘⇧\\**, pick **Arcadia unified sidebar** and click **Done**. Hermes opens a terminal in it at first; click **Workspace** at its top for the chat's details.
 4. For the greeting, put your name in **Settings > Plugins > New chat greeting**, or leave it empty.
 
-Artifacts, Projects and Radio + Podcasts have two halves, **Desktop** and **Agent**, each with its own switch. Leave both on. For Artifacts the second is what teaches Hermes to make things in it, for Projects it is what lets a chat read the project, and for Radio + Podcasts it is what fetches shows and feeds.
+Artifacts, Projects, Arcadia extras and Radio + Podcasts have two halves, **Desktop** and **Agent**, each with its own switch. Leave both on. For Artifacts the second is what teaches Hermes to make things in it, for Projects it is what lets a chat read the project, for Arcadia extras it is what reads the jobs and the chats, and for Radio + Podcasts it is what fetches shows and feeds.
 
 Only one radio can play: while Hermes's own Radio plugin is on, Radio + Podcasts waits.
 
 ### The redesigned interface
 
-The Artifacts page, Projects, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
+The Artifacts page, Projects, Arcadia extras, the theme, the Media page and Settings work there too. The greeting doesn't appear, and both sidebars belong to the classic interface.
 
 ## The Artifacts page
 
@@ -86,6 +87,16 @@ A page for each project in Hermes: its name, its chats, and what they should kno
 
 A figure from an old painting can stand beside the name; the button at the right of the line picks one. Open Projects from the first row of the sidebar's project list or from the command menu (**⌘K**). It works in the default profile. Everything is kept in `~/.hermes/pm-projects`, and nothing is written into the project's own folder. A new project without a folder gets an empty one in `~/Projects`.
 
+## Arcadia extras
+
+Three small things that work with the theme or without it.
+
+- **Scheduled jobs** have a page: every job in plain words ("Monday to Friday at 7:30 AM"), and each on its own with what it does, when it runs next and its past runs. You can make, change, pause, run and delete jobs there. Hermes's own page is one click away, for a job's model, skills and scripts, and for ready-made jobs.
+- **Chat previews**: rest the pointer on a chat in the sidebar to see the last question and its answer.
+- **Quoting**: highlight words in a chat, then press the button beside them or **⌘L** (**Ctrl+L**). They go into that chat's message box as a quote, with room under it for what you want to say.
+
+In the sidebar its Scheduled jobs row stands in for Hermes's own. That one comes back when you turn this plugin off.
+
 ## The lettering
 
 The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not included, and its licence doesn't allow passing it on. Without it the theme uses Georgia, and Rockwell where the Mac has it.
@@ -97,6 +108,7 @@ The theme is drawn for **Michelangelus**, a typeface by Studiogusto. It is not i
 - **Work browser library** reads only the export file you pick.
 - **Artifacts** keeps everything on this computer, and shows another one's only after you pick it. It asks Google for data only for a site you allowed, with the sign-in Hermes already has and only to read. A site's `refresh.py` fetches public pages, sealed off from your files. Questions you ask in a doc or a book go to the model you choose there.
 - **Projects** adds a project's instructions, notes and the names of its folders and artifacts to the chats in it, so the model you chat with reads them.
+- **Arcadia extras** reads your jobs and the last few messages of the chat you point at, on this computer, and sends them nowhere.
 - The rest make no requests of their own. There is no tracking in any of them.
 
 ## Update and remove

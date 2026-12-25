@@ -19,7 +19,7 @@ A mark or name identifies the service it belongs to; none of them endorses this 
 | Dante Gabriel Rossetti, *A Christmas Carol*, 1867, cut out | The Media page | Public domain, from Wikimedia Commons. |
 | Friedrich von Amerling, *The Young Eastern Woman*, 1838, cut out | The top of the Artifacts page | Public domain. The painting is in the [Cleveland Museum of Art](https://www.clevelandart.org/art/1991.163). |
 | Nicolas Poussin, *Et in Arcadia ego*, about 1638 | The end of the film in the README; the shepherdess, cut out, on project pages | Public domain. The painting is in the Louvre. |
-| Élisabeth Vigée Le Brun, *Self Portrait in a Straw Hat*, 1782, cut out | Project pages; the Scheduled jobs page in that film | Public domain. The painting is in the National Gallery, London. |
+| Élisabeth Vigée Le Brun, *Self Portrait in a Straw Hat*, 1782, cut out | Project pages; the Scheduled jobs page | Public domain. The painting is in the National Gallery, London. |
 | Johannes Vermeer, *Girl with a Pearl Earring*, about 1665, cut out | Project pages | Public domain. The painting is in the Mauritshuis, The Hague. |
 | Leonardo da Vinci, *Lady with an Ermine*, about 1490, cut out | Project pages | Public domain. The painting is in the Czartoryski Museum, Kraków. |
 | Frederic Leighton, *Flaming June*, 1895, cut out | Project pages | Public domain. The painting is in the Museo de Arte de Ponce. |

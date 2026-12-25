@@ -1,0 +1,6 @@
+name: pm-extras
+label: "Arcadia extras"
+kind: standalone
+version: 0.1.0
+description: "A page for your scheduled jobs, a look at a chat by resting on it, and quoting a line into the message box."
+author: Mountain Meadow Systems

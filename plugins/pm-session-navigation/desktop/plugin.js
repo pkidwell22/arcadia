@@ -86,7 +86,7 @@ ${N}::before{content:"";${drawn('M8 2.6v10.8M2.6 8h10.8')}}
 ${N}>${NEW}{top:calc(100% + 6px);bottom:auto;left:auto;right:0;translate:none}
 ${N} [data-slot="kbd-group"]{display:none}
 /* Scheduled jobs and Capabilities have their own sections above; no footer icon. */
-${I}:has([data-tour="sidebar-nav-cron"],[data-tour="sidebar-nav-capabilities"]){display:none!important}
+${I}:has([data-tour="sidebar-nav-cron"],[data-tour="sidebar-nav-capabilities"],[data-tour="sidebar-nav-pm-extras:nav"]){display:none!important}
 /* Search: a plain row, no box. Native field, Clear button and focus stay. */
 ${SEARCH_ROW}{anchor-name:--pm-search-row;display:flex;align-items:center;height:32px;box-sizing:border-box;padding:0 34px 0 10px}
 ${SEARCH}{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0;gap:10px;opacity:1;border:0;border-radius:0;background:none;box-shadow:none}
@@ -342,7 +342,7 @@ function navSections(ctx){
   markCurrent();window.addEventListener('hashchange',markCurrent)
   // Current Hermes renders a shared management panel. Older personal
   // builds also identified the page directly. Only use a unique visible panel.
-  const isJobsPage=()=>hashRoute().path==='/cron'&&document.documentElement.matches(THEME)
+  const isJobsPage=()=>['/cron',globalThis.arcadiaJobs?.route].includes(hashRoute().path)&&document.documentElement.matches(THEME)
   const cronPanel=()=>{
     if(!isJobsPage())return null
     const legacy=document.querySelector('[data-panel-page="cron"],[data-panel-page="jobs"]')
@@ -350,14 +350,15 @@ function navSections(ctx){
     const panels=[...document.querySelectorAll('.management-panel')].filter(node=>node.getClientRects().length&&!node.closest('[hidden],[inert],[data-pane-hidden]'))
     return panels.length===1?panels[0]:null
   }
-  const openJobs=()=>{clearTimeout(pickTimer);host.navigate('/cron')}
+  // Arcadia extras brings a jobs page of its own; without it the app's opens.
+  const openJobs=()=>{clearTimeout(pickTimer);host.navigate(globalThis.arcadiaJobs?.route||'/cron')}
   // The host's row key survives renames, duplicate titles and reordering.
   // Never click another job just because it has the same title.
   let pickTimer=0
   // A job has an address of its own. An app from before that shows its one page there, and its row is picked.
   const openJob=id=>{
-    if(id){clearTimeout(pickTimer);host.navigate(`/cron?job=${encodeURIComponent(id)}`)}else openJobs()
-    if(!id)return
+    if(id){clearTimeout(pickTimer);host.navigate(globalThis.arcadiaJobs?.jobRoute(id)||`/cron?job=${encodeURIComponent(id)}`)}else openJobs()
+    if(!id||globalThis.arcadiaJobs)return
     let tries=0
     const pick=()=>{
       const page=cronPanel()
@@ -420,7 +421,7 @@ function navSections(ctx){
     if(open)pageWatch.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-current','data-job-page']})
   }
   const onRoute=()=>{
-    if(hashRoute().path!=='/cron')clearTimeout(pickTimer)
+    if(!isJobsPage())clearTimeout(pickTimer)
     schedule()
   }
   window.addEventListener('hashchange',onRoute)

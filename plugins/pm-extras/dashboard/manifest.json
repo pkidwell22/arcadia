@@ -1,0 +1,8 @@
+{
+  "name": "pm-extras",
+  "label": "Arcadia extras",
+  "description": "Scheduled jobs on a page of their own, and what was said last in a chat",
+  "icon": "Clock",
+  "version": "0.1.0",
+  "api": "plugin_api.py"
+}

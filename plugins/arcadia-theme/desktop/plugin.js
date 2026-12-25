@@ -250,7 +250,7 @@ const css = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
   .composer-human-message,
   [data-slot="aui_assistant-message-content"] .aui-md:not(.font-mono),
-  [data-slot="composer-rich-input"], .chat-peek-stage
+  [data-slot="composer-rich-input"], .chat-peek-stage, .ax-peek>div
 ) {
   font-family: 'Michelangelus', Georgia, serif;
 }
