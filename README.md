@@ -6,9 +6,9 @@ Arcadia gives Hermes Desktop a dark look and a page for what you and the agent m
 
 This is an independent project. It isn't made or endorsed by Nous Research. This is just stuff I built for myself that you might find useful. It will always be free for you to use, modify, make fun of, take credit for, etc, etc.
 
-https://github.com/user-attachments/assets/16253bed-6c59-4873-bf66-9da95a90da88
+https://github.com/user-attachments/assets/e9d48a96-a83b-4007-a7bb-e3feb0122b98
 
-The gliding sidebars and the queue's look aren't in the public version yet.
+The gliding sidebars, side chats, the New project page and some of the look aren't in the public version yet.
 
 ## What's in it
 
