@@ -1,6 +1,6 @@
 ---
 name: arcadia-videos
-description: Use to add, make, change, render, list or undo a video or film in Hermes Artifacts (once Arcadia and Meadows), with Baku, FilmCraft, HyperFrames or another program, and to show its render as it runs.
+description: Videos and films kept in Artifacts, and their renders. Use to add, make, change, render, list or undo a video or film in Hermes Artifacts (once Arcadia and Meadows), with Baku, FilmCraft, HyperFrames or another program, and to show its render as it runs.
 version: 1.0.0
 platforms: [macos]
 metadata:

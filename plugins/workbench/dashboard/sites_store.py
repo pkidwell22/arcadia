@@ -5,10 +5,14 @@ that artifact; only that page can read the folder. `links` lend it folders of th
 `<home>/sites-shared/`, read-only, so a large library is used where it is instead of copied. What the page saves is one JSON document per site, kept in
 `<home>/sites-state/`, outside the folder, so publishing the site again never touches it.
 
+The draft is the working folder Hermes changes, `<home>/sites-work/<name>/` (skills/meadows-sites/scripts/site.py makes
+it). It is compared with what is published and lent read-only, so an open page can follow the work; Hermes knows nothing of it.
+
 Every read goes through docfiles.py: no symbolic link, no parent path, no hard-linked file, no key file.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -19,6 +23,9 @@ from typing import Any, Optional
 
 MANIFEST = 'site.json'
 STATE_MAX_BYTES = 512 * 1024
+BASE, FETCH = '.base.json', 'refresh.py'
+UNPUBLISHED = {'node_modules', 'refresh.json'}
+DRAFT_MAX_FILES, DRAFT_MAX_BYTES = 4000, 256 * 1024 * 1024     # a larger folder is not followed
 NAME = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*', re.ASCII)
 FILE_ID = re.compile(r'fl_[A-Za-z0-9_-]{4,64}', re.ASCII)
 TEXT_MIME = {'.html': 'text/html', '.htm': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -32,6 +39,7 @@ class Sites:
 
     def __init__(self, home: Path, files, problem):
         self.root, self.states, self.shared = Path(home) / 'sites', Path(home) / 'sites-state', Path(home) / 'sites-shared'
+        self.work = Path(home) / 'sites-work'
         self.files, self.problem = files, problem
         self._lock = threading.Lock()
 
@@ -69,8 +77,8 @@ class Sites:
         hit = self.find(file_id)
         return {'site': None if hit is None else {'name': hit[0], 'title': str(hit[1].get('title') or hit[0])[:180]}}
 
-    def _place(self, name: str, manifest: dict, raw: Any) -> tuple:
-        """The folder and the path inside it that `raw` names, through a link when its first segment is one."""
+    def _place(self, base: Path, manifest: dict, raw: Any) -> tuple:
+        """The folder and the path inside it that `raw` names in `base`, through a link when its first segment is one."""
         parts = self.files.segments(raw)
         if not parts or any(part.startswith('.') for part in parts):
             raise self.problem('unavailable', 'That file is not part of this site.')
@@ -79,7 +87,7 @@ class Sites:
         if target is None:
             if len(parts) == 1 and parts[0].lower() == MANIFEST:
                 raise self.problem('unavailable', 'That file is not part of this site.')
-            return os.path.realpath(self.root / name), '/'.join(parts)
+            return os.path.realpath(base), '/'.join(parts)
         inside = self.files.segments(target) if isinstance(target, str) else []
         folder = self.lent('/'.join(inside)) if inside and len(parts) > 1 else None
         if folder is None:
@@ -113,10 +121,70 @@ class Sites:
                 return {'url': url}
         raise self.problem('unavailable', 'There is no such painting here.')
 
-    def read(self, file_id: str, raw: Any) -> dict:
-        name, manifest = self._require(file_id)
+    def _working(self, name: str, manifest: dict, head: int) -> Optional[Path]:
+        """The working folder, when it was made from what is published now; else None. A site that reads accounts, or is
+        kept in a folder of its own, is not followed."""
+        folder = self.work / name
         try:
-            root, path = self._place(name, manifest, raw)
+            if 'live' in manifest or manifest.get('source') or folder.is_symlink() or not folder.is_dir():
+                return None
+            if (folder / 'build.mjs').exists():       # its dist/ is what is published
+                return None
+            base = json.loads((folder / BASE).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(base, dict):
+            return None
+        made_from = (base.get('file'), base.get('page'), base.get('release', 0))
+        return folder if made_from == (manifest['file'], head, manifest.get('release', 0)) else None
+
+    @staticmethod
+    def _digests(folder: Path, fetched: bool) -> Optional[dict]:
+        """{path: digest} of what would be published of `folder`, or None when it is too large to follow."""
+        out, size = {}, 0
+        for at, folders, names in os.walk(folder):
+            top = Path(at) == folder
+            folders[:] = [n for n in folders if n not in UNPUBLISHED and not n.startswith('.') and not (fetched and top and n == 'data')]
+            for name in names:
+                path = Path(at) / name
+                if name.startswith('.') or name in UNPUBLISHED or (top and name == MANIFEST) or path.is_symlink():
+                    continue
+                size += path.stat().st_size
+                if len(out) >= DRAFT_MAX_FILES or size > DRAFT_MAX_BYTES:
+                    return None
+                out[path.relative_to(folder).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return out
+
+    def draft(self, file_id: str, head: int, text: Any) -> dict:
+        """{release, stamp}: the published release, and a stamp of the working folder's files when they differ from it, None
+        when there is no draft, False when that cannot be told just now (a step is half done). `head` and `text` are the page's
+        in Artifacts, where index.html is kept."""
+        name, manifest = self._require(file_id)
+        out = {'release': manifest.get('release', 0), 'stamp': None}
+        folder = self._working(name, manifest, head)
+        if folder is None:
+            return out
+        try:
+            if 'live' in json.loads((folder / MANIFEST).read_text(encoding='utf-8')):
+                return out
+            page, fetched = (folder / 'index.html').read_text(encoding='utf-8'), (folder / FETCH).exists()
+            mine, published = self._digests(folder, fetched), self._digests(self.root / name, fetched)
+        except (OSError, ValueError, TypeError):      # a file went away or is half written: the next step says more
+            return {**out, 'stamp': False}
+        if mine is None or published is None:
+            return out
+        if page != text or {**mine, 'index.html': None} != {**published, 'index.html': None}:
+            out['stamp'] = hashlib.sha256(json.dumps(sorted(mine.items())).encode()).hexdigest()[:32]
+        return out
+
+    def read(self, file_id: str, raw: Any, draft_of: Optional[int] = None) -> dict:
+        """A file of the site; with `draft_of` (the page's version now), one of its working folder."""
+        name, manifest = self._require(file_id)
+        base = self.root / name if draft_of is None else self._working(name, manifest, draft_of)
+        if base is None:
+            raise self.problem('unavailable', 'This site has no draft.')
+        try:
+            root, path = self._place(base, manifest, raw)
             ext = os.path.splitext(path)[1].lower()
             if ext in TEXT_MIME:
                 out = self.files.op_read_text(root, path)

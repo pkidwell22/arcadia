@@ -479,7 +479,8 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
    Highlights are a quiet tint that reads as a mark on the black page, in one of four colours (amber, the default and
    every older highlight's; green; blue; rose), and never over a verse number (the number keeps its own look; the
    passage's offsets and quote are unchanged: the number is still in them). The text selection in the reading column
-   is a quiet cool tint, also clear of verse numbers. Verse numbers are buttons that select their verse. */
+   is a quiet cool tint, also clear of verse numbers; Arcadia draws its own, one white shape (installHighlightShape in
+   arcadia-theme). Verse numbers are buttons that select their verse. */
 .wb{--bk-amber:236 178 72;--bk-green:104 198 128;--bk-blue:104 158 240;--bk-rose:240 116 150}
 .bk-text{--bk-tint:rgb(var(--bk-amber) / .27);--bk-tint-strong:rgb(var(--bk-amber) / .4)}
 .bk-text ::highlight(bk-mark-green){background-color:rgb(var(--bk-green) / .26)}

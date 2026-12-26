@@ -51,6 +51,7 @@ export const ICONS = {
   // An arrow on a corner of a frame: pointing at a part of a page.
   point:() => line('M8.25 8.25l8 3-3.4 1.6-1.6 3.4z','M6.25 13.75h-2.5v-10h12.5v3.5'),
   // A window with its right side taken: the side panel.
+  before:() => svg(stroke('M3.25 4.25h13.5v11.5H3.25z'),h('path',{d:'M10 4.25h6.75v11.5H10z', fill:'currentColor', stroke:'none'})),
   beside:() => svg(stroke('M3.25 4.25h13.5v11.5H3.25z'),stroke('M11.25 4.25v11.5')),
   open:() => line('M8.5 4.75H4.75v10.5h10.5V11.5','M11.5 3.75h4.75V8.5','M16 4l-6.5 6.5'),
   // Books: a marker pen over a stroke (keep a passage), a note with a folded corner (a written remark), and a

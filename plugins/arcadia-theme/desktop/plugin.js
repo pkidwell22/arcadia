@@ -156,9 +156,15 @@ const css = `
   --dt-foreground: #f1f3f7; --dt-muted-foreground: #a3a3a3;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thread-content"] {
-  /* No side padding, so the bubble edge matches the composer. */
-  width: 100%; max-width: var(--composer-width); margin-inline: auto; padding-inline: 0;
+  /* No side padding, so the bubble edge matches the composer; and its room at the sides (the 2rem) in a narrow chat. */
+  width: 100%; max-width: min(var(--composer-width), calc(100% - 2rem)); margin-inline: auto; padding-inline: 0;
+  /* One left edge for all the assistant says and does, on the composer's text: the reply, its steps, and every line the
+     app draws beside a reply takes its inset from here. Nothing sets one of its own. */
+  --message-text-indent: 20px;
 }
+/* A finished turn's "Worked for" is drawn over its reply, outside it, and had no inset at all. In the reply it has the reply's. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_turn-work-summary"] { padding-inline-start: var(--message-text-indent); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_assistant-message-content"] [data-slot="aui_turn-work-summary"] { padding-inline-start: 0; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_user-bubble-actions"] {
   width: fit-content; max-width: 80%; margin-inline-start: auto;
 }
@@ -255,14 +261,15 @@ const css = `
 /* Typed values are content too; retain terminal/editor-owned mono faces. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
   input:not([type="button"]):not([type="submit"]):not(.xterm-helper-textarea),
-  textarea:not(.xterm-helper-textarea)
+  textarea:not(.xterm-helper-textarea, [data-question-field])
 ) {
   font-family: var(--dt-font-sans);
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
   .composer-human-message,
   [data-slot="aui_assistant-message-content"] .aui-md:not(.font-mono),
-  [data-slot="composer-rich-input"], .chat-peek-stage, .ax-peek>div
+  [data-slot="composer-rich-input"], .chat-peek-stage, .ax-peek>div,
+  form[data-question], [data-clarify-settled]
 ) {
   font-family: 'Michelangelus', Georgia, serif;
 }
@@ -363,7 +370,7 @@ const css = `
   /* Inset like the composer text. */
   --dt-line-height: 1.625;
   font-size: var(--conversation-text-font-size); line-height: 1.625;
-  color: rgb(245 245 245 / 80%); padding-inline-start: 20px;
+  color: rgb(245 245 245 / 80%); padding-inline-start: var(--message-text-indent);
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_assistant-message-content"] :is(.aui-md, .aui-md p, .aui-md li) {
   color: inherit;
@@ -839,7 +846,7 @@ const composerCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] [data-slot="aui_thread-content"] {
   gap: 0.75rem;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] :is([data-slot="aui_user-bubble-actions"] .composer-human-message, :is(.chat-peek, .ax-peek) [data-role="user"]) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] :is([data-slot="aui_user-bubble-actions"] .composer-human-message, :is(.chat-peek, .ax-peek) [data-role="user"], [data-clarify-settled] [data-clarify-answer]) {
   padding: 7px 16px;
   line-height: 1.5;
 }
@@ -1162,6 +1169,38 @@ const composerCss = `
     font-size: var(--pm-type-head) !important; letter-spacing: .045em !important; font-variant-numeric: normal; opacity: .5;
   }
 }
+/* A chat's work as a list (the personal app marks each step \`data-step\`): a thought is a small grey heading, its steps
+   stand under it in normal letters of the same face, white, 28px apart, with their times in one grey column. A failed
+   one has its mark before it; its name is as white as the others. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-step] [data-slot="tool-title"] > span[class],
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-step] [data-slot="disclosure-row"] [class*="text-(--conversation-scaffold-meta)"]:not([data-slot="tool-title"] > *, button) {
+  font-size: 14px !important; line-height: 22px !important; font-variant-caps: normal; letter-spacing: 0 !important;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-step] [data-slot="tool-title"] > span[class]:not([class~="text-transparent"]) { color: #ededed !important; opacity: 1; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-step] [data-slot="disclosure-row"] { min-height: 22px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_assistant-message-content"] > [data-slot="aui_thinking-disclosure"]:has(+ [data-slot="tool-block"]) {
+  &, & :is(span, button, svg):not(.shimmer) { color: var(--pm-head-ink) !important; }
+}
+/* A finished thought is one line with its steps in it, lettered like a step: what it was about is white, how many steps
+   and how long are grey. The line that stands for several is grey as a whole. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="thought-group"] [data-slot="disclosure-row"] :is([data-slot="thought-group-label"][class], [class*="text-(--conversation-scaffold-meta)"][class]) {
+  font-family: var(--pm-frame-font) !important; font-size: 14px !important; line-height: 22px !important; font-variant-caps: normal; letter-spacing: 0 !important; font-variant-numeric: normal;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="thought-group"] [data-slot="thought-group-label"][class] { color: #ededed !important; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="thought-group"][data-summary] [data-slot="thought-group-label"][class] { color: var(--pm-head-ink) !important; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="thought-group"] [data-slot="disclosure-row"] { min-height: 22px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="aui_thinking-disclosure"][data-under-line] [data-slot="aui_thinking-label"][class],
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="aui_thinking-disclosure"][data-under-line] [data-slot="aui_thinking-label"][class] span {
+  font-size: 14px !important; line-height: 22px !important; font-variant-caps: normal !important; letter-spacing: 0 !important;
+}
+/* The file or site in a step's name is lettered like the rest of it. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-step] [data-slot="tool-title"] [data-slot="step-link"] {
+  font: inherit !important; font-variant-caps: inherit !important; letter-spacing: inherit !important; color: inherit !important;
+}
+/* The time of a thought with a title is one of the same column. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[class] [data-slot="aui_thinking-disclosure"][data-titled] [data-slot="disclosure-row"] [data-slot="thought-duration"][class] {
+  color: var(--t3-reading-ink) !important; font-size: 14px !important; line-height: 22px !important; font-variant-caps: normal; letter-spacing: 0 !important; opacity: .5;
+}
 /* A running time has a cell of one digit's width for each character, for faces whose digits differ. Rockwell's are all
    as wide, and the cells left no room for the label's spacing. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-conversation-scaffold] [data-slot="activity-timer"] > span { width: auto; }
@@ -1304,7 +1343,7 @@ const readingCss = `
    stand beside the name; one file needs no heading, its row opens the changes.
    Twice :root, over the redesigned look's own card rule. */
 :root:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_changed-files"] {
-  margin-block-start: 2px; padding: 0; padding-inline-start: 20px;
+  margin-block-start: 2px; padding: 0; padding-inline-start: var(--message-text-indent);
   border: 0; border-radius: 0; background: none; box-shadow: none;
   font-family: 'Michelangelus', Georgia, serif;
   font-size: calc(var(--conversation-text-font-size) * .9);
@@ -2099,7 +2138,7 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"] .session-row-tail { color: var(--pm-state-working); }
 /* A result that comes back by itself (a side chat, a subagent) reads like the chat it stands in, on the same edge: an
    arrow that arrives, who it is from, and what was written behind a press, beside a hairline. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] { padding-inline-start: 20px; padding-block: 14px 2px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] { padding-inline-start: var(--message-text-indent); padding-block: 14px 2px; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"] { align-items: center; gap: 6px; color: color-mix(in srgb, var(--t3-fg) 70%, transparent); transition: color .14s ease; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"]:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--t3-fg); }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"]:not(:has(.codicon-terminal))::before {
@@ -2118,16 +2157,6 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail { color: var(--pm-state-needs); font-weight: 600; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail time { font-size: 0; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail time::before { content: "Needs you"; font-size: var(--pm-type-note); }
-
-/* The branch from a chat to those under it is drawn, not typed: one line down, a round turn to each name. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:first-of-type span[aria-hidden="true"][class~="font-mono"] { visibility: hidden; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type span[aria-hidden="true"][class~="font-mono"])::before {
-  content: ""; position: absolute; z-index: 1; pointer-events: none; left: 14px; top: -1px; width: 9px; height: calc(50% + 1px);
-  border: solid color-mix(in srgb, var(--t3-fg) 24%, transparent); border-width: 0 0 1px 1px; border-end-start-radius: 7px;
-}
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type span[aria-hidden="true"][class~="font-mono"]):has(+ .row-hover > div:first-of-type span[aria-hidden="true"][class~="font-mono"])::after {
-  content: ""; position: absolute; z-index: 1; pointer-events: none; left: 14px; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--t3-fg) 24%, transparent);
-}
 
 @keyframes pm-title-fade { from, to { mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); } }
 
@@ -2211,7 +2240,7 @@ const squircleCss = `
   [data-slot="dropdown-menu-sub-content"],
   [data-slot="popover-content"],
   [data-slot="tooltip-content"],
-  form[data-clarify-batch],
+  form[data-clarify-batch]:not([data-question]),
   [data-tree-split="pm-right-column"],
   .pd-bd-card,
   .pd-live-card,
@@ -2249,10 +2278,12 @@ const squircleCss = `
 }
 `
 
+// Hermes' own question cards. The personal app draws a question as a fork instead (`form[data-question]`,
+// src/personal/question-fork.css) and takes none of this.
 // Native decision cards: one soft shell and concise button choices. Preserve
 // Hermes' staged selection, free-text alternative and explicit confirmation.
 const decisionCss = `
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) {
   padding: 20px;
   border: 1px solid color-mix(in srgb, var(--t3-fg) 16%, transparent);
   border-radius: calc(18px * var(--pm-corner-k, 1));
@@ -2262,23 +2293,23 @@ const decisionCss = `
   font-family: var(--t3-label-font);
   box-shadow: none;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-slot="clarify-inline"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-slot="clarify-inline"] {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-clarify-batch-question] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-clarify-batch-question] {
   gap: 14px;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [role="group"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [role="group"] {
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: 8px;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-choice] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-choice] {
   width: auto;
   max-width: 100%;
   min-height: 36px;
@@ -2290,26 +2321,26 @@ const decisionCss = `
   font: inherit;
   text-align: left;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-choice]:is(:hover, [data-highlighted="true"]):not(:disabled) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-choice]:is(:hover, [data-highlighted="true"]):not(:disabled) {
   background: color-mix(in srgb, var(--t3-fg) 12%, transparent);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-choice][aria-pressed="true"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-choice][aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--ui-accent) 65%, transparent);
   background: color-mix(in srgb, var(--ui-accent) 23%, var(--t3-surface));
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [data-choice]:focus-visible {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [data-choice]:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] [role="group"] > label {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) [role="group"] > label {
   flex-basis: 100%;
   margin-top: 4px;
 }
 @media (max-width: 480px) {
-  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] { padding: 16px; }
+  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) { padding: 16px; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch] {
+  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) form[data-clarify-batch]:not([data-question]) {
     background: var(--t3-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -2732,6 +2763,222 @@ const selectionCss = `
 ${T}${T.slice(5)} *::selection { background-color: rgb(255 255 255 / .996) !important; color: #000 !important; -webkit-text-fill-color: #000 !important; text-shadow: none !important; }
 ${T}${T.slice(5)} :is(img, svg, video, canvas, iframe)::selection { background-color: rgb(255 255 255 / .35) !important; }
 ${T} .cm-editor.cm-focused .cm-selectionBackground { background-color: #fff !important; }
+/* Words to read (a chat, a book, a document) have the white as a shape of its own behind them (installHighlightShape), so theirs steps aside. */
+${T} .pm-lit { position: absolute; z-index: -1; pointer-events: none; user-select: none; }
+${T} .pm-lit svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: #fff; }
+${T} [data-pm-lit-home=""] { position: relative; }
+${T} :is(button[data-pm-lit-home], [data-pm-lit-own]) { isolation: isolate; }
+${T}${T.slice(5)} [data-pm-lit]::selection, ${T}${T.slice(5)} [data-pm-lit] :not(pre, pre *, [data-pm-square], [data-pm-square] *, img, video, canvas, iframe)::selection { background-color: transparent !important; }
+${T} [data-pm-lit] [data-pm-lit-mark] { background-color: transparent !important; }
+${T} [data-pm-lit] [data-pm-lit-mark="whole"] { color: #000 !important; }
+${T} [data-pm-lit] [data-pm-lit-quotes~="open"]::before, ${T} [data-pm-lit] [data-pm-lit-quotes~="close"]::after { color: #000; }
+/* Turns further up are painted only inside their own box: this lets the shape's margin out. */
+${T} [data-slot="aui_message-group"] { overflow-clip-margin: 8px; }
+`
+
+// The highlight, drawn as one rounded shape with room on both sides, which `::selection` cannot do. Each run of words gets
+// a layer beside its reply (or inside a sent message's bubble), below the words. Fields, code blocks and what scrolls by
+// itself keep the plain highlight. `also`: words to read outside a chat (a book, a document in the side panel, a skill, a
+// task). Their layer lies beside them in the box they are in; a part of them that has a ground of its own stays plain.
+const LIT = { pad: 6, corner: 7, also: '.bk-text, [data-selectable-text="true"], [data-slot="aui_assistant-message-content"]', aside: '.bk-hlcard, .bk-noteopen, .bk-state, textarea, input, select', words: '[data-slot="aui_assistant-message-content"] .aui-md:not(.font-mono), [data-slot="aui_user-message-text"]', skip: 'pre, svg, .sent-quotes, .sent-works, [aria-hidden="true"], [data-pm-square]', block: 'p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, [data-slot="aui_user-inline-text"]', mark: 'code, kbd, mark, .katex, .ref, .bk-rs, .bk-nref' }
+
+// The outline of the lines, as an SVG path. A line: its edges, and whether a word that is not selected stands beside it.
+function highlightPath(lines, corner = LIT.corner) {
+  const runs = [], small = 2 * corner
+  for (const line of lines.map(l => ({ ...l }))) {
+    const above = runs.at(-1)?.at(-1)
+    if (above && Math.abs(line.top - above.bottom) < 4 && line.left < above.right - small && line.right > above.left + small) { above.bottom = line.top = (above.bottom + line.top) / 2; runs.at(-1).push(line) } else runs.push([line])
+  }
+  return runs.map(run => {
+    // A step too small to round would look like a nick, so the two lines share the outer edge, unless that would cover a word.
+    for (let pass = 0; pass < 3; pass++) for (let i = 1; i < run.length; i++) for (const [side, beside, outer] of [['right', 'wordRight', Math.max], ['left', 'wordLeft', Math.min]]) {
+      const a = run[i - 1], b = run[i], edge = outer(a[side], b[side])
+      if (Math.abs(a[side] - b[side]) < small && !(a[side] !== edge && a[beside]) && !(b[side] !== edge && b[beside])) a[side] = b[side] = edge
+    }
+    const all = [...run.flatMap(l => [[l.right, l.top], [l.right, l.bottom]]), ...run.toReversed().flatMap(l => [[l.left, l.bottom], [l.left, l.top]])]
+    const apart = all.filter((p, i) => Math.hypot(p[0] - all[(i + 1) % all.length][0], p[1] - all[(i + 1) % all.length][1]) > .01), round = (list, i) => list[(i + list.length) % list.length]
+    const points = apart.filter((p, i) => { const a = round(apart, i - 1), b = round(apart, i + 1); return !(a[0] === p[0] && p[0] === b[0] || a[1] === p[1] && p[1] === b[1]) })
+    return points.map((p, i) => {
+      const a = round(points, i - 1), b = round(points, i + 1), before = Math.hypot(a[0] - p[0], a[1] - p[1]), after = Math.hypot(b[0] - p[0], b[1] - p[1]), r = Math.min(corner, before / 2, after / 2)
+      const at = (to, far) => [0, 1].map(k => (p[k] + (to[k] - p[k]) / far * r).toFixed(2)).join(' '), out = (p[0] - a[0]) * (b[1] - p[1]) > (p[1] - a[1]) * (b[0] - p[0])
+      return `${i ? 'L' : 'M'}${at(a, before)}A${r.toFixed(2)} ${r.toFixed(2)} 0 0 ${out ? 1 : 0} ${at(b, after)}`
+    }).join('') + 'Z'
+  }).join('')
+}
+
+function installHighlightShape(ctx) {
+  const THREAD = '[data-slot="aui_thread-viewport"]', GROUP = '[data-slot="aui_message-group"]', lit = new Map(), clear = 'rgba(0, 0, 0, 0)', pen = document.createElement('canvas').getContext('2d')
+  let pressed = false, frame = 0
+  // What is selected of one run of words: its lines, and the marks among them (code, links, formulas) that turn with them.
+  // Outside a chat (`own`) a block is whatever is laid out as one, and text may stand in columns, one after the other.
+  const read = (words, range, apart) => {
+    const texts = [], walk = document.createTreeWalker(words, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, n => n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : n.matches(LIT.skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)
+    while (walk.nextNode()) texts.push(walk.currentNode)
+    const own = document.createRange(), blocks = new Map(), laid = apart ? getComputedStyle(words) : null, many = laid && laid.columnCount !== 'auto' ? (words.clientWidth + (parseFloat(laid.columnGap) || 0)) / Number(laid.columnCount) * (words.getBoundingClientRect().width / words.offsetWidth || 1) : 0, edge = many ? words.getBoundingClientRect().left : 0, column = left => many ? Math.floor((left - edge + parseFloat(laid.columnGap) / 2) / many) : 0 /* a letter or a number may hang into the margin */
+    const blockOf = n => { if (!apart) { const b = n.parentElement.closest(LIT.block); return b && words.contains(b) ? b : words } let b = n.parentElement, seen = blocks.get(b); if (!seen) { seen = b; while (seen !== words && /^(inline|contents|ruby)/.test(getComputedStyle(seen).display)) seen = seen.parentElement; blocks.set(b, seen) } return seen }, part = n => [n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : n.length]
+    let chosen = texts.map((node, i) => ({ node, i })).filter(({ node }) => node.data.trim() && range.intersectsNode(node) && (([a, b]) => b > a)(part(node))), some = false
+    // Of a long chapter only what is near the window is drawn, and again as it moves.
+    if (apart && chosen.length > 60) { const by = new Map(), all = chosen.length; chosen = chosen.filter(({ node }) => { const b = blockOf(node); if (!by.has(b)) { const r = b.getBoundingClientRect(); by.set(b, r.bottom > -innerHeight / 4 && r.top < innerHeight * 1.25 && r.right > -innerWidth / 4 && r.left < innerWidth * 1.25) } return by.get(b) }); some = chosen.length < all }
+    if (!chosen.length) return { lines: [], marks: [], quotes: [] }
+    const heights = new Map(), pieces = [], marks = new Map(), quotes = new Map()
+    for (const { node } of chosen) {
+      const [from, to] = part(node), block = blockOf(node); let mark = node.parentElement.closest(LIT.mark); if (mark && !words.contains(mark)) mark = null
+      if (!heights.has(block)) heights.set(block, parseFloat(getComputedStyle(block).lineHeight) || 0)
+      own.setStart(node, from); own.setEnd(node, to)
+      if (mark?.matches('.katex') && marks.has(mark)) continue
+      const whole = mark && (mark.matches('.katex') || own.toString() === mark.textContent), head = node.parentElement.closest('thead')
+      if (mark) marks.set(mark, whole ? 'whole' : 'part')
+      if (head) marks.set(head, 'part')
+      for (const b of whole ? mark.getClientRects() : own.getClientRects()) if (b.width > .5) pieces.push({ left: b.left, right: b.right, middle: (b.top + b.bottom) / 2, half: Math.max(whole && !mark.matches('.katex') ? 0 : apart && heights.get(block) ? b.height * .86 : b.height, heights.get(block)) / 2, block, column: column(b.left), tall: b.height })
+    }
+    // A large first letter reaches over the lines beside it (its own box is not where it is drawn): each of them starts
+    // where it does, and where none of them is selected its part of the line is.
+    if (apart) for (const block of heights.keys()) {
+      const deep = parseFloat(getComputedStyle(block, '::first-letter').initialLetter), i = texts.findIndex(n => blockOf(n) === block && n.data.trim()), node = texts[i], high = heights.get(block); if (!(deep > 1) || !chosen.some(c => c.node === node) || part(node)[0] > node.data.search(/\S/)) continue
+      own.setStart(node, node.data.search(/\S/)); own.setEnd(node, node.data.search(/\S/) + 1); const cap = own.getClientRects()[0], at = pieces.findIndex(p => p.block === block && Math.abs(p.left - cap.left) < 1 && Math.abs(p.right - cap.right) < 60); if (at < 0) continue
+      const { right } = pieces[at], where = pieces[at].column, from = Math.max(cap.left, many ? edge + where * many : block.getBoundingClientRect().left); let line = 0; pieces.splice(at, 1)
+      for (let k = node.data.search(/\S/) + 1; k < node.length && !line; k++) { own.setStart(node, k); own.setEnd(node, k + 1); const b = own.getBoundingClientRect(); if (b.width && b.left >= right - 1) line = (b.top + b.bottom) / 2 }
+      for (let k = 0; line && k < deep; k++) { const middle = line + k * high, beside = pieces.filter(p => p.block === block && p.column === where && Math.abs(p.middle - middle) < high * .4); if (beside.length) beside.sort((a, b) => a.left - b.left)[0].left = from; else pieces.push({ left: from, right, middle, half: high / 2, block, column: where, tall: 0 }) }
+    }
+    // A small raised number (a verse, a note) goes with the line it stands in and does not say where that is.
+    const small = apart ? pieces.filter(p => p.tall && p.tall < heights.get(p.block) * .64 && pieces.some(q => q.block === p.block && q.column === p.column && q.tall > p.tall * 1.3 && Math.abs(q.middle - p.middle) < heights.get(p.block) * .5)) : []; for (const p of small) pieces.splice(pieces.indexOf(p), 1)
+    // Pieces of one block that stand side by side are one line.
+    const lines = []; pieces.sort((a, b) => a.column - b.column || a.middle - b.middle || a.left - b.left)
+    for (const p of pieces) { const line = lines.findLast(l => l.block === p.block && l.column === p.column && Math.abs(l.middle - p.middle) < l.half * .6); if (line) { if (apart && p.tall > line.tall + .5) { line.middle = p.middle; line.tall = p.tall } line.left = Math.min(line.left, p.left); line.right = Math.max(line.right, p.right); line.half = Math.max(line.half, p.half) } else lines.push({ ...p }) }
+    for (const p of small) { const line = lines.filter(l => l.block === p.block && l.column === p.column).sort((a, b) => Math.abs(a.middle - p.middle) - Math.abs(b.middle - p.middle))[0]; if (line) { line.left = Math.min(line.left, p.left); line.right = Math.max(line.right, p.right) } }
+    if (!lines.length) return { lines, marks: [], quotes: [] }
+    // At a line's end there is full room; beside a word that is not selected only what the space there gives.
+    const letter = (node, at) => { own.setStart(node, at); own.setEnd(node, at + 1); return own.getBoundingClientRect() }
+    const side = (dir, { node, i }) => {
+      const at = part(node)[dir < 0 ? 0 : 1], block = blockOf(node), inside = node.data[dir < 0 ? at : at - 1], here = letter(node, dir < 0 ? at : at - 1), line = lines.find(l => l.block === block && l.column === column(here.left) && Math.abs(l.middle - (here.top + here.bottom) / 2) < l.half * .6)
+      let other = node, spot = dir < 0 ? at - 1 : at
+      while (other && (spot < 0 || spot >= other.length)) { i += dir; other = texts[i]; spot = dir < 0 ? (other?.length ?? 0) - 1 : 0; if (other && blockOf(other) !== block) other = null }
+      if (!line || !other) return
+      const b = letter(other, spot); if (!b.width || column(b.left) !== line.column || Math.abs(line.middle - (b.top + b.bottom) / 2) >= line.half * .6) return
+      line[dir < 0 ? 'wordLeft' : 'wordRight'] = true; line[dir < 0 ? 'roomLeft' : 'roomRight'] = /\s/.test(other.data[spot]) ? Math.min(LIT.pad, Math.max(1, b.width - 2)) : /\s/.test(inside) ? 0 : 1
+    }
+    side(-1, chosen[0]); side(1, chosen.at(-1))
+    // The quotation marks of a quoted passage are drawn by the page, not selected: they go with its first and last word.
+    for (const block of new Set(chosen.map(c => blockOf(c.node)))) for (const [part, name, dir] of [['::before', 'open', -1], ['::after', 'close', 1]]) {
+      const look = getComputedStyle(block, part); if (!block.closest('blockquote') || !/quote/.test(look.content)) continue
+      const mine = lines.filter(l => l.block === block), line = dir < 0 ? mine[0] : mine.at(-1), own = texts.filter(n => blockOf(n) === block && n.data.trim()), edge = dir < 0 ? own[0] : own.at(-1)
+      if (!line || line[dir < 0 ? 'wordLeft' : 'wordRight'] || !chosen.some(c => c.node === edge)) continue
+      pen.font = `${look.fontStyle} ${look.fontWeight} ${look.fontSize} ${look.fontFamily}`; const wide = pen.measureText(dir < 0 ? '“' : '”').width
+      if (dir < 0) line.left -= wide; else line.right += wide
+      quotes.set(block, `${quotes.get(block) ?? ''} ${name}`)
+    }
+    return { lines, marks: [...marks], quotes: [...quotes], some }
+  }
+  const unmark = entry => { for (const [m] of entry.marks) m.removeAttribute('data-pm-lit-mark'); for (const [q] of entry.quotes) q.removeAttribute('data-pm-lit-quotes') }
+  const drop = (words, entry) => { unmark(entry); entry.layer.remove(); sizes.unobserve(words); sizes.unobserve(entry.beside); words.removeAttribute('data-pm-lit'); lit.delete(words); if (entry.own) { sizes.unobserve(entry.home); for (const s of words.querySelectorAll('[data-pm-square]')) s.removeAttribute('data-pm-square'); if (!lit.size) turns.disconnect() } if (![...lit.values()].some(e => e.home === entry.home)) { entry.home.removeAttribute('data-pm-lit-home'); entry.home.removeAttribute('data-pm-lit-own') } }
+  // Hermes cuts off what passes under a pinned message; the layer is as tall as its reply, so the same cut fits it.
+  const clip = ({ layer, beside, home }) => { if (beside === home) return; const cut = beside.hasAttribute('data-sticky-prompt-clip'); layer.style.setProperty('--sticky-prompt-clip', cut ? beside.style.getPropertyValue('--sticky-prompt-clip') : ''); layer.toggleAttribute('data-sticky-prompt-clip', cut) }
+  const placeOf = words => { const bubble = words.closest('.composer-human-message'); if (bubble) return { home: bubble, beside: bubble }; const home = words.closest('[data-slot="aui_turn-pair"]') ?? words.closest(GROUP); let beside = words; while (beside.parentElement && beside.parentElement !== home) beside = beside.parentElement; return home ? { home, beside } : null }
+  // Words outside a chat: those the selection is in, the outermost box of each. Code by the line and what scrolls stay plain.
+  const others = (range, root) => {
+    const outer = root.closest(LIT.also) ? [root] : [...root.querySelectorAll(LIT.also)].filter(w => range.intersectsNode(w)), all = new Set()
+    for (let w of outer) { w = w.closest(LIT.also); for (let up = w; up; up = up.parentElement?.closest(LIT.also)) w = up; if (!w.closest(THREAD) && !w.closest('[contenteditable="true"]')) all.add(w) }
+    return [...all].filter(w => { const s = getComputedStyle(w), b = w.getBoundingClientRect(); return b.width && b.bottom > 0 && b.top < innerHeight && !/mono/i.test(s.fontFamily) && !w.closest('pre') && !(/auto|scroll/.test(s.overflow) && (w.scrollHeight > w.clientHeight + 1 || w.scrollWidth > w.clientWidth + 1)) })
+  }
+  // What has a ground of its own, or scrolls, among such words would hide the shape or leave it behind.
+  const square = (words, range) => {
+    const seen = new Map([[words, false]]), odd = e => { if (seen.has(e)) return seen.get(e); const s = getComputedStyle(e), is = e.matches(LIT.aside) || !e.matches(LIT.mark) && (s.backgroundColor !== clear || s.backgroundImage !== 'none') || /auto|scroll/.test(s.overflow) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) || /fixed|sticky/.test(s.position); if (is) e.setAttribute('data-pm-square', ''); else e.removeAttribute('data-pm-square'); const got = odd(e.parentElement) || is; seen.set(e, got); return got }
+    const walk = document.createTreeWalker(range.commonAncestorContainer.nodeType === 1 && words.contains(range.commonAncestorContainer) ? range.commonAncestorContainer : words, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) if (walk.currentNode.data.trim() && range.intersectsNode(walk.currentNode)) odd(walk.currentNode.parentElement)
+  }
+  const draw = again => {
+    const selection = getSelection(), range = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null, root = range && (range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)
+    const near = r => r.bottom > -innerHeight / 4 && r.top < innerHeight * 1.25, seen = new Map()
+    const inside = root && /^arcadia-theme(-accent-|$)/.test(document.documentElement.dataset.hermesTheme ?? '') ? root.closest(LIT.words) ? [root.closest(LIT.words)] : [...root.closest(THREAD) ? (root.closest(GROUP) ? [root.closest(GROUP)] : root.querySelectorAll(GROUP)) : root.querySelectorAll(`${THREAD} ${GROUP}`)].filter(g => range.intersectsNode(g) && near(g.getBoundingClientRect())).flatMap(g => [...g.querySelectorAll(LIT.words)]).filter(w => range.intersectsNode(w)) : [], outside = new Set(root && /^arcadia-theme(-accent-|$)/.test(document.documentElement.dataset.hermesTheme ?? '') && !root.closest(THREAD) ? others(range, root) : [])
+    // All that is measured first, then all that is written.
+    for (const words of [...inside, ...outside]) {
+      const own = outside.has(words), had = lit.get(words), key = [range.startContainer, range.startOffset, range.endContainer, range.endOffset].map((v, i, a) => words.contains(a[i & 2]) ? v : null)
+      if (had && !again && !had.some && had.key.every((v, i) => v === key[i])) { seen.set(words, null); continue }
+      if (!own && (!words.closest(THREAD) || words.parentElement.closest(LIT.words))) continue
+      const place = had ?? (own ? { home: words.parentElement, beside: words, own } : placeOf(words)); if (!place) continue
+      if (own) square(words, range)
+      // Words in a box that scrolls by itself would move away from their shape.
+      let box = words, scrolls = false; while (box !== place.beside) { if (box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY)) scrolls = true; box = box.parentElement }
+      if (scrolls) continue
+      const wide = own ? [] : [...words.querySelectorAll('table')].map(t => t.parentElement).filter(t => t !== words && t.scrollWidth > t.clientWidth + 1); if (!own) for (const t of words.querySelectorAll('[data-pm-square]')) if (!wide.includes(t)) t.removeAttribute('data-pm-square'); for (const t of wide) t.setAttribute('data-pm-square', '')
+      const found = read(words, range, own); if (!found.lines.length) continue
+      const b = place.beside.getBoundingClientRect(), h = place.home.getBoundingClientRect(), scale = b.width / place.beside.offsetWidth || 1, border = place.home.clientLeft, over = place.home.clientTop, scrolled = place.home.scrollTop
+      const x = v => (v - b.left) / scale, y = v => (v - b.top) / scale + (place.home === place.beside ? scrolled - over : 0)
+      seen.set(words, { ...place, ...found, key, box: place.home === place.beside ? [0, 0, place.home.clientWidth, place.home.clientHeight] : [(b.left - h.left) / scale - border - 8 + (own ? place.home.scrollLeft : 0), (b.top - h.top) / scale - over + (own ? scrolled : 0), b.width / scale + 16, b.height / scale], path: highlightPath(found.lines.map(l => ({ ...l, left: x(l.left) - (l.roomLeft ?? LIT.pad) + (place.home === place.beside ? -border : 8), right: x(l.right) + (l.roomRight ?? LIT.pad) + (place.home === place.beside ? -border : 8), top: y(l.middle - l.half * scale), bottom: y(l.middle + l.half * scale) }))) })
+    }
+    for (const [words, entry] of [...lit]) if (!seen.has(words) || !words.isConnected) drop(words, entry)
+    for (const [words, next] of seen) {
+      if (!next) { clip(lit.get(words)); continue }
+      let entry = lit.get(words)
+      if (entry) unmark(entry)
+      else {
+        const layer = document.createElement('div'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); layer.className = 'pm-lit'; layer.setAttribute('aria-hidden', 'true'); svg.append(document.createElementNS(svg.namespaceURI, 'path')); layer.append(svg)
+        entry = { layer }; lit.set(words, entry); next.home.setAttribute('data-pm-lit-home', next.own && getComputedStyle(next.home).position !== 'static' ? 'placed' : ''); if (next.own) { next.home.setAttribute('data-pm-lit-own', ''); sizes.observe(next.home); turns.observe(next.beside, { attributes: true, attributeFilter: ['style'] }) } next.home.append(layer); words.setAttribute('data-pm-lit', ''); sizes.observe(words); sizes.observe(next.beside)
+      }
+      Object.assign(entry, next); const [left, top, width, height] = next.box
+      Object.assign(entry.layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` }); entry.layer.firstChild.firstChild.setAttribute('d', next.path)
+      for (const [m, how] of next.marks) m.setAttribute('data-pm-lit-mark', how); for (const [q, which] of next.quotes) q.setAttribute('data-pm-lit-quotes', which.trim()); clip(entry)
+    }
+  }
+  const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw() }) }
+  const sizes = new ResizeObserver(() => { if (lit.size) draw(true) })
+  // A book turns its pages by moving the text: the shape is drawn anew before that is seen.
+  const turns = new MutationObserver(() => { if (lit.size) draw(true) })
+  // A drag is followed in the frame that shows it, so no word turns black before there is white behind it.
+  const on = [['pointerdown', () => { pressed = true; soon() }], ['pointermove', () => { if (pressed) soon() }], ['pointerup', () => { pressed = false; soon() }], ['pointercancel', () => { pressed = false; soon() }], ['scroll', () => { if (pressed || lit.size) soon() }]]
+  for (const [type, run] of on) window.addEventListener(type, run, { capture: true, passive: true })
+  const changed = () => draw(); document.addEventListener('selectionchange', changed)
+  ctx.onDispose(() => { cancelAnimationFrame(frame); sizes.disconnect(); turns.disconnect(); for (const [type, run] of on) window.removeEventListener(type, run, true); document.removeEventListener('selectionchange', changed); for (const [words, entry] of [...lit]) drop(words, entry) })
+}
+
+// The Projects list, by rank: a project's name leads, and what is in it is one quieter list under the name. All of that has
+// one row (28px, the same corner and fill), one size and one starting line; a mark (the plus, the branch, the dots) stands
+// on one axis under the first letter, its words in a second column. White is for the project one is in, the chat that is
+// open, and what is pointed at.
+const SIDE = `${T} [data-tour="sessions-sidebar"]`, IN = `${SIDE} [data-sessions-project]`, STEM = '> div:first-of-type span[aria-hidden="true"][class~="font-mono"]'
+const projectsCss = `
+${IN} [data-project-name] > span, ${SIDE} [data-sessions-mode] [data-new-row] button > span:last-child, ${SIDE} [data-pj-open][data-pj-open][data-pj-open] { font-size: var(--pm-type-row); font-family: var(--pm-field-font); }
+${IN}:not([data-current]) [data-project-name]:not(:hover, :focus-visible) > span { color: #c4c4c4; }
+${IN}:has([aria-expanded="true"]):not(:last-child) { margin-bottom: 8px; }
+
+${IN} :is(.row-hover, [data-new-row], div:has(> .group\\/more)) { height: 28px; min-height: 28px; border-radius: 8px; corner-shape: var(--pm-corner-shape, round); }
+${IN} :is([data-new-row], div:has(> .group\\/more)):hover, ${IN} .row-hover:hover { background: #1a1a1b; }
+${SIDE} [data-sessions-mode] [data-sessions-project] [data-new-row] { margin: 0 0 1px 24px; }
+${IN} .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) { height: 28px; min-height: 0; padding: 0 4px 0 8px; }
+${IN} .row-hover > div:first-of-type:not([class~="flex-col"]) ~ [data-row-actions] { height: 28px; padding: 1px 10px 0 0; }
+${IN} .row-hover [data-slot="row-button"] .hover-marquee { top: 0; font-size: var(--pm-type-note); font-family: var(--pm-field-font); }
+${IN} .row-hover:not(:hover, [class~="bg-(--ui-row-active-background)"]) [data-slot="row-button"] .hover-marquee { color: #b4b4b4; }
+${IN} .row-hover :is([data-row-actions] span[class~="whitespace-nowrap"], .session-row-tail, time) { font-size: 11px; line-height: 16px; font-family: var(--pm-field-font); }
+/* The model's line has no room in this row; the preview beside a chat pointed at says it. */
+${IN} .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > span[class~="mt-0.5"] { display: none; }
+${IN} .row-hover:is(:hover, :focus-within) > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > [data-slot="row-button"]:has(~ span.mt-0\\.5) { translate: none; }
+
+${IN} > [class~="pl-8"][class~="text-xs"] { padding-block: 0; line-height: 28px; } /* No chats yet */
+
+/* Its first and last row: New session, and Show all. */
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more) { gap: 0; padding: 0 8px; }
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more) > span:first-child { display: flex; justify-content: center; align-items: center; width: 9px; height: 16px; margin: 0 9px 0 0; }
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more) > span:first-child > span { flex: none; width: 16px; }
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more) > span:last-child { font-size: var(--pm-type-note); font-family: var(--pm-field-font); text-decoration: none; }
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more):not(:hover, :focus-visible) > span:is(:first-child > span, :last-child) { color: #8c8c8c; }
+${SIDE} [data-sessions-mode] [data-sessions-project] :is([data-new-row] button, .group\\/more):is(:hover, :focus-visible) > span:is(:first-child > span, :last-child) { color: #fff; }
+
+/* The branch from a chat to those under it is drawn, not typed: one line down and a round turn to each name, in one solid
+   grey on whole pixels, so nothing shows where its pieces meet. A chat under another starts after the line, with its fill. */
+${SIDE} .row-hover ${STEM} { display: none; }
+${SIDE} .row-hover:has(${STEM}) { margin-left: 20px; }
+${SIDE} .row-hover > div:is(div):first-of-type:first-of-type[class~="pl-3.5"]:not([class~="flex-col"]) { padding-left: 6px; }
+${SIDE} .row-hover > div:first-of-type[class~="pl-3.5"]:not([class~="flex-col"]) > :is(span[class~="size-3.5"], [data-reorder-handle]):first-child { position: absolute; inset-block: 0; left: -21px; width: 12px; height: auto; }
+/* A chat's dot (finished and not read, waiting) stands under the projects' arrows, clear of the fill, the words and the
+   branch, on one line for every chat whether it hangs under another or not. */
+${IN} .row-hover > div:first-of-type:not([class~="flex-col"]):not([class~="pl-3.5"]) > :is(span[class~="size-3.5"], [data-reorder-handle]):first-child { left: -14px; }
+${IN} .row-hover > div:first-of-type[class~="pl-3.5"]:not([class~="flex-col"]) > :is(span[class~="size-3.5"], [data-reorder-handle]):first-child { left: -34px; }
+${SIDE} .row-hover:has(${STEM})::before {
+  content: ""; position: absolute; z-index: 1; pointer-events: none; left: -8px; top: -5px; width: 7px; height: calc(50% + 5px);
+  border: solid #444; border-width: 0 0 1px 1px; border-end-start-radius: 5px;
+}
+${SIDE} .row-hover:has(${STEM}):has(+ .row-hover ${STEM})::after { content: ""; position: absolute; z-index: 1; pointer-events: none; left: -8px; top: -1px; bottom: 0; width: 1px; background: #444; }
+${SIDE} .row-hover:is(:hover, [class~="bg-(--ui-row-active-background)"], [data-working="true"]):not(:has(${STEM})) + .row-hover:has(${STEM})::before { top: 0; height: 50%; }
 `
 
 // Every menu, one look: the app's own menus and the browser's dropdown lists.
@@ -2822,7 +3069,7 @@ export default {
       name: 'arcadia-theme', label: 'Arcadia',
       description: 'Michelangelus text, Rockwell sidebars and a black workspace. Based on the MIT-licensed T3 Code theme.',
       colors, darkColors: colors, typography, terminal: terminalPalette, darkTerminal: terminalPalette,
-      customCSS: css + squircleCss + mediaShellCss + composerCss + rowCardCss + readingCss + kanbanCss + artifactCatalogCss + scheduledJobsCss + decisionCss + statusbarCss + terminalCss + motionCss + calmCss + menusCss + selectionCss + (OPTIONS.wallpaper ? wallpaperCss : '')
+      customCSS: css + squircleCss + mediaShellCss + composerCss + rowCardCss + readingCss + kanbanCss + artifactCatalogCss + scheduledJobsCss + decisionCss + statusbarCss + terminalCss + motionCss + calmCss + menusCss + selectionCss + projectsCss + (OPTIONS.wallpaper ? wallpaperCss : '')
     } })
     // The right sidebar shows the same model name as the chat input.
     globalThis.pmModelLabel = t3ModelLabel
@@ -2830,6 +3077,7 @@ export default {
     installModelLabel(ctx, sdk)
     installRowCard(ctx, sdk)
     installLayoutPrefs(ctx, sdk)
+    installHighlightShape(ctx)
     // One-keystroke way back to the stock look: no file surgery needed.
     ctx.register({ id: 'pm-default-theme', area: PALETTE_AREA, data: {
       id: 'michelangelus.default',

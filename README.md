@@ -68,7 +68,7 @@ An open-source version of artifacts. (It was called Meadows in 1.1.0 and Arcadia
 - **Open** it from the card under the reply, or from **Artifacts** in the sidebar (with Sessions navigation on, the folder icon at its foot). **Code** shows its HTML, which you can edit; **Phone**, **Tablet** and **Full** show it at that width, where there is room for them.
 - In the classic interface its row stands in for Hermes's own **Artifacts**, a list of the images and files from your chats. That page is still in the command menu (**⌘K**), and its row comes back when you turn this plugin off.
 - **Point**: click a part of the page, say what should change, and that goes into the message box. Nothing is sent until you send it.
-- **Edit with Hermes** starts a message about the site. A new version takes the old one's place on screen.
+- **Edit with Hermes** starts a message about the site. While Hermes works, an open site follows along: each step that changes the page is shown as a **Draft**, and holding the half-filled square shows the page as it was. The finished version then takes its place. What you have typed in a page is never covered.
 - **History** keeps every version, and restores one as a new version.
 - A site can remember what you enter, fetch public data on a schedule, and show your own Google Calendar, Gmail, Tasks or a Sheet once you allow exactly that.
 - Docs, folders, EPUB books with a reader, films with their versions, and any other file live there too.
@@ -100,7 +100,7 @@ A page for each project in Hermes: its name, its chats, and what they should kno
 
 **New project**, on the Projects page and in the command menu (**⌘K**), is the project's page before it exists: type the name where it will stand, say what the project is about, and add a folder if you have one.
 
-Each new project gets a figure from an old painting, picked by its name. The button at the right of the line shows all 24 to choose from, or takes the figure away. In a new chat in the project the same figure stands with the greeting. Projects you already have keep the figure they have, or none.
+Each new project gets a figure from an old painting, picked by its name. To choose it yourself, scroll: a wheel at the right turns through all 24. On the project's page, the button at the right of the line changes the figure or takes it away. In a new chat in the project the same figure stands with the greeting. Projects you already have keep the figure they have, or none.
 
 Open Projects from the first row of the sidebar's project list or from the command menu. It works in the default profile. Everything is kept in `~/.hermes/pm-projects`, and nothing is written into the project's own folder. A new project without a folder gets an empty one in `~/Projects`.
 

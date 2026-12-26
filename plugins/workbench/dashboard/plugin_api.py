@@ -457,6 +457,7 @@ def _drive_capabilities() -> dict:
     if 'drive.files.v1' in caps and _is_default_profile(_home()):
         caps.append('drive.sites.v1')
         caps.append('drive.sites.live.v1')
+        caps.append('drive.sites.draft.v1')
         caps.append('drive.videos.v1')
     info['capabilities'] = caps
     return info
@@ -2209,7 +2210,17 @@ def drive_site(file_id: str):
 
 @router.post('/drive/files/{file_id}/site/read')
 def drive_site_read(file_id: str, body: dict = Body(...)):
-    return _site_call('drive.site.read', file_id, lambda sites: sites.read(file_id, body.get('path')))
+    draft = body.get('draft') is True
+    return _site_call('drive.site.read', file_id, lambda sites: sites.read(file_id, body.get('path'), _drive().require_file(file_id)['headVersion'] if draft else None))
+
+
+# What Hermes is changing, for a page that is open (sites_store.py): which release is published, and whether the draft differs.
+@router.get('/drive/files/{file_id}/site/draft')
+def drive_site_draft(file_id: str):
+    def run(sites):
+        page = _drive().get_file(file_id)
+        return sites.draft(file_id, page['file']['headVersion'], page['text'])
+    return _site_call('drive.site.draft', file_id, run)
 
 
 @router.get('/drive/files/{file_id}/site/state')

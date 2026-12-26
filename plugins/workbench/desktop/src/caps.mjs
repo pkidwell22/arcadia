@@ -16,6 +16,7 @@ export const CAP = {
   driveFiles:'drive.files.v1',
   driveSpaces:'drive.spaces.v1',
   driveSitesLive:'drive.sites.live.v1',   // a site can ask to read accounts (site-live.mjs)
+  driveSitesDraft:'drive.sites.draft.v1', // what Hermes is changing in a site can be shown before it is published (site-draft.mjs)
   driveDates:'drive.dates.v1',     // Artifacts knows when a thing was made, changed and last opened, and lists by each
   driveVideos:'drive.videos.v1',   // films: streamed, versioned, and watched while they render (video-view.mjs)
   driveSites:'drive.sites.v1'      // a page in Artifacts can have a folder of its own (site-broker.mjs)

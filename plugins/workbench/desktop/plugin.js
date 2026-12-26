@@ -623,7 +623,10 @@ function createDriveApi(api) {
     deleteFile: (fileId) => afterWrite(api.del(`/drive/files/${enc(fileId)}`)),
     // The folder a site's page belongs to (site-broker.mjs), or null. Its files and saved state are never cached here.
     site: (fileId) => cachedGet("site:" + String(fileId), false, () => api.get(`/drive/files/${enc(fileId)}/site`)).then((out) => out?.site ?? null),
-    siteRead: (fileId, path) => api.post(`/drive/files/${enc(fileId)}/site/read`, { path }),
+    // draft: from the folder Hermes is changing, not from what is published. siteDraft → {release, stamp}: the release that is
+    // published, and a stamp of that folder when it differs, else null. Never cached.
+    siteRead: (fileId, path, draft = false) => api.post(`/drive/files/${enc(fileId)}/site/read`, draft ? { path, draft: true } : { path }),
+    siteDraft: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/draft`),
     // Data of the owner's accounts for a site (dashboard/sites_live.py). Never cached here.
     siteLive: (fileId) => api.get(`/drive/files/${enc(fileId)}/site/live`),
     siteLiveDecide: (fileId, hash, allow) => api.put(`/drive/files/${enc(fileId)}/site/live`, { hash, allow }),
@@ -987,10 +990,42 @@ function pointWords({ lead, point, where, note, draft = "" }) {
 ${line2}`;
 }
 
+// ../../_shared/frame-selection.mjs
+var frameSelection = function() {
+  const sheet = new CSSStyleSheet();
+  let on = false;
+  const look2 = () => {
+    const selection = document.getSelection(), node = selection?.anchorNode, at = node?.nodeType === 1 ? node : node?.parentElement;
+    if (!at) return;
+    if (!on) {
+      if (getComputedStyle(at, "::selection").backgroundColor !== "rgba(0, 0, 0, 0)") return;
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      on = true;
+    }
+    const [r, g, b] = (getComputedStyle(at).color.match(/[\d.]+/g) ?? [255, 255, 255]).map(Number), light = r * 0.3 + g * 0.59 + b * 0.11 > 110;
+    if (look2.light === light) return;
+    look2.light = light;
+    sheet.replaceSync(`*::selection{background-color:rgb(${light ? "255 255 255" : "0 0 0"}/.996);color:${light ? "#000" : "#fff"};text-shadow:none}:is(img,svg,video,canvas)::selection{background-color:rgb(${light ? "255 255 255" : "0 0 0"}/.35)}`);
+  };
+  document.addEventListener("selectstart", () => setTimeout(look2), true);
+  document.addEventListener("selectionchange", look2);
+};
+var SELECTION_TAG = `<script>(${frameSelection.toString()})()<\/script>`;
+
 // src/site-script.mjs
 function siteScript(page) {
   const waiting2 = /* @__PURE__ */ new Map(), urls = /* @__PURE__ */ new Map(), channel = new MessageChannel(), port = channel.port1;
   let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
+  const sheets = [];
+  let broken = false;
+  if (page.draft) {
+    window.addEventListener("error", () => {
+      broken = true;
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      if (event.reason?.code !== "read_only") broken = true;
+    });
+  }
   port.onmessage = ({ data }) => {
     if (data?.audio) {
       if (heard) heard(data.audio);
@@ -1111,8 +1146,9 @@ function siteScript(page) {
         if (el.getAttribute("src") === value) el.src = made;
       }, () => {
       });
-    } else if (el.matches("link[rel~=stylesheet][href]") && relative(el.getAttribute("href"))) style(resolve(el.getAttribute("href")), el).catch(() => {
-    });
+    } else if (el.matches("link[rel~=stylesheet][href]") && relative(el.getAttribute("href"))) sheets.push(style(resolve(el.getAttribute("href")), el).catch(() => {
+      broken = true;
+    }));
   };
   const all = "img[src],video[src],audio[src],source[src],link[rel~=stylesheet][href]";
   new MutationObserver((rows) => {
@@ -1126,8 +1162,13 @@ function siteScript(page) {
   }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
   document.addEventListener("DOMContentLoaded", async () => {
     for (const el of document.querySelectorAll("script[src]")) if (relative(el.getAttribute("src"))) await run2(resolve(el.getAttribute("src")), el.type).catch(() => {
+      broken = true;
     });
-    if (page.hash) document.getElementById(page.hash.slice(1))?.scrollIntoView();
+    if (page.draft) void Promise.all(sheets).then(() => setTimeout(() => {
+      const empty = !document.body?.innerText.trim() && !document.body?.querySelector("img,svg,canvas,video");
+      parent.postMessage({ hermesDraft: broken || empty ? "broken" : "ready" }, "*");
+    }, 250));
+    if (page.hash && !page.kept) document.getElementById(page.hash.slice(1))?.scrollIntoView();
   });
   document.addEventListener("click", (event) => {
     const link2 = event.target.closest?.("a[href]");
@@ -1165,8 +1206,8 @@ async function videoSource(path, { connectionId = "local", profile = "default" }
   return `hermes-media://remote/${file}?connectionId=${encodeURIComponent(connectionId)}&profile=${encodeURIComponent(profile)}`;
 }
 function clock(seconds3) {
-  const all = Math.max(0, Math.round(Number(seconds3) || 0)), h38 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
-  return h38 ? `${h38}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+  const all = Math.max(0, Math.round(Number(seconds3) || 0)), h39 = Math.floor(all / 3600), m = Math.floor(all / 60) % 60, s = String(all % 60).padStart(2, "0");
+  return h39 ? `${h39}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 function timeLeft(seconds3) {
   if (typeof seconds3 !== "number" || !Number.isFinite(seconds3)) return null;
@@ -1252,8 +1293,8 @@ var JUMP_TAG = `<script>(${(function() {
     else location.hash = href;
   });
 }).toString()})()<\/script>`;
-var placeTag = (y) => `<script>(${(function(from) {
-  let told = 0, wanted = from;
+var placeTag = (y, hash) => `<script>(${(function(from, hash2) {
+  let told = 0, wanted = from || hash2 ? from : null;
   const tell = () => {
     told = 0;
     parent.postMessage({ hermesPlace: Math.round(window.scrollY) }, "*");
@@ -1261,20 +1302,54 @@ var placeTag = (y) => `<script>(${(function(from) {
   window.addEventListener("scroll", () => {
     told = told || setTimeout(tell, 120);
   }, { passive: true });
-  if (!wanted) return;
+  window.addEventListener("message", (event) => {
+    if (event.source === parent && Number.isFinite(event.data?.hermesPlaceTo)) {
+      wanted = null;
+      window.scrollTo({ top: event.data.hermesPlaceTo, behavior: "instant" });
+    }
+  });
+  let address = null, asked = 0, typed = false;
+  const fields = /* @__PURE__ */ new Set();
+  const where = () => {
+    asked = 0;
+    const now = document.querySelector('a[aria-current="page"][href^="#"]')?.getAttribute("href") ?? location.hash;
+    if (now !== address) {
+      address = now;
+      parent.postMessage({ hermesAddress: now }, "*");
+    }
+    for (const el of fields) if (!el.isConnected || !el.isContentEditable && (el.value === "" || el.value === el.defaultValue)) fields.delete(el);
+    if (typed !== fields.size > 0) {
+      typed = !typed;
+      parent.postMessage({ hermesTyped: typed }, "*");
+    }
+  };
+  const look2 = () => {
+    asked = asked || setTimeout(where, 60);
+  };
+  for (const type of ["load", "hashchange", "click", "keyup"]) window.addEventListener(type, look2);
+  window.addEventListener("input", (event) => {
+    const el = event.target;
+    if (event.isTrusted && (el.isContentEditable || el.matches?.("textarea,input:not([type=checkbox],[type=radio],[type=range],[type=color])"))) {
+      fields.add(el);
+      look2();
+    }
+  }, true);
+  if (hash2) location.hash = hash2;
+  new MutationObserver(look2).observe(document, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
+  if (wanted === null) return;
   const stop = () => {
-    wanted = 0;
+    wanted = null;
   }, until = Date.now() + 3e3;
   for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) window.addEventListener(type, stop, { once: true, passive: true });
   const go = () => {
-    if (!wanted || Date.now() > until) return;
+    if (wanted === null || Date.now() > until) return;
     window.scrollTo({ top: wanted, behavior: "instant" });
     if (Math.abs(window.scrollY - wanted) > 2 || document.readyState !== "complete") setTimeout(go, 60);
   };
   document.addEventListener("DOMContentLoaded", go);
-}).toString()})(${Math.max(0, Math.round(Number(y) || 0))})<\/script>`;
+}).toString()})(${Math.max(0, Math.round(Number(y) || 0))},${JSON.stringify(hash).replace(/</g, "\\u003c")})<\/script>`;
 function siteFrameProps(text, title, page = null, place = null) {
-  const extra = JUMP_TAG + (place === null || page?.nonce ? "" : placeTag(place) + POINT_TAG) + (page ? siteTag(page) : "");
+  const extra = JUMP_TAG + SELECTION_TAG + (place === null || page?.nonce ? "" : placeTag(place, page?.kept ? page.hash : "") + POINT_TAG) + (page ? siteTag(page) : "");
   return { sandbox: PAGE_SANDBOX, referrerPolicy: "no-referrer", srcDoc: page?.nonce ? sealedDocument(text, extra, page.nonce, pageColor(text)) : pageDocument(text, extra), title: String(title || "Site") };
 }
 var REASONS = { upload: "Uploaded", create: "Uploaded", restore: "Restored", proposal: "Applied a proposed change", edit: "Edited" };
@@ -1363,7 +1438,7 @@ function createSiteShows({ drive, audio }) {
 // src/index.mjs
 import { host as appHost, PALETTE_AREA } from "@hermes/plugin-sdk";
 import * as sdk3 from "@hermes/plugin-sdk";
-import { createElement as h37, useCallback as useCallback13, useEffect as useEffect29, useLayoutEffect as useLayoutEffect16, useMemo as useMemo19, useRef as useRef27, useState as useState30 } from "react";
+import { createElement as h38, useCallback as useCallback13, useEffect as useEffect30, useLayoutEffect as useLayoutEffect17, useMemo as useMemo20, useRef as useRef28, useState as useState31 } from "react";
 
 // src/ask-rail.mjs
 import { host, writeClipboardText } from "@hermes/plugin-sdk";
@@ -1729,6 +1804,7 @@ var ICONS = {
   // An arrow on a corner of a frame: pointing at a part of a page.
   point: () => line("M8.25 8.25l8 3-3.4 1.6-1.6 3.4z", "M6.25 13.75h-2.5v-10h12.5v3.5"),
   // A window with its right side taken: the side panel.
+  before: () => svg(stroke("M3.25 4.25h13.5v11.5H3.25z"), h("path", { d: "M10 4.25h6.75v11.5H10z", fill: "currentColor", stroke: "none" })),
   beside: () => svg(stroke("M3.25 4.25h13.5v11.5H3.25z"), stroke("M11.25 4.25v11.5")),
   open: () => line("M8.5 4.75H4.75v10.5h10.5V11.5", "M11.5 3.75h4.75V8.5", "M16 4l-6.5 6.5"),
   // Books: a marker pen over a stroke (keep a passage), a note with a folded corner (a written remark), and a
@@ -2054,6 +2130,8 @@ var CAP = {
   driveSpaces: "drive.spaces.v1",
   driveSitesLive: "drive.sites.live.v1",
   // a site can ask to read accounts (site-live.mjs)
+  driveSitesDraft: "drive.sites.draft.v1",
+  // what Hermes is changing in a site can be shown before it is published (site-draft.mjs)
   driveDates: "drive.dates.v1",
   // Artifacts knows when a thing was made, changed and last opened, and lists by each
   driveVideos: "drive.videos.v1",
@@ -2543,7 +2621,7 @@ function parseInline(source, depth = 0) {
   return out;
 }
 var plainText = (nodes) => (nodes ?? []).map((node) => node.type === "text" || node.type === "code" ? node.text : node.type === "break" ? " " : plainText(node.children)).join("");
-function renderMarkdown(blocks, h38, options = {}) {
+function renderMarkdown(blocks, h39, options = {}) {
   const { refs = [], onExternal, renderRef } = options;
   let serial = 0;
   const key = () => `m${serial++}`;
@@ -2555,10 +2633,10 @@ function renderMarkdown(blocks, h38, options = {}) {
         const lead = renderRef && next?.type === "link" && classifyLink(next.href, refs).kind === "ref";
         out.push(lead ? node.text.replace(/related (?:artifact|document):\s*$/i, "") : node.text);
       } else if (node.type === "break") out.push(" ");
-      else if (node.type === "code") out.push(h38("code", { key: key(), className: "wb-md__code" }, node.text));
-      else if (node.type === "strong") out.push(h38("strong", { key: key() }, ...inline(node.children)));
-      else if (node.type === "emphasis") out.push(h38("em", { key: key() }, ...inline(node.children)));
-      else if (node.type === "strike") out.push(h38("del", { key: key() }, ...inline(node.children)));
+      else if (node.type === "code") out.push(h39("code", { key: key(), className: "wb-md__code" }, node.text));
+      else if (node.type === "strong") out.push(h39("strong", { key: key() }, ...inline(node.children)));
+      else if (node.type === "emphasis") out.push(h39("em", { key: key() }, ...inline(node.children)));
+      else if (node.type === "strike") out.push(h39("del", { key: key() }, ...inline(node.children)));
       else if (node.type === "link") {
         const link2 = classifyLink(node.href, refs), label = plainText(node.children);
         if (link2.kind === "ref" && renderRef) out.push(renderRef(link2.ref, label, key()));
@@ -2567,7 +2645,7 @@ function renderMarkdown(blocks, h38, options = {}) {
             event.preventDefault();
             onExternal(link2.href);
           };
-          out.push(h38("a", {
+          out.push(h39("a", {
             key: key(),
             className: "wb-md__link",
             role: "link",
@@ -2579,36 +2657,36 @@ function renderMarkdown(blocks, h38, options = {}) {
               if (event.key === "Enter") open2(event);
             }
           }, ...inline(node.children)));
-        } else out.push(h38("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
+        } else out.push(h39("span", { key: key(), className: "wb-md__inert", "data-inert-link": "" }, ...inline(node.children)));
       }
     });
     return out;
   };
   const block = (node) => {
-    if (node.type === "heading") return h38(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
-    if (node.type === "paragraph") return h38("p", { key: key() }, ...inline(node.children));
-    if (node.type === "code") return h38("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h38("code", null, node.text));
-    if (node.type === "rule") return h38("hr", { key: key() });
-    if (node.type === "quote") return h38("blockquote", { key: key() }, ...node.children.map(block));
-    if (node.type === "list") return h38(
+    if (node.type === "heading") return h39(`h${Math.min(6, node.level + 1)}`, { key: key(), className: `wb-md__h wb-md__h${node.level}` }, ...inline(node.children));
+    if (node.type === "paragraph") return h39("p", { key: key() }, ...inline(node.children));
+    if (node.type === "code") return h39("pre", { key: key(), className: "wb-md__pre", "data-lang": node.lang || void 0 }, h39("code", null, node.text));
+    if (node.type === "rule") return h39("hr", { key: key() });
+    if (node.type === "quote") return h39("blockquote", { key: key() }, ...node.children.map(block));
+    if (node.type === "list") return h39(
       node.ordered ? "ol" : "ul",
       { key: key(), start: node.ordered && node.start !== 1 ? node.start : void 0 },
       ...node.items.map((item) => {
         const tight = item.children.length === 1 && item.children[0].type === "paragraph";
         const body = tight ? inline(item.children[0].children) : item.children.map(block);
-        return h38(
+        return h39(
           "li",
           { key: key(), className: item.checked === null ? void 0 : "wb-md__task" },
-          ...item.checked === null ? [] : [h38("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
+          ...item.checked === null ? [] : [h39("span", { key: key(), className: "wb-md__box", role: "img", "aria-label": item.checked ? "Done" : "Not done" }, item.checked ? "\u2713" : "")],
           ...body
         );
       })
     );
-    if (node.type === "table") return h38("div", { key: key(), className: "wb-md__tablewrap" }, h38(
+    if (node.type === "table") return h39("div", { key: key(), className: "wb-md__tablewrap" }, h39(
       "table",
       null,
-      h38("thead", null, h38("tr", null, ...node.header.map((cell) => h38("th", { key: key(), scope: "col" }, ...inline(cell))))),
-      h38("tbody", null, ...node.rows.map((row) => h38("tr", { key: key() }, ...row.map((cell) => h38("td", { key: key() }, ...inline(cell))))))
+      h39("thead", null, h39("tr", null, ...node.header.map((cell) => h39("th", { key: key(), scope: "col" }, ...inline(cell))))),
+      h39("tbody", null, ...node.rows.map((row) => h39("tr", { key: key() }, ...row.map((cell) => h39("td", { key: key() }, ...inline(cell))))))
     ));
     return null;
   };
@@ -3161,7 +3239,8 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
    Highlights are a quiet tint that reads as a mark on the black page, in one of four colours (amber, the default and
    every older highlight's; green; blue; rose), and never over a verse number (the number keeps its own look; the
    passage's offsets and quote are unchanged: the number is still in them). The text selection in the reading column
-   is a quiet cool tint, also clear of verse numbers. Verse numbers are buttons that select their verse. */
+   is a quiet cool tint, also clear of verse numbers; Arcadia draws its own, one white shape (installHighlightShape in
+   arcadia-theme). Verse numbers are buttons that select their verse. */
 .wb{--bk-amber:236 178 72;--bk-green:104 198 128;--bk-blue:104 158 240;--bk-rose:240 116 150}
 .bk-text{--bk-tint:rgb(var(--bk-amber) / .27);--bk-tint-strong:rgb(var(--bk-amber) / .4)}
 .bk-text ::highlight(bk-mark-green){background-color:rgb(var(--bk-green) / .26)}
@@ -4003,9 +4082,9 @@ function hashOf(text) {
 var THIN = 32;
 var THICK = 104;
 function spineOf(book) {
-  const seed = hashOf(book.id), chars = Number(book.textChars), h38 = 236 + (seed >>> 8) % 47;
+  const seed = hashOf(book.id), chars = Number(book.textChars), h39 = 236 + (seed >>> 8) % 47;
   const w = Number.isFinite(chars) && chars > 0 ? Math.round(Math.min(THICK, Math.max(THIN, 19 + Math.sqrt(chars) * 0.035))) : 36 + seed % 21;
-  return { w, h: h38, deep: Math.round(h38 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
+  return { w, h: h39, deep: Math.round(h39 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
 }
 function leanOf(size, neighbour) {
   const deg = Math.round((7.5 - 4.5 * (size.w - THIN) / (THICK - THIN)) * 10) / 10, rad = deg * Math.PI / 180;
@@ -5055,9 +5134,12 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__bar .bk-icon:not(:hover,:focus-visible,[aria-pressed=true],[data-way-out]){color:color-mix(in srgb,var(--wb-ink) 80%,transparent)}
 .wb-site__acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 .wb-site__save{margin:0 6px 0 2px;padding:0 13px;height:26px;font-size:13.5px}
+.wb-site__draft{flex:none;padding-left:4px;font:400 14px/1 var(--wb-label);color:var(--wb-soft);white-space:nowrap}
+.wb-site__offer{flex:none;margin-left:6px;font-size:13.5px;white-space:nowrap}
+.wb-site .bk-icon[data-site-before]{touch-action:none;user-select:none;-webkit-user-select:none}
 .wb-site__discard{margin-right:10px;font-size:13.5px}
 .wb-site__edit{margin-right:8px;font-size:13.5px;line-height:18px;white-space:nowrap}
-@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) .wb-site__act--download{display:none}}
+@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point],[data-site-before]) .wb-site__act--download{display:none}}
 @container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is(.wb-site__act--download,.wb-site__act--chat,.wb-site__act--tab){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
 .wb-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--wb-line);border-radius:calc(8px * var(--pm-corner-k,1))}
 .wb-seg__opt{height:24px;padding:0 10px;border:0;border-radius:calc(6px * var(--pm-corner-k,1));background:none;font:400 13.5px/1 var(--wb-label);color:var(--wb-dim);white-space:nowrap;cursor:pointer}
@@ -5078,8 +5160,11 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__address{overflow-wrap:anywhere;max-height:9rem;overflow:auto;user-select:text}
 .wb-site__body{position:relative;display:flex;flex:1;min-height:0}
 .wb-site__stage{display:flex;justify-content:center;flex:1;min-width:0;min-height:0;overflow:auto;background:var(--wb-surface)}
+.wb-site__stage[data-stage=view]{position:relative}
+.wb-site__layer{position:absolute;inset:0;display:flex;justify-content:center;overflow:auto;background:var(--wb-surface);opacity:0;pointer-events:none}
+.wb-site__layer[data-seen]{opacity:1;pointer-events:auto}
 .wb-site__frame{display:block;flex:none;width:100%;max-width:none;height:100%;border:0;background:#fff;color-scheme:light}
-.wb-site__stage:not([data-viewport=full]) .wb-site__frame{box-shadow:0 0 0 1px var(--wb-line)}
+:is(.wb-site__stage,.wb-site__layer):not([data-viewport=full])>.wb-site__frame{box-shadow:0 0 0 1px var(--wb-line)}
 .wb-site__split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-width:0;min-height:0}
 .wb-site__code{display:block;width:100%;height:100%;margin:0;padding:14px 16px 3rem;border:0;border-right:1px solid var(--wb-line);background:none;color:var(--wb-ink);font:400 13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;resize:none;tab-size:2;caret-color:var(--wb-ink)}
 .wb .wb-site .wb-site__code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace!important;border-radius:0!important;background:none!important;box-shadow:none!important}
@@ -5834,11 +5919,11 @@ function compress(H, W, view, offset) {
     const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ W[i - 15] >>> 3, s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ W[i - 2] >>> 10;
     W[i] = W[i - 16] + s0 + W[i - 7] + s1 >>> 0;
   }
-  let [a, b, c, d, e, f, g, h38] = H;
+  let [a, b, c, d, e, f, g, h39] = H;
   for (let i = 0; i < 64; i++) {
-    const t1 = h38 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
+    const t1 = h39 + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] >>> 0;
     const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) >>> 0;
-    h38 = g;
+    h39 = g;
     g = f;
     f = e;
     e = d + t1 >>> 0;
@@ -5854,7 +5939,7 @@ function compress(H, W, view, offset) {
   H[4] += e;
   H[5] += f;
   H[6] += g;
-  H[7] += h38;
+  H[7] += h39;
 }
 function createSha256() {
   const H = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]), W = new Uint32Array(64);
@@ -6778,7 +6863,7 @@ function chatSaveActions(api, caps) {
 }
 
 // src/drive-file.mjs
-import { createElement as h15, useCallback as useCallback9, useEffect as useEffect13, useMemo as useMemo8, useRef as useRef11, useState as useState12 } from "react";
+import { createElement as h16, useCallback as useCallback9, useEffect as useEffect14, useMemo as useMemo9, useRef as useRef12, useState as useState13 } from "react";
 
 // src/diff.mjs
 var BUDGET = 4e6;
@@ -8075,46 +8160,144 @@ function useOpened(app, drive, file) {
 }
 
 // src/site-view.mjs
-import { createElement as h13, useCallback as useCallback7, useEffect as useEffect11, useLayoutEffect as useLayoutEffect5, useMemo as useMemo6, useRef as useRef9, useState as useState10 } from "react";
+import { createElement as h14, useCallback as useCallback7, useEffect as useEffect12, useLayoutEffect as useLayoutEffect6, useMemo as useMemo7, useRef as useRef10, useState as useState11 } from "react";
 
-// src/site-live.mjs
-import { createElement as h10 } from "react";
-var NOTHING = Object.freeze({ asks: [], hash: null, allowed: false });
-function LivePanel({ title, live, busy, onAllow, onStop, onLater, openLink }) {
-  return h10(
-    "section",
-    { className: "wb-site__live", "aria-label": "What this site can read", "data-site-live": live.allowed ? "on" : "asks" },
-    h10(
-      "div",
-      { className: "wb-site__live-text" },
-      h10("p", { className: "wb-site__live-head" }, live.allowed ? `\u201C${title}\u201D can read` : `\u201C${title}\u201D asks to read`),
-      h10("ul", { className: "wb-site__live-list" }, live.asks.map((ask) => h10(
-        "li",
-        { key: ask.title + ask.says },
-        h10("b", null, ask.title),
-        ": ",
-        ask.says,
-        ask.link && [" ", h10("button", { key: "l", type: "button", className: "wb-btn", onClick: () => openLink(ask.link) }, "See it")]
-      ))),
-      h10("p", { className: "wb-site__live-note" }, "It can look but not change anything, and it is kept from sending what it reads anywhere. If it ever asks for something else, you'll be asked again.")
-    ),
-    h10(
-      "div",
-      { className: "wb-site__live-acts" },
-      h10("button", { type: "button", className: "wb-btn", disabled: busy, onClick: onLater }, live.allowed ? "Close" : "Not now"),
-      live.allowed ? h10("button", { type: "button", className: "wb-btn", disabled: busy, "data-site-live-stop": "", onClick: onStop }, "Stop access") : h10("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, "data-site-live-allow": "", onClick: onAllow }, "Allow")
-    )
-  );
+// src/site-draft.mjs
+import { createElement as h11, useEffect as useEffect10, useLayoutEffect as useLayoutEffect4, useMemo as useMemo6, useRef as useRef8, useState as useState9 } from "react";
+
+// src/site-draft-state.mjs
+var NOT_SAVED = "This is a draft, so that wasn't saved.";
+var SLOW = 8e3;
+var LINGER = 500;
+var readAddress = (value) => typeof value === "string" && /^#[^\s<>"'`]{0,200}$/.test(value) ? value : "";
+function createDrafts({ read, start, inUse, changed, later = (fn, ms2) => setTimeout(fn, ms2), cancel = (id) => clearTimeout(id) }) {
+  let known2 = false, stamp = null, count2 = 0, slow = 0, lingering = 0, going = null;
+  const now = { shown: null, waiting: null, next: null, gone: null, left: false, before: false, refused: false };
+  const set = (more) => {
+    Object.assign(now, more);
+    changed();
+  };
+  const stopNext = () => {
+    cancel(slow);
+    now.next = null;
+  };
+  async function load(page, was = stamp) {
+    const mine = count2 += 1;
+    stopNext();
+    const again = () => {
+      if (mine === count2) stamp = was;
+    };
+    const out = await read(page.path).catch(() => null);
+    if (mine !== count2 || stamp === null) return;
+    if (typeof out?.text !== "string") {
+      again();
+      return;
+    }
+    if (!out.text.trim()) return;
+    slow = later(() => {
+      again();
+      settled(mine, false);
+    }, SLOW);
+    set({ next: { ...page, key: mine, text: out.text } });
+  }
+  function reveal(layer) {
+    cancel(slow);
+    going = null;
+    set({ shown: layer, waiting: null, next: null, left: false, refused: false });
+  }
+  function settled(key, good) {
+    if (now.next?.key !== key) return;
+    cancel(slow);
+    if (!good) {
+      going = null;
+      set({ next: null });
+    } else if (now.left || !now.shown && inUse()) set({ waiting: now.next, next: null });
+    else reveal(now.next);
+  }
+  function drop(linger = false) {
+    cancel(slow);
+    cancel(lingering);
+    count2 += 1;
+    going = null;
+    if (linger && now.shown && !now.before) lingering = later(() => set({ gone: null }), LINGER);
+    set({ gone: linger && !now.before ? now.shown : null, shown: null, waiting: null, next: null, left: false, before: false, refused: false });
+  }
+  const here = () => {
+    const at = now.shown ?? now.waiting;
+    return at && { ...at, kept: true };
+  };
+  return {
+    now,
+    // An answer of the backend. The first one is only remembered: a draft left over from another day is not shown by itself.
+    // stamp false: a step is half done and nothing can be told, so what is shown stays.
+    take(answer) {
+      if (answer?.stamp === false) {
+        known2 = true;
+        return;
+      }
+      const next = typeof answer?.stamp === "string" ? answer.stamp : null, was = stamp;
+      stamp = next;
+      if (!known2) {
+        known2 = true;
+        return;
+      }
+      if (next === was) return;
+      if (next === null) {
+        if (here() || now.next) drop();
+        return;
+      }
+      const at = going ?? here() ?? start();
+      void load({ path: at.path, search: at.search, hash: at.hash, y: at.y, kept: at.kept ?? true, trail: at.trail ?? [] }, was);
+    },
+    published(answer) {
+      known2 = true;
+      stamp = typeof answer?.stamp === "string" ? answer.stamp : null;
+      drop(true);
+    },
+    forget() {
+      known2 = false;
+      stamp = null;
+      drop();
+    },
+    drop,
+    settled,
+    show() {
+      if (now.waiting) reveal(now.waiting);
+    },
+    leave() {
+      if (now.shown) set({ waiting: now.shown, shown: null, left: true, before: false, refused: false });
+    },
+    hold(on) {
+      if (now.before !== on && (now.shown || !on)) set({ before: on });
+    },
+    refused() {
+      if (now.shown && !now.refused) set({ refused: true });
+    },
+    go(page) {
+      const at = now.shown;
+      if (at) void load(going = { ...page, y: 0, kept: false, trail: [...at.trail, { path: at.path, search: at.search, hash: at.hash, y: at.y }].slice(-50) });
+    },
+    back() {
+      const at = now.shown, page = at?.trail.at(-1);
+      if (page) void load(going = { ...page, kept: true, trail: at.trail.slice(0, -1) });
+    },
+    // Oldest first, and never put in another order: moving a frame in the page loads it again.
+    layers: () => [now.gone, now.shown, now.waiting, now.next].filter(Boolean).sort((a, b) => a.key - b.key),
+    stop() {
+      cancel(slow);
+      cancel(lingering);
+    }
+  };
 }
 
 // src/site-frame.mjs
-import { createElement as h11, useCallback as useCallback6, useMemo as useMemo5 } from "react";
+import { createElement as h10, useCallback as useCallback6, useMemo as useMemo5 } from "react";
 import * as sdk2 from "@hermes/plugin-sdk";
 var inWebView = (doc = globalThis.document) => doc?.documentElement?.dataset?.hermesDesktopHost === "browser";
 var documentUrl = (html) => `data:text/html;charset=utf-8;base64,${arrayBufferToBase64(new TextEncoder().encode(html).buffer)}`;
 function SiteFrame({ frameRef, ...props }) {
   const Guest = inWebView() ? sdk2.SandboxedFrame : null;
-  return Guest ? h11(GuestFrame, { Guest, frameRef, ...props }) : h11("iframe", { ...props, ref: frameRef });
+  return Guest ? h10(GuestFrame, { Guest, frameRef, ...props }) : h10("iframe", { ...props, ref: frameRef });
 }
 function GuestFrame({ Guest, frameRef, srcDoc, sandbox, title, className, style, onLoad, referrerPolicy, loading, ...rest }) {
   const src = useMemo5(() => documentUrl(srcDoc), [srcDoc]), more = JSON.stringify(rest);
@@ -8122,17 +8305,127 @@ function GuestFrame({ Guest, frameRef, srcDoc, sandbox, title, className, style,
     frameRef.current = node;
     if (node) for (const [name, value] of Object.entries(JSON.parse(more))) node.setAttribute(name === "tabIndex" ? "tabindex" : name, String(value));
   }, [frameRef, more]);
-  return h11(Guest, { ref, src, sandbox, title, className, style, onLoad });
+  return h10(Guest, { ref, src, sandbox, title, className, style, onLoad });
+}
+
+// src/site-draft.mjs
+var refuse3 = () => Promise.reject(Object.assign(Error(NOT_SAVED), { code: "read_only" }));
+function useDrafts({ drive, fileId, start, inUse }) {
+  const [, redraw] = useState9(0), latest = useRef8(null);
+  latest.current = { start, inUse };
+  const drafts = useMemo6(() => createDrafts({ read: (path) => drive.siteRead(fileId, path, true), start: () => latest.current.start(), inUse: () => latest.current.inUse(), changed: () => redraw((n) => n + 1) }), [drive, fileId]);
+  useEffect10(() => () => drafts.stop(), [drafts]);
+  return drafts;
+}
+function DraftLayers({ drafts, drive, fileId, title, frameStyle, viewport, actions }) {
+  const frames = useRef8(/* @__PURE__ */ new Map());
+  const lent = useMemo6(() => ({
+    ...drive,
+    siteRead: (id, path) => drive.siteRead(id, path, true),
+    // Nothing of a draft is kept. Said aloud only when the person did something, not when the page saves by itself.
+    siteSave() {
+      if (globalThis.navigator?.userActivation?.isActive !== false) drafts.refused();
+      return refuse3();
+    }
+  }), [drive, drafts]);
+  const shown = drafts.now.shown, had = useRef8(false);
+  const focused = [...frames.current.values()].includes(document.activeElement);
+  if (focused) had.current = true;
+  else if (document.activeElement !== document.body) had.current = false;
+  useLayoutEffect4(() => {
+    const frame = shown && frames.current.get(shown.key);
+    if (!frame) return;
+    frame.contentWindow?.postMessage({ hermesPlaceTo: shown.y }, "*");
+    if (had.current) frame.focus();
+  }, [shown?.key]);
+  return drafts.layers().map((layer) => h11(Layer, {
+    key: layer.key,
+    layer,
+    drafts,
+    drive: lent,
+    fileId,
+    title,
+    frameStyle,
+    viewport,
+    actions,
+    seen: layer === drafts.now.gone || layer === shown && !drafts.now.before,
+    keep: (node) => {
+      if (node) frames.current.set(layer.key, node);
+      else frames.current.delete(layer.key);
+    }
+  }));
+}
+function Layer({ layer, seen, drafts, drive, fileId, title, frameStyle, viewport, actions, keep }) {
+  const frameRef = useRef8(null), color = pageColor(layer.text), does = useRef8(actions);
+  does.current = actions;
+  const props = useMemo6(() => siteFrameProps(layer.text, `Draft of ${title}`, { path: layer.path, search: layer.search, hash: layer.hash, kept: layer.kept, readOnly: false, draft: true }, layer.y), []);
+  useLayoutEffect4(() => {
+    keep(frameRef.current);
+    const stop = serveSite(() => frameRef.current, { drive, fileId, actions: {
+      go: (page) => drafts.go(page),
+      back: () => drafts.back(),
+      ask: (text) => does.current.ask(text),
+      open: (url) => does.current.open(url)
+    } });
+    const hear = (event) => {
+      if (!event.source || event.source !== frameRef.current?.contentWindow) return;
+      const { hermesDraft, hermesPlace, hermesAddress } = event.data ?? {};
+      if (hermesDraft !== void 0) drafts.settled(layer.key, hermesDraft === "ready");
+      if (Number.isFinite(hermesPlace)) layer.y = hermesPlace;
+      if (hermesAddress !== void 0) layer.hash = readAddress(hermesAddress);
+    };
+    window.addEventListener("message", hear);
+    return () => {
+      window.removeEventListener("message", hear);
+      stop();
+      keep(null);
+    };
+  }, []);
+  return h11(
+    "div",
+    { className: "wb-site__layer", "data-viewport": viewport, "data-seen": seen ? "" : void 0, inert: !seen, "aria-hidden": seen ? void 0 : "true" },
+    h11(SiteFrame, { ...props, frameRef, className: "wb-site__frame", style: color ? { ...frameStyle, background: color } : frameStyle, "data-site-frame": "draft", "data-page": layer.path ?? SITE_HOME })
+  );
+}
+
+// src/site-live.mjs
+import { createElement as h12 } from "react";
+var NOTHING = Object.freeze({ asks: [], hash: null, allowed: false });
+function LivePanel({ title, live, busy, onAllow, onStop, onLater, openLink }) {
+  return h12(
+    "section",
+    { className: "wb-site__live", "aria-label": "What this site can read", "data-site-live": live.allowed ? "on" : "asks" },
+    h12(
+      "div",
+      { className: "wb-site__live-text" },
+      h12("p", { className: "wb-site__live-head" }, live.allowed ? `\u201C${title}\u201D can read` : `\u201C${title}\u201D asks to read`),
+      h12("ul", { className: "wb-site__live-list" }, live.asks.map((ask) => h12(
+        "li",
+        { key: ask.title + ask.says },
+        h12("b", null, ask.title),
+        ": ",
+        ask.says,
+        ask.link && [" ", h12("button", { key: "l", type: "button", className: "wb-btn", onClick: () => openLink(ask.link) }, "See it")]
+      ))),
+      h12("p", { className: "wb-site__live-note" }, "It can look but not change anything, and it is kept from sending what it reads anywhere. If it ever asks for something else, you'll be asked again.")
+    ),
+    h12(
+      "div",
+      { className: "wb-site__live-acts" },
+      h12("button", { type: "button", className: "wb-btn", disabled: busy, onClick: onLater }, live.allowed ? "Close" : "Not now"),
+      live.allowed ? h12("button", { type: "button", className: "wb-btn", disabled: busy, "data-site-live-stop": "", onClick: onStop }, "Stop access") : h12("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, "data-site-live-allow": "", onClick: onAllow }, "Allow")
+    )
+  );
 }
 
 // src/site-point-view.mjs
-import { createElement as h12, useEffect as useEffect10, useLayoutEffect as useLayoutEffect4, useRef as useRef8, useState as useState9 } from "react";
+import { createElement as h13, useEffect as useEffect11, useLayoutEffect as useLayoutEffect5, useRef as useRef9, useState as useState10 } from "react";
 function usePoint({ on, frame, frameId, stop }) {
-  const [point, setPoint] = useState9(null), picked = useRef8(false), ended = useRef8(stop);
+  const [point, setPoint] = useState10(null), picked = useRef9(false), ended = useRef9(stop);
   ended.current = stop;
   picked.current = point?.at === "picked";
   const say = (word) => frame()?.contentWindow?.postMessage({ hermesPointing: word }, "*");
-  useEffect10(() => {
+  useEffect11(() => {
     if (!on) return void 0;
     const el = frame();
     const hear = (event) => {
@@ -8155,7 +8448,7 @@ function usePoint({ on, frame, frameId, stop }) {
       el?.removeEventListener("load", start);
     };
   }, [on, frameId]);
-  useEffect10(() => {
+  useEffect11(() => {
     if (on) return () => {
       say("off");
       setPoint(null);
@@ -8164,12 +8457,12 @@ function usePoint({ on, frame, frameId, stop }) {
   return { point, wider: () => say("wider") };
 }
 function PointLayer({ point, wider, frame, onAdd, onStop }) {
-  const layer = useRef8(null), card = useRef8(null), field = useRef8(null), [note, setNote] = useState9(""), [busy, setBusy] = useState9(false), [spot, setSpot] = useState9(null);
+  const layer = useRef9(null), card = useRef9(null), field = useRef9(null), [note, setNote] = useState10(""), [busy, setBusy] = useState10(false), [spot, setSpot] = useState10(null);
   const picked = point?.at === "picked";
-  useEffect10(() => {
+  useEffect11(() => {
     if (picked) field.current?.focus();
   }, [picked]);
-  useLayoutEffect4(() => {
+  useLayoutEffect5(() => {
     const el = frame(), host5 = layer.current;
     if (!point || !el || !host5) {
       setSpot(null);
@@ -8197,30 +8490,30 @@ function PointLayer({ point, wider, frame, onAdd, onStop }) {
       onStop();
     } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) void add(event);
   };
-  return h12(
+  return h13(
     "div",
     { ref: layer, className: "wb-point", "data-point": picked ? "picked" : "on", onKeyDown: key },
-    spot && h12("span", { className: "wb-point__box", style: spot.box, "aria-hidden": "true" }),
-    picked ? h12(
+    spot && h13("span", { className: "wb-point__box", style: spot.box, "aria-hidden": "true" }),
+    picked ? h13(
       "form",
       { ref: card, className: "wb-point__card", "aria-label": "What should change", style: spot?.card ?? { visibility: "hidden" }, onSubmit: add },
-      h12(
+      h13(
         "p",
         { className: "wb-point__name" },
-        h12("span", null, pointName(point)),
-        point.more && h12(IconButton, { icon: "wider", label: "Take in more", title: "Take in more around it", "data-point-wider": "", onClick: () => {
+        h13("span", null, pointName(point)),
+        point.more && h13(IconButton, { icon: "wider", label: "Take in more", title: "Take in more around it", "data-point-wider": "", onClick: () => {
           wider();
           field.current?.focus();
         } }),
-        h12(IconButton, { icon: "close", label: "Stop pointing", onClick: onStop })
+        h13(IconButton, { icon: "close", label: "Stop pointing", onClick: onStop })
       ),
-      h12(
+      h13(
         "div",
         { className: "wb-point__row" },
-        h12("textarea", { ref: field, rows: 1, className: "wb-point__field", "aria-label": "What should change", placeholder: "What should change?", value: note, maxLength: 2e3, onChange: (event) => setNote(event.target.value) }),
-        h12(IconButton, { icon: "toChat", label: "Add to the message", title: "Add to the message (nothing is sent)", disabled: busy || !note.trim(), "data-point-add": "", onClick: add })
+        h13("textarea", { ref: field, rows: 1, className: "wb-point__field", "aria-label": "What should change", placeholder: "What should change?", value: note, maxLength: 2e3, onChange: (event) => setNote(event.target.value) }),
+        h13(IconButton, { icon: "toChat", label: "Add to the message", title: "Add to the message (nothing is sent)", disabled: busy || !note.trim(), "data-point-add": "", onClick: add })
       )
-    ) : h12("p", { className: "wb-point__hint", role: "status" }, "Click what should change. Esc stops.")
+    ) : h13("p", { className: "wb-point__hint", role: "status" }, "Click what should change. Esc stops.")
   );
 }
 
@@ -8265,17 +8558,17 @@ var VIEWPORT_KEY = "sites.viewport";
 var PREVIEW_DELAY = 300;
 var editRequest = (title, name) => `Change my site \u201C${title}\u201D in Artifacts (${name}): `;
 function useSiteFile(drive, fileId, seed, app) {
-  const [turn2, setTurn] = useState10(0);
-  const [load, setLoad] = useState10(() => {
+  const [turn2, setTurn] = useState11(0);
+  const [load, setLoad] = useState11(() => {
     if (seed?.phase === "ready") return seed;
     const cached = drive.peekFile?.(fileId);
     return cached?.file ? { phase: "ready", file: cached.file, text: typeof cached.text === "string" ? cached.text : "", revisions: Array.isArray(cached.revisions) ? cached.revisions : [] } : { phase: "loading" };
   });
-  const seeded = useRef9(seed?.phase === "ready");
-  useEffect11(() => {
+  const seeded = useRef10(seed?.phase === "ready");
+  useEffect12(() => {
     if (seed?.phase === "ready") setLoad(seed);
   }, [seed]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (seeded.current) {
       seeded.current = false;
       return;
@@ -8315,10 +8608,10 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 15e3);
 }
 function Segmented({ label, options, value, onPick, data }) {
-  return h13(
+  return h14(
     "div",
     { className: "wb-seg", role: "group", "aria-label": label, [data]: "" },
-    options.map((option) => h13("button", {
+    options.map((option) => h14("button", {
       key: option.id,
       type: "button",
       className: "wb-seg__opt",
@@ -8330,9 +8623,9 @@ function Segmented({ label, options, value, onPick, data }) {
   );
 }
 function SiteTitle({ title, canRename, onRename }) {
-  const [editing, setEditing] = useState10(false), [draft, setDraft] = useState10(title);
-  const field = useRef9(null), button2 = useRef9(null), done = useRef9(false);
-  useLayoutEffect5(() => {
+  const [editing, setEditing] = useState11(false), [draft, setDraft] = useState11(title);
+  const field = useRef10(null), button2 = useRef10(null), done = useRef10(false);
+  useLayoutEffect6(() => {
     if (editing) {
       field.current?.focus();
       field.current?.select();
@@ -8346,8 +8639,8 @@ function SiteTitle({ title, canRename, onRename }) {
     if (save && next && next !== title) onRename(next);
     queueMicrotask(() => button2.current?.focus());
   };
-  if (!canRename) return h13("h1", { className: "wb-site__title", tabIndex: -1, "data-focus-home": "", title }, title);
-  if (editing) return h13("input", {
+  if (!canRename) return h14("h1", { className: "wb-site__title", tabIndex: -1, "data-focus-home": "", title }, title);
+  if (editing) return h14("input", {
     ref: field,
     className: "wb-site__title wb-site__title--field",
     value: draft,
@@ -8367,10 +8660,10 @@ function SiteTitle({ title, canRename, onRename }) {
     },
     onBlur: () => finish(true)
   });
-  return h13(
+  return h14(
     "h1",
     { className: "wb-site__heading" },
-    h13("button", {
+    h14("button", {
       ref: button2,
       type: "button",
       className: "wb-site__title",
@@ -8386,19 +8679,19 @@ function SiteTitle({ title, canRename, onRename }) {
   );
 }
 function HistoryPanel({ rows, viewing, onPick, onClose, lead }) {
-  return h13(
+  return h14(
     "aside",
     { className: "wb-site__hist", "aria-label": "History", "data-site-history": "" },
-    h13(
+    h14(
       "div",
       { className: "wb-site__hist-head" },
-      h13("h2", { className: "wb-site__hist-title", tabIndex: -1, ref: lead }, "History"),
-      h13(IconButton, { icon: "close", label: "Close History", onClick: onClose })
+      h14("h2", { className: "wb-site__hist-title", tabIndex: -1, ref: lead }, "History"),
+      h14(IconButton, { icon: "close", label: "Close History", onClick: onClose })
     ),
-    rows.length ? h13("ol", { className: "wb-site__hist-list" }, rows.map((row) => h13(
+    rows.length ? h14("ol", { className: "wb-site__hist-list" }, rows.map((row) => h14(
       "li",
       { key: row.version },
-      h13(
+      h14(
         "button",
         {
           type: "button",
@@ -8407,10 +8700,10 @@ function HistoryPanel({ rows, viewing, onPick, onClose, lead }) {
           "aria-current": (viewing ? viewing === row.version : row.current) ? "true" : void 0,
           onClick: () => onPick(row.current ? null : row.version)
         },
-        h13("span", { className: "wb-site__hist-ver" }, `Version ${row.version}`, row.current && h13("span", { className: "wb-site__hist-tag" }, "Current")),
-        h13("span", { className: "wb-site__hist-meta" }, [row.createdAt ? fmtDate(row.createdAt, true) : null, row.size, row.restoredFrom ? `Restored from version ${row.restoredFrom}` : row.reason].filter(Boolean).join(" \xB7 "))
+        h14("span", { className: "wb-site__hist-ver" }, `Version ${row.version}`, row.current && h14("span", { className: "wb-site__hist-tag" }, "Current")),
+        h14("span", { className: "wb-site__hist-meta" }, [row.createdAt ? fmtDate(row.createdAt, true) : null, row.size, row.restoredFrom ? `Restored from version ${row.restoredFrom}` : row.reason].filter(Boolean).join(" \xB7 "))
       )
-    ))) : h13("p", { className: "wb-site__hist-empty" }, "No versions yet.")
+    ))) : h14("p", { className: "wb-site__hist-empty" }, "No versions yet.")
   );
 }
 var bookCovers = {
@@ -8425,8 +8718,8 @@ var bookCovers = {
   }
 };
 function useRefresh(drive, fileId, folder, broker, frameId) {
-  const [status, setStatus] = useState10(null), [shown, setShown] = useState10(null);
-  const latest = useRef9(null), look2 = useRef9(null), tries = useRef9(0);
+  const [status, setStatus] = useState11(null), [shown, setShown] = useState11(null);
+  const latest = useRef10(null), look2 = useRef10(null), tries = useRef10(0);
   look2.current = async () => {
     const out = await drive.siteRead(fileId, REFRESH_FILE).then((value) => parseRefresh(value?.text), () => void 0);
     if (out === void 0 && latest.current) return;
@@ -8436,7 +8729,7 @@ function useRefresh(drive, fileId, folder, broker, frameId) {
     if (newer && broker.current?.refreshed()) setShown(out.at);
     setStatus(out ? { ...out } : null);
   };
-  useEffect11(() => {
+  useEffect12(() => {
     latest.current = null;
     setStatus(null);
     if (!folder) return;
@@ -8451,10 +8744,10 @@ function useRefresh(drive, fileId, folder, broker, frameId) {
       document.removeEventListener("visibilitychange", back);
     };
   }, [drive, fileId, folder]);
-  useEffect11(() => {
+  useEffect12(() => {
     setShown(latest.current?.at ?? null);
   }, [frameId]);
-  useEffect11(() => {
+  useEffect12(() => {
     const wait = status && nextLook(status, Date.now() / 1e3, tries.current);
     if (!wait) return;
     const timer2 = setTimeout(() => {
@@ -8465,30 +8758,30 @@ function useRefresh(drive, fileId, folder, broker, frameId) {
   return status && { ...refreshLine(status, Date.now() / 1e3, shown ?? status.at), newer: shown !== null && status.at > shown };
 }
 function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
-  const app = useApp(), drive = useMemo6(() => createDriveApi(app.api), [app.api]);
+  const app = useApp(), drive = useMemo7(() => createDriveApi(app.api), [app.api]);
   const inPanel = app.place === "panel", inTab = ownTab || inPanel, say = inPanel ? sayInChat : draftInChat;
   const [load, reload, setLoad] = useSiteFile(drive, fileId, seed, app);
-  const [mode, setMode] = useState10("preview");
-  const [viewport, setViewportState] = useState10(() => {
+  const [mode, setMode] = useState11("preview");
+  const [viewport, setViewportState] = useState11(() => {
     const saved2 = app.ctx?.storage?.get?.(VIEWPORT_KEY, "full");
     return isViewport(saved2) ? saved2 : "full";
   });
-  const [frameKey, setFrameKey] = useState10(0);
-  const [draft, setDraft] = useState10(null);
-  const [previewText, setPreviewText] = useState10(null);
-  const [saving, setSaving] = useState10(false);
-  const [notice, setNotice] = useState10(null);
-  const [panel, setPanel] = useState10(false);
-  const [viewing, setViewing] = useState10(() => typeof rev === "number" ? rev : null);
-  const [past, setPast] = useState10(null);
-  const [confirm, setConfirm] = useState10(null);
+  const [frameKey, setFrameKey] = useState11(0);
+  const [draft, setDraft] = useState11(null);
+  const [previewText, setPreviewText] = useState11(null);
+  const [saving, setSaving] = useState11(false);
+  const [notice, setNotice] = useState11(null);
+  const [panel, setPanel] = useState11(false);
+  const [viewing, setViewing] = useState11(() => typeof rev === "number" ? rev : null);
+  const [past, setPast] = useState11(null);
+  const [confirm, setConfirm] = useState11(null);
   const folders = Boolean(app.caps?.has(CAP.driveSites));
-  const [folder, setFolder] = useState10(folders ? void 0 : null);
-  const [trail, setTrail] = useState10([]);
-  const [live, setLive] = useState10(NOTHING);
-  const [liveOpen, setLiveOpen] = useState10(false), [deciding, setDeciding] = useState10(false), [leaving, setLeaving] = useState10(null);
-  const frameRef = useRef9(null), nonces = useRef9({ id: null, nonce: null });
-  const pointButton = useRef9(null), historyButton = useRef9(null), panelLead2 = useRef9(null), editor = useRef9(null);
+  const [folder, setFolder] = useState11(folders ? void 0 : null);
+  const [trail, setTrail] = useState11([]);
+  const [live, setLive] = useState11(NOTHING);
+  const [liveOpen, setLiveOpen] = useState11(false), [deciding, setDeciding] = useState11(false), [leaving, setLeaving] = useState11(null);
+  const frameRef = useRef10(null), nonces = useRef10({ id: null, nonce: null });
+  const pointButton = useRef10(null), historyButton = useRef10(null), panelLead2 = useRef10(null), editor = useRef10(null);
   const file = load.phase === "ready" ? load.file : null;
   useOpened(app, drive, file);
   const headText = load.phase === "ready" ? load.text : "";
@@ -8497,10 +8790,10 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   const canWrite = Boolean(file && !app.readOnly && file.editable !== false);
   const dirty = draft !== null && draft !== headText;
   const codeText = draft ?? headText;
-  const dirtyRef = useRef9(false), [said, setSaid] = useState10("");
+  const dirtyRef = useRef10(false), [said, setSaid] = useState11("");
   dirtyRef.current = dirty;
   const pastVersion = viewing !== null && viewing !== headVersion ? viewing : null;
-  useEffect11(() => {
+  useEffect12(() => {
     if (pastVersion === null) {
       setPast(null);
       return;
@@ -8521,7 +8814,7 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       live2 = false;
     };
   }, [drive, fileId, pastVersion]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (!folders) return;
     let live2 = true;
     drive.site(fileId).then(async (out) => {
@@ -8539,9 +8832,10 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     };
   }, [drive, fileId, folders]);
   const at = trail.at(-1) ?? null;
-  const goTo = useRef9(null);
+  const goTo = useRef10(null);
   goTo.current = async (page) => {
     if (page.path === SITE_HOME) {
+      Object.assign(place.current, { y: 0, hash: "" });
       setTrail([]);
       setFrameKey((n) => n + 1);
       return;
@@ -8558,9 +8852,11 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       setNotice({ tone: "alert", text: `Couldn't open ${page.path}.` });
     }
   };
+  const place = useRef10(null), placeOf2 = `${trail.length}:${pastVersion}`;
+  if (place.current?.at !== placeOf2) place.current = { at: placeOf2, y: 0, hash: "" };
   const frameId = `${mode === "code" ? "code" : "view"}:${frameKey}:${trail.length}:${mode === "code" ? previewText : past?.version ?? `head${headVersion}`}`;
-  const broker = useRef9(null);
-  useLayoutEffect5(() => {
+  const broker = useRef10(null);
+  useLayoutEffect6(() => {
     if (!folder) return;
     return broker.current = serveSite(() => frameRef.current, { drive, fileId, actions: {
       go: (page) => void goTo.current(page),
@@ -8601,15 +8897,63 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     }
   }
   const refreshed = useRefresh(drive, fileId, folder, broker, frameId);
-  const [pointing, setPointing] = useState10(false), canPoint = mode === "preview" && pastVersion === null && live.asks.length === 0 && canDraftInChat(app.host);
+  const follows = Boolean(folder && app.caps?.has(CAP.driveSitesDraft)), isPointing = useRef10(false), release = useRef10(null);
+  const typed = useRef10(false), looks2 = useRef10(0), [held, setHeld] = useState11(false);
+  const drafts = useDrafts({
+    drive,
+    fileId,
+    start: () => ({ path: at?.path ?? SITE_HOME, search: at?.search ?? "", hash: place.current.hash || at?.hash || "", y: place.current.y }),
+    inUse: () => isPointing.current || typed.current || Boolean(frameRef.current) && document.activeElement === frameRef.current
+  });
+  const onPage = mode === "preview" && pastVersion === null, drafting = onPage && Boolean(drafts.now.shown), beforeNow = drafting && drafts.now.before;
+  useEffect12(() => {
+    release.current = null;
+    drafts.forget();
+    if (!follows) return;
+    let live2 = true;
+    drive.siteDraft(fileId).then((out) => {
+      if (live2 && release.current === null) {
+        release.current = out.release;
+        drafts.take(out);
+      }
+    }, () => {
+    });
+    return () => {
+      live2 = false;
+    };
+  }, [drafts, follows]);
+  useLayoutEffect6(() => {
+    if (frameRef.current) frameRef.current.inert = drafting && !beforeNow;
+  });
+  useLayoutEffect6(() => {
+    typed.current = false;
+    setHeld(false);
+  }, [frameId]);
+  const wasOnPage = useRef10(onPage);
+  useEffect12(() => {
+    if (onPage && !wasOnPage.current) void look2.current?.();
+    wasOnPage.current = onPage;
+  }, [onPage]);
+  const hold = (on) => {
+    if (on && drafts.now.shown) frameRef.current?.contentWindow?.postMessage({ hermesPlaceTo: drafts.now.shown.y }, "*");
+    drafts.hold(on);
+  };
+  const holdKey = (on) => (event) => {
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      if (!event.repeat) hold(on);
+    }
+  };
+  const [pointing, setPointing] = useState11(false), canPoint = mode === "preview" && pastVersion === null && live.asks.length === 0 && canDraftInChat(app.host) && !drafting;
   const stopPoint = () => {
     setPointing(false);
     queueMicrotask(() => pointButton.current?.focus());
   };
   const pointed = usePoint({ on: pointing && canPoint, frame: () => frameRef.current, frameId, stop: stopPoint });
-  useEffect11(() => {
+  useEffect12(() => {
     if (!canPoint) setPointing(false);
   }, [canPoint]);
+  isPointing.current = pointing;
   async function addPoint(point, note) {
     const draft2 = inPanel ? await Promise.resolve(app.host.composer.getDraft?.(null)).catch(() => null) : null;
     const words3 = pointWords({ lead: editRequest(title, folder?.name ?? fileId), point, note, draft: draft2, where: { page: folder ? at?.path ?? SITE_HOME : null, width: frameRef.current?.clientWidth } });
@@ -8620,21 +8964,33 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
     setPointing(false);
     return true;
   }
-  const place = useRef9({ at: `${trail.length}:${pastVersion}`, y: 0 });
-  if (place.current.at !== `${trail.length}:${pastVersion}`) place.current = { at: `${trail.length}:${pastVersion}`, y: 0 };
-  const startAt = useMemo6(() => place.current.y, [frameId]);
-  useEffect11(() => {
+  const startAt = useMemo7(() => ({ ...place.current }), [frameId]);
+  useEffect12(() => {
     const hear = (event) => {
-      if (event.source && event.source === frameRef.current?.contentWindow && Number.isFinite(event.data?.hermesPlace)) place.current.y = event.data.hermesPlace;
+      if (!event.source || event.source !== frameRef.current?.contentWindow) return;
+      if (Number.isFinite(event.data?.hermesPlace)) place.current.y = event.data.hermesPlace;
+      if (typeof event.data?.hermesTyped === "boolean") typed.current = event.data.hermesTyped;
+      if (event.data?.hermesAddress !== void 0) place.current.hash = readAddress(event.data.hermesAddress);
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
   }, []);
-  const look2 = useRef9(null), root = useRef9(null);
-  look2.current = async () => {
+  const look2 = useRef10(null), root = useRef10(null);
+  look2.current = async (anyway = false) => {
     if (!file || saving || document.hidden || !root.current?.checkVisibility?.({ visibilityProperty: true })) return;
-    const out = await drive.getFile(fileId).catch(() => null), next = out?.file?.headVersion;
-    if (!(next > headVersion) || typeof out.text !== "string") return;
+    const mine = looks2.current += 1;
+    const [out, work] = await Promise.all([drive.getFile(fileId).catch(() => null), follows ? drive.siteDraft(fileId).catch(() => null) : null]);
+    if (mine !== looks2.current) return;
+    const next = out?.file?.headVersion, newer = next > headVersion && typeof out.text === "string";
+    const released = Boolean(work) && release.current !== null && work.release !== release.current;
+    if (!newer && !released) {
+      if (work) {
+        release.current = work.release;
+        if (onPage) drafts.take(work);
+      }
+      return;
+    }
+    if (!newer && dirtyRef.current) return;
     if (dirtyRef.current) {
       setNotice({ tone: "alert", text: `Version ${next} was saved while you were typing. Your text is still here: copy it, reload, and save again.` });
       return;
@@ -8644,12 +9000,22 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       const page = await drive.siteRead(fileId, at.path).catch(() => null);
       pages = page ? (list) => [...list.slice(0, -1), { ...at, text: page.text ?? "" }] : () => [];
     }
-    if (dirtyRef.current) return;
+    if (dirtyRef.current || mine !== looks2.current) return;
+    if (typed.current && onPage && !anyway) {
+      drafts.drop();
+      setHeld(true);
+      return;
+    }
+    const drawn = drafts.now.shown;
+    if (drawn && drawn.path === (at?.path ?? SITE_HOME)) Object.assign(place.current, { y: drawn.y, hash: drawn.hash });
+    if (work) release.current = work.release;
+    drafts.published(work);
     if (pages) setTrail(pages);
-    setLoad({ phase: "ready", file: out.file, text: out.text, revisions: Array.isArray(out.revisions) ? out.revisions : [] });
-    setSaid(`Updated to version ${next}.`);
+    if (newer) setLoad({ phase: "ready", file: out.file, text: out.text, revisions: Array.isArray(out.revisions) ? out.revisions : [] });
+    else setFrameKey((n) => n + 1);
+    setSaid(newer ? `Updated to version ${next}.` : "Updated.");
   };
-  useEffect11(() => {
+  useEffect12(() => {
     const now = () => look2.current(), back2 = () => {
       if (!document.hidden) void look2.current();
     };
@@ -8666,18 +9032,21 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       window.removeEventListener("focus", back2);
     };
   }, [drive, fileId, Boolean(file) && folder !== void 0]);
-  useEffect11(() => {
+  useEffect12(() => {
+    if (drafting) setSaid("Showing the draft Hermes is working on.");
+  }, [drafting]);
+  useEffect12(() => {
     setDraft((value) => value !== null && value === headText ? null : value);
   }, [headText]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (mode !== "code") return;
     const timer2 = setTimeout(() => setPreviewText(codeText), PREVIEW_DELAY);
     return () => clearTimeout(timer2);
   }, [codeText, mode]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (mode === "code") setPreviewText(codeText);
   }, [mode]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (notice?.tone !== "status") return;
     const timer2 = setTimeout(() => setNotice(null), 5e3);
     return () => clearTimeout(timer2);
@@ -8703,9 +9072,9 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       setSaving(false);
     }
   }, [dirty, saving, canWrite, drive, fileId, headVersion, title, draft]);
-  const saveRef = useRef9(save);
+  const saveRef = useRef10(save);
   saveRef.current = save;
-  useEffect11(() => {
+  useEffect12(() => {
     if (!dirty || !app.setLeaveGuard) return;
     app.setLeaveGuard(() => saveRef.current());
     return () => app.setLeaveGuard(null);
@@ -8808,30 +9177,30 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       setMode("preview");
     }
   };
-  if (load.phase === "loading" || file && folder === void 0) return h13("div", { className: "wb-site", "data-site-view": fileId }, h13("p", { className: "wb-site__state", role: "status" }, "Opening site\u2026"));
-  if (!file) return h13(
+  if (load.phase === "loading" || file && folder === void 0) return h14("div", { className: "wb-site", "data-site-view": fileId }, h14("p", { className: "wb-site__state", role: "status" }, "Opening site\u2026"));
+  if (!file) return h14(
     "div",
     { className: "wb-site", "data-site-view": fileId },
-    h13(
+    h14(
       "p",
       { className: "wb-site__state", role: "alert" },
-      h13("span", null, load.phase === "missing" ? "This site is unavailable." : "Couldn't open this site."),
-      load.phase === "error" && h13("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry"),
-      !inTab && h13("button", { type: "button", className: "wb-btn", onClick: back }, "Open Sites")
+      h14("span", null, load.phase === "missing" ? "This site is unavailable." : "Couldn't open this site."),
+      load.phase === "error" && h14("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry"),
+      !inTab && h14("button", { type: "button", className: "wb-btn", onClick: back }, "Open Sites")
     )
   );
   const width = viewportWidth(viewport);
   const showing = past?.phase === "ready" ? past.text : codeText;
   const frameStyle = width ? { width: `${width}px` } : void 0;
-  const frame = (text, which, frameTitle) => String(text ?? "").trim() ? h13(SiteFrame, {
-    ...siteFrameProps(text, frameTitle, folder ? { path: at?.path ?? SITE_HOME, search: at?.search ?? "", hash: at?.hash ?? "", readOnly: false, ...live.asks.length ? { nonce: nonces.current.nonce } : {} } : null, which === "view" ? startAt : null),
+  const frame = (text, which, frameTitle) => String(text ?? "").trim() ? h14(SiteFrame, {
+    ...siteFrameProps(text, frameTitle, folder ? { path: at?.path ?? SITE_HOME, search: at?.search ?? "", ...which === "view" && startAt.hash ? { hash: startAt.hash, kept: true } : { hash: at?.hash ?? "" }, readOnly: false, ...live.asks.length ? { nonce: nonces.current.nonce } : {} } : null, which === "view" ? startAt.y : null),
     frameRef,
     key: folder ? frameId : `${which}:${frameKey}:${which === "view" ? past?.version ?? "head" : ""}`,
     className: "wb-site__frame",
     style: pageColor(text) ? { ...frameStyle, background: pageColor(text) } : frameStyle,
     "data-site-frame": which
-  }) : h13("p", { className: "wb-site__state" }, "This site is empty.");
-  const stage = (children, which) => h13("div", { className: "wb-site__stage", "data-viewport": viewport, "data-stage": which }, children);
+  }) : h14("p", { className: "wb-site__state" }, "This site is empty.");
+  const stage = (children, which) => h14("div", { className: "wb-site__stage", "data-viewport": viewport, "data-stage": which }, children);
   const canTab2 = !inTab && Boolean(app.siteTabs?.supported?.()), canBeside = !inPanel && Boolean(app.panel?.supported?.());
   const beside = async () => {
     if (dirty && !await save()) return;
@@ -8844,13 +9213,13 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
   const status = [SITE_LABEL, `v${past?.phase === "ready" ? past.version : headVersion}`, saving ? "Saving\u2026" : dirty ? "Unsaved" : null].filter(Boolean).join(" \xB7 ");
   let body;
   if (pastVersion !== null && past?.phase !== "ready") {
-    body = h13("p", { className: "wb-site__state", role: past?.phase === "missing" ? "alert" : "status" }, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026");
+    body = h14("p", { className: "wb-site__state", role: past?.phase === "missing" ? "alert" : "status" }, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026");
   } else if (mode === "code") {
-    body = h13(
+    body = h14(
       "div",
       { className: "wb-site__split", "data-site-code": "" },
-      h13("label", { className: "wb-sr", htmlFor: `wb-site-code-${fileId}` }, `HTML of ${title}`),
-      h13("textarea", {
+      h14("label", { className: "wb-sr", htmlFor: `wb-site-code-${fileId}` }, `HTML of ${title}`),
+      h14("textarea", {
         id: `wb-site-code-${fileId}`,
         ref: editor,
         className: "wb-site__code",
@@ -8865,33 +9234,47 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       stage(frame(previewText ?? codeText, "code", `Preview of ${title}`), "code")
     );
   } else {
-    body = stage(frame(at ? at.text : showing, "view", title), "view");
+    body = stage([
+      frame(at ? at.text : showing, "view", title),
+      pastVersion === null && h14(DraftLayers, {
+        key: "drafts",
+        drafts,
+        drive,
+        fileId,
+        title,
+        frameStyle,
+        viewport,
+        actions: { ask: (text) => say(app.host, text), open: (url) => void app.ctx?.os?.openExternal?.(url) }
+      })
+    ], "view");
   }
-  return h13(
+  return h14(
     "div",
     { ref: root, className: "wb-site", "data-site-view": fileId, "data-head": headVersion, "data-mode": mode, "data-viewport": viewport, "data-in-tab": inTab ? "" : void 0, onKeyDown: key },
-    h13("p", { className: "wb-sr", role: "status", "data-site-said": "" }, said),
-    h13(
+    h14("p", { className: "wb-sr", role: "status", "data-site-said": "" }, said),
+    h14(
       "div",
       { className: "wb-site__bar", "data-site-bar": "" },
-      h13(
+      h14(
         "div",
         { className: "wb-site__lead" },
-        !inTab && h13(IconButton, { icon: "back", label: "Back to Sites", "data-site-back": "", onClick: back }),
-        h13(SiteTitle, { key: title, title, canRename: canWrite && !dirty, onRename: (next) => void rename(next) }),
-        h13("span", {
+        !inTab && h14(IconButton, { icon: "back", label: "Back to Sites", "data-site-back": "", onClick: back }),
+        h14(SiteTitle, { key: title, title, canRename: canWrite && !dirty, onRename: (next) => void rename(next) }),
+        drafting ? h14("span", { className: "wb-site__draft", "data-site-draft": "", title: "Hermes is still working on it. Nothing done here is saved until it is published." }, beforeNow ? "Before" : "Draft") : h14("span", {
           className: "wb-site__meta",
           "data-site-status": "",
           "data-current": refreshed && !dirty && !saving && past?.phase !== "ready" ? "" : void 0,
           title: refreshed?.title
-        }, refreshed && !dirty && !saving && past?.phase !== "ready" ? h13("span", { "data-site-refreshed": refreshed.bad ? "bad" : "ok" }, refreshed.text) : status),
-        refreshed?.newer && h13("button", { type: "button", className: "wb-btn wb-site__newer", "data-site-newer": "", onClick: () => setFrameKey((n) => n + 1) }, "Show new data")
+        }, refreshed && !dirty && !saving && past?.phase !== "ready" ? h14("span", { "data-site-refreshed": refreshed.bad ? "bad" : "ok" }, refreshed.text) : status),
+        onPage && held && h14("button", { type: "button", className: "wb-btn wb-site__offer", "data-site-show-new": "", title: "It takes the place of this page, and of what is typed in it", onClick: () => void look2.current(true) }, "Show new version"),
+        onPage && !held && drafts.now.waiting && h14("button", { type: "button", className: "wb-btn wb-site__offer", "data-site-show-draft": "", onClick: () => drafts.show() }, "Show draft"),
+        !drafting && refreshed?.newer && h14("button", { type: "button", className: "wb-btn wb-site__newer", "data-site-newer": "", onClick: () => setFrameKey((n) => n + 1) }, "Show new data")
       ),
-      h13(
+      h14(
         "div",
         { className: "wb-site__mid" },
-        h13(Segmented, { label: "Show", data: "data-site-mode", value: mode, onPick: pickMode, options: [{ id: "preview", label: "Preview" }, { id: "code", label: "Code" }] }),
-        h13(Segmented, {
+        h14(Segmented, { label: "Show", data: "data-site-mode", value: mode, onPick: pickMode, options: [{ id: "preview", label: "Preview" }, { id: "code", label: "Code" }] }),
+        h14(Segmented, {
           label: "Width",
           data: "data-site-width",
           value: viewport,
@@ -8899,42 +9282,67 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
           options: VIEWPORTS.map((row) => ({ id: row.id, label: row.label, title: row.width ? `${row.label}, ${row.width} px wide` : "Full width" }))
         })
       ),
-      h13(
+      h14(
         "div",
         { className: "wb-site__acts" },
-        at && h13(IconButton, { icon: "back", label: "Previous page", title: "Previous page of this site", "data-site-page-back": "", onClick: () => setTrail((list) => list.slice(0, -1)) }),
-        dirty && canWrite && h13("button", { type: "button", className: "wb-btn wb-site__discard", disabled: saving, onClick: () => setDraft(null) }, "Discard"),
-        dirty && canWrite && h13("button", { type: "button", className: "wb-btn wb-btn--go wb-site__save", disabled: saving, "data-site-save": "", onClick: () => void save() }, saving ? "Saving\u2026" : "Save"),
-        !dirty && canDraftInChat(app.host) && h13("button", { type: "button", className: "wb-btn wb-site__edit", title: inPanel ? "Say what to change, in this chat (nothing is sent)" : "Say what to change in a new chat (nothing is sent)", "data-site-edit": "", "aria-label": "Edit with Hermes", onClick: () => void editWithHermes() }, "Edit", h13("span", { className: "wb-site__edit-who" }, " with Hermes")),
-        canPoint && h13(IconButton, { icon: "point", label: "Point", title: "Point at what should change", ref: pointButton, "aria-pressed": pointing, "data-site-point": "", onClick: () => setPointing((on) => !on) }),
-        live.asks.length > 0 && h13(IconButton, { icon: "link", label: live.allowed ? "What this site can read" : "This site asks to read your accounts", "aria-pressed": liveOpen, "data-site-live-toggle": "", onClick: () => setLiveOpen((open2) => !open2) }),
-        h13(IconButton, { icon: "retry", label: "Reload", title: "Reload the page", "data-site-reload": "", onClick: () => setFrameKey((n) => n + 1) }),
-        canTab2 && h13(IconButton, { icon: "open", label: "Open in tab", title: "Open in its own tab", className: "wb-site__act--tab", "data-site-tab": "", onClick: () => app.siteTabs.open({ file: fileId, title }) }),
-        canBeside && h13(IconButton, { icon: "beside", label: "Open in the side panel", title: "Open beside the chat", "data-site-beside": "", onClick: () => void beside() }),
-        inPanel && app.openFull && h13(IconButton, { icon: "open", label: "Open full size", title: "Open full size", "data-site-full": "", onClick: async () => {
+        (drafting ? drafts.now.shown.trail.length > 0 : at) && h14(IconButton, { icon: "back", label: "Previous page", title: "Previous page of this site", "data-site-page-back": "", onClick: () => drafting ? drafts.back() : setTrail((list) => list.slice(0, -1)) }),
+        dirty && canWrite && h14("button", { type: "button", className: "wb-btn wb-site__discard", disabled: saving, onClick: () => setDraft(null) }, "Discard"),
+        dirty && canWrite && h14("button", { type: "button", className: "wb-btn wb-btn--go wb-site__save", disabled: saving, "data-site-save": "", onClick: () => void save() }, saving ? "Saving\u2026" : "Save"),
+        !dirty && canDraftInChat(app.host) && h14("button", { type: "button", className: "wb-btn wb-site__edit", title: inPanel ? "Say what to change, in this chat (nothing is sent)" : "Say what to change in a new chat (nothing is sent)", "data-site-edit": "", "aria-label": "Edit with Hermes", onClick: () => void editWithHermes() }, "Edit", h14("span", { className: "wb-site__edit-who" }, " with Hermes")),
+        drafting && h14(IconButton, {
+          icon: "before",
+          label: "Hold to see it before",
+          "data-site-before": "",
+          "aria-pressed": beforeNow,
+          onPointerDown: (event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            hold(true);
+          },
+          onPointerUp: () => hold(false),
+          onPointerCancel: () => hold(false),
+          onBlur: () => hold(false),
+          onKeyDown: holdKey(true),
+          onKeyUp: holdKey(false),
+          onContextMenu: (event) => event.preventDefault()
+        }),
+        canPoint && h14(IconButton, { icon: "point", label: "Point", title: "Point at what should change", ref: pointButton, "aria-pressed": pointing, "data-site-point": "", onClick: () => setPointing((on) => !on) }),
+        live.asks.length > 0 && h14(IconButton, { icon: "link", label: live.allowed ? "What this site can read" : "This site asks to read your accounts", "aria-pressed": liveOpen, "data-site-live-toggle": "", onClick: () => setLiveOpen((open2) => !open2) }),
+        h14(IconButton, { icon: "retry", label: "Reload", title: "Reload the page", "data-site-reload": "", onClick: () => {
+          drafts.drop();
+          setFrameKey((n) => n + 1);
+        } }),
+        canTab2 && h14(IconButton, { icon: "open", label: "Open in tab", title: "Open in its own tab", className: "wb-site__act--tab", "data-site-tab": "", onClick: () => app.siteTabs.open({ file: fileId, title }) }),
+        canBeside && h14(IconButton, { icon: "beside", label: "Open in the side panel", title: "Open beside the chat", "data-site-beside": "", onClick: () => void beside() }),
+        inPanel && app.openFull && h14(IconButton, { icon: "open", label: "Open full size", title: "Open full size", "data-site-full": "", onClick: async () => {
           if (!dirty || await save()) app.openFull(title);
         } }),
-        h13(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": panel, "data-site-history-toggle": "", onClick: openPanel }),
-        h13(IconButton, { icon: "download", label: "Download", title: "Download the HTML file", className: "wb-site__act--download", "data-site-download": "", onClick: () => download(siteFileName(file), past?.phase === "ready" ? past.text : headText) }),
-        canChat2 && h13(IconButton, { icon: "toChat", label: "Send to chat", title: "Attach to a new chat (nothing is sent)", className: "wb-site__act--chat", "data-site-chat": "", onClick: () => void sendToChat() })
+        h14(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": panel, "data-site-history-toggle": "", onClick: openPanel }),
+        h14(IconButton, { icon: "download", label: "Download", title: "Download the HTML file", className: "wb-site__act--download", "data-site-download": "", onClick: () => download(siteFileName(file), past?.phase === "ready" ? past.text : headText) }),
+        canChat2 && h14(IconButton, { icon: "toChat", label: "Send to chat", title: "Attach to a new chat (nothing is sent)", className: "wb-site__act--chat", "data-site-chat": "", onClick: () => void sendToChat() })
       )
     ),
-    past?.phase === "ready" && h13(
+    past?.phase === "ready" && h14(
       "div",
       { className: "wb-site__strip", role: "group", "aria-label": "Older version", "data-site-past": past.version },
-      h13("span", { className: "wb-site__strip-text" }, `Viewing version ${past.version}${past.createdAt ? ` from ${fmtDate(past.createdAt, true)}` : ""}. The current version is ${headVersion}.`),
-      canWrite && h13("button", { type: "button", className: "wb-btn", disabled: saving, "data-site-restore": "", onClick: () => setConfirm({ version: past.version }) }, "Restore this version"),
-      h13("button", { type: "button", className: "wb-btn", onClick: () => setViewing(null) }, "Back to current")
+      h14("span", { className: "wb-site__strip-text" }, `Viewing version ${past.version}${past.createdAt ? ` from ${fmtDate(past.createdAt, true)}` : ""}. The current version is ${headVersion}.`),
+      canWrite && h14("button", { type: "button", className: "wb-btn", disabled: saving, "data-site-restore": "", onClick: () => setConfirm({ version: past.version }) }, "Restore this version"),
+      h14("button", { type: "button", className: "wb-btn", onClick: () => setViewing(null) }, "Back to current")
     ),
     // The same, where the bar has no room for it.
-    (refreshed?.bad || refreshed?.newer) && past?.phase !== "ready" && h13(
+    (refreshed?.bad || refreshed?.newer) && past?.phase !== "ready" && h14(
       "div",
       { className: "wb-site__strip wb-site__stale", "data-site-stale": "", title: refreshed.title },
-      h13("span", null, refreshed.text),
-      refreshed.newer && h13("button", { type: "button", className: "wb-btn", onClick: () => setFrameKey((n) => n + 1) }, "Show new data")
+      h14("span", null, refreshed.text),
+      refreshed.newer && h14("button", { type: "button", className: "wb-btn", onClick: () => setFrameKey((n) => n + 1) }, "Show new data")
     ),
-    notice && h13("p", { className: "wb-site__strip wb-site__note", role: notice.tone === "alert" ? "alert" : "status", "data-site-notice": "" }, notice.text),
-    liveOpen && live.asks.length > 0 && h13(LivePanel, {
+    drafting && drafts.now.refused && h14(
+      "div",
+      { className: "wb-site__strip", role: "status", "data-site-not-saved": "" },
+      h14("span", null, NOT_SAVED),
+      h14("button", { type: "button", className: "wb-btn", onClick: () => drafts.leave() }, "Show published")
+    ),
+    notice && h14("p", { className: "wb-site__strip wb-site__note", role: notice.tone === "alert" ? "alert" : "status", "data-site-notice": "" }, notice.text),
+    liveOpen && live.asks.length > 0 && h14(LivePanel, {
       title,
       live,
       busy: deciding || app.readOnly,
@@ -8943,45 +9351,45 @@ function SiteView({ fileId, rev = null, seed = null, inTab: ownTab = false }) {
       onLater: () => setLiveOpen(false),
       openLink: (url) => void app.ctx?.os?.openExternal?.(url)
     }),
-    h13(
+    h14(
       "div",
       { className: "wb-site__body" },
       body,
-      pointing && canPoint && h13(PointLayer, { ...pointed, frame: () => frameRef.current, onAdd: addPoint, onStop: stopPoint }),
-      panel && h13(HistoryPanel, { rows: revisionRows(load.revisions, headVersion), viewing: past?.version ?? null, onPick: pickVersion, onClose: closePanel, lead: panelLead2 })
+      pointing && canPoint && h14(PointLayer, { ...pointed, frame: () => frameRef.current, onAdd: addPoint, onStop: stopPoint }),
+      panel && h14(HistoryPanel, { rows: revisionRows(load.revisions, headVersion), viewing: past?.version ?? null, onPick: pickVersion, onClose: closePanel, lead: panelLead2 })
     ),
-    leaving && h13(
+    leaving && h14(
       Dialog,
       { title: "Open this address?", onClose: () => setLeaving(null) },
-      h13("p", { className: "wb-dialog__text" }, "This site can read your accounts, and an address can carry something it read. Open it only if you expected it."),
-      h13("p", { className: "wb-dialog__text wb-site__address", "data-site-address": "" }, leaving),
-      h13(
+      h14("p", { className: "wb-dialog__text" }, "This site can read your accounts, and an address can carry something it read. Open it only if you expected it."),
+      h14("p", { className: "wb-dialog__text wb-site__address", "data-site-address": "" }, leaving),
+      h14(
         "div",
         { className: "wb-dialog__acts" },
-        h13("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setLeaving(null) }, "Cancel"),
-        h13("button", { type: "button", className: "wb-btn wb-btn--go", "data-site-leave": "", onClick: () => {
+        h14("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setLeaving(null) }, "Cancel"),
+        h14("button", { type: "button", className: "wb-btn wb-btn--go", "data-site-leave": "", onClick: () => {
           const url = leaving;
           setLeaving(null);
           void app.ctx?.os?.openExternal?.(url);
         } }, "Open")
       )
     ),
-    confirm && h13(
+    confirm && h14(
       Dialog,
       { title: `Restore version ${confirm.version}?`, onClose: () => setConfirm(null) },
-      h13("p", { className: "wb-dialog__text" }, `Version ${confirm.version} will be saved again as version ${headVersion + 1}. Nothing is lost: the current version stays in History.`),
-      h13(
+      h14("p", { className: "wb-dialog__text" }, `Version ${confirm.version} will be saved again as version ${headVersion + 1}. Nothing is lost: the current version stays in History.`),
+      h14(
         "div",
         { className: "wb-dialog__acts" },
-        h13("button", { type: "button", className: "wb-btn", onClick: () => setConfirm(null) }, "Cancel"),
-        h13("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", "data-site-restore-confirm": "", onClick: () => void restore(confirm.version) }, "Restore")
+        h14("button", { type: "button", className: "wb-btn", onClick: () => setConfirm(null) }, "Cancel"),
+        h14("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", "data-site-restore-confirm": "", onClick: () => void restore(confirm.version) }, "Restore")
       )
     )
   );
 }
 function SiteTab({ ctx, api, host: host5, tab, extra = null, view = null, label = "Site" }) {
-  const root = useRef9(null), [inline, setInline] = useState10(false), [epoch, setEpoch] = useState10(() => api.epoch());
-  useLayoutEffect5(() => {
+  const root = useRef10(null), [inline, setInline] = useState11(false), [epoch, setEpoch] = useState11(() => api.epoch());
+  useLayoutEffect6(() => {
     const node = root.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
       setInline(true);
@@ -8989,19 +9397,19 @@ function SiteTab({ ctx, api, host: host5, tab, extra = null, view = null, label 
     }
     return retainStyle(doc);
   }, []);
-  useEffect11(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect12(() => api.onOwnerChange(setEpoch), [api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
-  return h13(
+  return h14(
     "section",
     { ref: root, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host5), "data-site-tab-pane": tab.fileId ?? tab.pageId },
-    inline && h13("style", null, css),
-    elsewhere ? h13("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Artifacts of another connection.`) : h13(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
+    inline && h14("style", null, css),
+    elsewhere ? h14("p", { className: "wb-site__state" }, `This ${label.toLowerCase()} is in the Artifacts of another connection.`) : h14(SiteTabGate, { key: epoch, ctx, api, host: host5, fileId: tab.fileId, extra, view, label })
   );
 }
 function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
-  const [offer, setOffer] = useState10(null), [down, setDown] = useState10(false), [attempt, setAttempt] = useState10(0);
-  const guard = useRef9(null);
-  useEffect11(() => {
+  const [offer, setOffer] = useState11(null), [down, setDown] = useState11(false), [attempt, setAttempt] = useState11(0);
+  const guard = useRef10(null);
+  useEffect12(() => {
     let live = true;
     setDown(false);
     if (!api.ownerOk()) {
@@ -9017,7 +9425,7 @@ function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
       live = false;
     };
   }, [attempt]);
-  const app = useMemo6(() => ({
+  const app = useMemo7(() => ({
     ctx,
     host: host5,
     api,
@@ -9041,23 +9449,23 @@ function SiteTabGate({ ctx, api, host: host5, fileId, extra, view, label }) {
     siteTabs: null,
     ...extra?.({ go: (path) => host5.navigate(path), guard })
   }), [ctx, host5, api, offer, extra]);
-  if (down) return h13(
+  if (down) return h14(
     "p",
     { className: "wb-site__state", role: "alert" },
-    h13("span", null, `This ${label.toLowerCase()} isn't available on this connection.`),
-    h13("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
+    h14("span", null, `This ${label.toLowerCase()} isn't available on this connection.`),
+    h14("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
   );
-  if (!offer) return h13("p", { className: "wb-site__state", role: "status" }, `Opening ${label.toLowerCase()}\u2026`);
-  return h13(App.Provider, { value: app }, h13("div", { className: "wb__scroll" }, view ? view() : h13(SiteView, { fileId, inTab: true })));
+  if (!offer) return h14("p", { className: "wb-site__state", role: "status" }, `Opening ${label.toLowerCase()}\u2026`);
+  return h14(App.Provider, { value: app }, h14("div", { className: "wb__scroll" }, view ? view() : h14(SiteView, { fileId, inTab: true })));
 }
 
 // src/video-view.mjs
-import { createElement as h14, useCallback as useCallback8, useEffect as useEffect12, useMemo as useMemo7, useRef as useRef10, useState as useState11 } from "react";
+import { createElement as h15, useCallback as useCallback8, useEffect as useEffect13, useMemo as useMemo8, useRef as useRef11, useState as useState12 } from "react";
 var EVERY = 1e3;
 var jpeg = (data) => data ? `data:image/jpeg;base64,${data}` : null;
 function useRender(drive, fileId, root) {
-  const [now, setNow] = useState11({ render: null, head: null }), [frame, setFrame] = useState11(null);
-  const seen = useRef10({ busy: false, again: false, frame: null }), look2 = useRef10(() => {
+  const [now, setNow] = useState12({ render: null, head: null }), [frame, setFrame] = useState12(null);
+  const seen = useRef11({ busy: false, again: false, frame: null }), look2 = useRef11(() => {
   });
   const running = now.render?.state === "running";
   look2.current = async () => {
@@ -9093,7 +9501,7 @@ function useRender(drive, fileId, root) {
     }
   };
   const onScreen2 = () => !document.hidden && root.current?.checkVisibility?.({ visibilityProperty: true }) !== false;
-  useEffect12(() => {
+  useEffect13(() => {
     const s = seen.current;
     s.gone = false;
     const ask = () => {
@@ -9116,7 +9524,7 @@ function useRender(drive, fileId, root) {
       document.removeEventListener("visibilitychange", ask);
     };
   }, [drive, fileId]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (!running) return void 0;
     const timer2 = setInterval(() => {
       if (onScreen2()) void look2.current();
@@ -9126,14 +9534,14 @@ function useRender(drive, fileId, root) {
   return { render: now.render, head: now.head, frame: now.render && frame?.render === now.render.id ? frame : null, look: () => look2.current() };
 }
 function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }) {
-  const app = useApp(), drive = useMemo7(() => createDriveApi(app.api), [app.api]);
+  const app = useApp(), drive = useMemo8(() => createDriveApi(app.api), [app.api]);
   const inPanel = app.place === "panel", headVersion = file.headVersion ?? 1, title = file.title || file.filename || "Untitled film";
-  const [shown, setShown] = useState11(null);
-  const [next, setNext] = useState11(null);
-  const [trouble, setTrouble] = useState11(null), [notice, setNotice] = useState11(null), [saving, setSaving] = useState11(false);
-  const [panel, setPanel] = useState11(false), [frameUp, setFrameUp] = useState11(false), [failedPlay, setFailedPlay] = useState11(false);
-  const [viewing, setViewing] = useState11(() => typeof rev === "number" && rev !== headVersion ? rev : null);
-  const root = useRef10(null), player = useRef10(null), moment = useRef10(0), onward = useRef10(false), held = useRef10(null), earlier = useRef10(false), lead = useRef10(null), historyButton = useRef10(null);
+  const [shown, setShown] = useState12(null);
+  const [next, setNext] = useState12(null);
+  const [trouble, setTrouble] = useState12(null), [notice, setNotice] = useState12(null), [saving, setSaving] = useState12(false);
+  const [panel, setPanel] = useState12(false), [frameUp, setFrameUp] = useState12(false), [failedPlay, setFailedPlay] = useState12(false);
+  const [viewing, setViewing] = useState12(() => typeof rev === "number" && rev !== headVersion ? rev : null);
+  const root = useRef11(null), player = useRef11(null), moment = useRef11(0), onward = useRef11(false), held = useRef11(null), earlier = useRef11(false), lead = useRef11(null), historyButton = useRef11(null);
   const live = useRender(drive, fileId, root);
   const fetchVersion = useCallback8(async (version) => {
     const about2 = await drive.video(fileId, version);
@@ -9156,9 +9564,9 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
     setFailedPlay(false);
     setShown(about2);
   }, []);
-  const wanted = viewing ?? Math.max(headVersion, live.head ?? 0), stage = useRef10(null);
+  const wanted = viewing ?? Math.max(headVersion, live.head ?? 0), stage = useRef11(null);
   stage.current = shown;
-  useEffect12(() => {
+  useEffect13(() => {
     if (stage.current?.version === wanted) {
       setNext(null);
       return void 0;
@@ -9187,17 +9595,17 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
       here = false;
     };
   }, [wanted, viewing, fetchVersion]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (live.head && live.head > headVersion) {
       reload();
       newsArrived();
     }
   }, [live.head, headVersion]);
   const line2 = renderLine(live.render), empty = Boolean(shown?.empty), frame = live.frame, up = Boolean(frame && (frameUp || empty));
-  useEffect12(() => {
+  useEffect13(() => {
     if (up) player.current?.pause();
   }, [up]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (!live.render) setFrameUp(false);
   }, [live.render?.id]);
   const release = (event) => {
@@ -9237,7 +9645,7 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
   const past = viewing !== null && shown?.version === viewing;
   const meta = shown && [empty ? null : clock(shown.duration), `${shown.width} \xD7 ${shown.height}`, `v${shown.version}`].filter(Boolean).join(" \xB7 ");
   const canBeside = !inPanel && Boolean(app.panel?.supported?.());
-  return h14(
+  return h15(
     "div",
     {
       ref: root,
@@ -9252,37 +9660,37 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
         }
       }
     },
-    h14(
+    h15(
       "div",
       { className: "wb-site__bar" },
-      h14(
+      h15(
         "div",
         { className: "wb-site__lead" },
-        !inPanel && h14(IconButton, { icon: "back", label: "Back to Videos", "data-video-back": "", onClick: back }),
-        h14("h1", { className: "wb-site__heading" }, h14("span", { className: "wb-site__title", tabIndex: -1, "data-focus-home": "" }, title)),
-        shown?.draft && !empty && h14("span", { className: "wb-tag", "data-video-draft": "", title: "A quick version. It goes when the final one is saved." }, "Draft"),
-        meta && h14("span", { className: "wb-site__meta", "data-video-meta": "" }, meta)
+        !inPanel && h15(IconButton, { icon: "back", label: "Back to Videos", "data-video-back": "", onClick: back }),
+        h15("h1", { className: "wb-site__heading" }, h15("span", { className: "wb-site__title", tabIndex: -1, "data-focus-home": "" }, title)),
+        shown?.draft && !empty && h15("span", { className: "wb-tag", "data-video-draft": "", title: "A quick version. It goes when the final one is saved." }, "Draft"),
+        meta && h15("span", { className: "wb-site__meta", "data-video-meta": "" }, meta)
       ),
-      h14("div", { className: "wb-site__mid" }),
-      h14(
+      h15("div", { className: "wb-site__mid" }),
+      h15(
         "div",
         { className: "wb-site__acts" },
-        canDraftInChat(app.host) && h14(
+        canDraftInChat(app.host) && h15(
           "button",
           { type: "button", className: "wb-btn wb-site__edit", "aria-label": "Edit with Hermes", title: inPanel ? "Say what to change, in this chat (nothing is sent)" : "Say what to change in a new chat (nothing is sent)", "data-video-edit": "", onClick: () => void edit() },
           "Edit",
-          h14("span", { className: "wb-site__edit-who" }, " with Hermes")
+          h15("span", { className: "wb-site__edit-who" }, " with Hermes")
         ),
-        canBeside && h14(IconButton, { icon: "beside", label: "Open in the side panel", title: "Open beside the chat", "data-video-beside": "", onClick: () => {
+        canBeside && h15(IconButton, { icon: "beside", label: "Open in the side panel", title: "Open beside the chat", "data-video-beside": "", onClick: () => {
           player.current?.pause();
           if (app.panel.open({ kind: "file", id: fileId, title })) back();
         } }),
-        inPanel && h14(IconButton, { icon: "open", label: "Open full size", "data-video-full": "", onClick: () => {
+        inPanel && h15(IconButton, { icon: "open", label: "Open full size", "data-video-full": "", onClick: () => {
           player.current?.pause();
           void app.go(buildDriveRoute({ file: fileId }));
           app.panel?.close?.("file", fileId);
         } }),
-        h14(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": panel, "data-video-history": "", onClick: () => {
+        h15(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": panel, "data-video-history": "", onClick: () => {
           if (panel) closePanel();
           else {
             setPanel(true);
@@ -9291,24 +9699,24 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
         } })
       )
     ),
-    past && h14(
+    past && h15(
       "div",
       { className: "wb-site__strip", role: "group", "aria-label": "Older version", "data-video-past": viewing },
-      h14("span", { className: "wb-site__strip-text" }, `Viewing version ${viewing}. The current version is ${headVersion}.`),
-      !app.readOnly && h14("button", { type: "button", className: "wb-btn", disabled: saving, "data-video-restore": "", onClick: () => void restore() }, saving ? "Restoring\u2026" : "Restore this version"),
-      h14("button", { type: "button", className: "wb-btn", onClick: () => setViewing(null) }, "Back to current")
+      h15("span", { className: "wb-site__strip-text" }, `Viewing version ${viewing}. The current version is ${headVersion}.`),
+      !app.readOnly && h15("button", { type: "button", className: "wb-btn", disabled: saving, "data-video-restore": "", onClick: () => void restore() }, saving ? "Restoring\u2026" : "Restore this version"),
+      h15("button", { type: "button", className: "wb-btn", onClick: () => setViewing(null) }, "Back to current")
     ),
-    notice && h14("p", { className: "wb-site__strip wb-site__note", role: notice.tone === "alert" ? "alert" : "status", "data-video-notice": "" }, notice.text),
-    h14(
+    notice && h15("p", { className: "wb-site__strip wb-site__note", role: notice.tone === "alert" ? "alert" : "status", "data-video-notice": "" }, notice.text),
+    h15(
       "div",
       { className: "wb-site__body" },
-      h14(
+      h15(
         "div",
         { className: "wb-film__main" },
-        h14(
+        h15(
           "div",
           { className: "wb-film__stage", "data-up": up ? "frame" : "film", style: shown ? { "--film": shown.width / shown.height } : void 0 },
-          shown && !empty && h14("video", {
+          shown && !empty && h15("video", {
             ref: player,
             className: "wb-film__video",
             src: shown.src,
@@ -9340,37 +9748,37 @@ function VideoView({ fileId, rev = null, file, revisions, reload, onUnplayable }
               setFailedPlay(true);
             }
           }),
-          h14("canvas", { ref: held, className: "wb-film__video wb-film__held", hidden: true, "aria-hidden": "true" }),
-          up && h14("img", { className: "wb-film__video", src: frame.src, alt: `Frame ${frame.index}, just rendered`, draggable: false, "data-video-frame": frame.index }),
-          !up && empty && h14("p", { className: "wb-site__state", role: "status" }, line2 && !line2.bad ? "The first frame will show here." : "Nothing has been rendered yet."),
-          !up && trouble && !shown && h14("p", { className: "wb-site__state", role: "alert" }, trouble),
-          !shown && !trouble && h14("p", { className: "wb-site__state", role: "status" }, "Opening film\u2026"),
-          failedPlay && !up && h14("p", { className: "wb-film__fault", role: "alert", "data-video-fault": "" }, "This film couldn't be played here.")
+          h15("canvas", { ref: held, className: "wb-film__video wb-film__held", hidden: true, "aria-hidden": "true" }),
+          up && h15("img", { className: "wb-film__video", src: frame.src, alt: `Frame ${frame.index}, just rendered`, draggable: false, "data-video-frame": frame.index }),
+          !up && empty && h15("p", { className: "wb-site__state", role: "status" }, line2 && !line2.bad ? "The first frame will show here." : "Nothing has been rendered yet."),
+          !up && trouble && !shown && h15("p", { className: "wb-site__state", role: "alert" }, trouble),
+          !shown && !trouble && h15("p", { className: "wb-site__state", role: "status" }, "Opening film\u2026"),
+          failedPlay && !up && h15("p", { className: "wb-film__fault", role: "alert", "data-video-fault": "" }, "This film couldn't be played here.")
         ),
-        trouble && shown && h14("p", { className: "wb-film__note", role: "alert" }, trouble),
-        next && h14(
+        trouble && shown && h15("p", { className: "wb-film__note", role: "alert" }, trouble),
+        next && h15(
           "div",
           { className: "wb-film__strip", role: "status", "data-video-next": next.version },
-          h14("span", { className: "wb-film__words" }, h14("strong", null, next.draft ? `A draft of version ${next.version} is ready` : `Version ${next.version} is ready`), h14("span", null, "It takes over when you pause.")),
-          h14("button", { type: "button", className: "wb-btn", "data-video-show-next": "", onClick: () => show(next) }, "Show it now")
+          h15("span", { className: "wb-film__words" }, h15("strong", null, next.draft ? `A draft of version ${next.version} is ready` : `Version ${next.version} is ready`), h15("span", null, "It takes over when you pause.")),
+          h15("button", { type: "button", className: "wb-btn", "data-video-show-next": "", onClick: () => show(next) }, "Show it now")
         ),
-        line2 && h14(
+        line2 && h15(
           "div",
           { className: "wb-film__strip", "data-video-render": live.render.state, "data-bad": line2.bad ? "" : void 0 },
-          frame && !empty && h14(
+          frame && !empty && h15(
             "button",
             { type: "button", className: "wb-film__peek", "aria-pressed": up, "aria-label": up ? "Back to the film" : "Look at the newest frame", title: up ? "Back to the film" : "Look at the newest frame", "data-video-peek": "", onClick: () => setFrameUp((on) => !on) },
-            h14("img", { src: up ? jpeg(shown?.poster) ?? frame.src : frame.src, alt: "", draggable: false })
+            h15("img", { src: up ? jpeg(shown?.poster) ?? frame.src : frame.src, alt: "", draggable: false })
           ),
-          h14("span", { className: "wb-film__words" }, h14("strong", { role: "status" }, line2.title), line2.detail && h14("span", { "data-video-count": "" }, line2.detail)),
-          line2.share !== null && h14(
+          h15("span", { className: "wb-film__words" }, h15("strong", { role: "status" }, line2.title), line2.detail && h15("span", { "data-video-count": "" }, line2.detail)),
+          line2.share !== null && h15(
             "span",
             { className: "wb-film__line", role: "progressbar", "aria-label": "Rendered", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(line2.share * 100) },
-            h14("span", { style: { transform: `scaleX(${line2.share})` } })
+            h15("span", { style: { transform: `scaleX(${line2.share})` } })
           )
         )
       ),
-      panel && h14(HistoryPanel, { rows: versionRows(revisionRows(revisions, headVersion), revisions), viewing, onPick: setViewing, onClose: closePanel, lead })
+      panel && h15(HistoryPanel, { rows: versionRows(revisionRows(revisions, headVersion), revisions), viewing, onPick: setViewing, onClose: closePanel, lead })
     )
   );
 }
@@ -9410,23 +9818,23 @@ function FileHistoryRail({ fileId, revisions, headVersion, viewingVersion, onSel
     if (r === "proposal") return "Applied a proposed change";
     return "Edited";
   };
-  return h15(
+  return h16(
     "aside",
     { className: "wb-side", "aria-label": "History", "data-side": "history" },
-    h15(
+    h16(
       "div",
       { className: "wb-side__head" },
-      h15("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"),
-      h15(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })
+      h16("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"),
+      h16(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })
     ),
-    sorted.length > 0 ? h15("ol", { className: "wb-hist", reversed: true }, sorted.map((row) => {
+    sorted.length > 0 ? h16("ol", { className: "wb-hist", reversed: true }, sorted.map((row) => {
       const ver = row.version ?? 1;
       const isHead = ver === headVersion;
       const isShown = viewingVersion ? ver === viewingVersion : isHead;
-      return h15(
+      return h16(
         "li",
         { key: ver },
-        h15(
+        h16(
           "button",
           {
             type: "button",
@@ -9435,19 +9843,19 @@ function FileHistoryRail({ fileId, revisions, headVersion, viewingVersion, onSel
             "data-file-ver": ver,
             onClick: () => onSelect(isHead ? null : ver)
           },
-          h15("span", null, `Version ${ver}`),
-          isHead && h15("span", { className: "wb-tag" }, "Current"),
-          isShown && !isHead && h15("span", { className: "wb-tag" }, `Viewing v${ver}`),
-          h15("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reasonLabel(row)}`),
-          row.provenance?.instruction && h15("span", { className: "wb-hist__meta wb-hist__asked" }, `\u201C${String(row.provenance.instruction).slice(0, 140)}\u201D`)
+          h16("span", null, `Version ${ver}`),
+          isHead && h16("span", { className: "wb-tag" }, "Current"),
+          isShown && !isHead && h16("span", { className: "wb-tag" }, `Viewing v${ver}`),
+          h16("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reasonLabel(row)}`),
+          row.provenance?.instruction && h16("span", { className: "wb-hist__meta wb-hist__asked" }, `\u201C${String(row.provenance.instruction).slice(0, 140)}\u201D`)
         )
       );
-    })) : h15("p", { className: "wb-state" }, "No revisions yet.")
+    })) : h16("p", { className: "wb-state" }, "No revisions yet.")
   );
 }
 function DriveFileView({ fileId, rev = null }) {
-  const app = useApp(), { api } = app, drive = useMemo8(() => createDriveApi(api), [api]);
-  const [load, setLoad] = useState12(() => {
+  const app = useApp(), { api } = app, drive = useMemo9(() => createDriveApi(api), [api]);
+  const [load, setLoad] = useState13(() => {
     const cached = drive.peekFile?.(fileId);
     if (cached?.file) {
       return {
@@ -9459,24 +9867,24 @@ function DriveFileView({ fileId, rev = null }) {
     }
     return { phase: "loading" };
   });
-  const [past, setPast] = useState12(null);
-  const [folders, setFolders] = useState12(() => {
+  const [past, setPast] = useState13(null);
+  const [folders, setFolders] = useState13(() => {
     const cached = drive.peekTree?.();
     return Array.isArray(cached?.folders) ? cached.folders : [];
   });
-  const [turn2, setTurn] = useState12(0), [plain2, setPlain] = useState12(false);
-  const [side, setSide] = useState12(null);
-  const [editing, setEditing] = useState12(false);
-  const [draftTitle, setDraftTitle] = useState12("");
-  const [draftText, setDraftText] = useState12("");
-  const [saving, setSaving] = useState12(false);
-  const [showDiff, setShowDiff] = useState12(false);
-  const [showPdfText, setShowPdfText] = useState12(false);
-  const [binaryUrl, setBinaryUrl] = useState12(null);
-  const [notice, setNotice] = useState12(null);
-  const askButton = useRef11(null), proposeButton = useRef11(null), historyButton = useRef11(null), sideLead = useRef11(null);
+  const [turn2, setTurn] = useState13(0), [plain2, setPlain] = useState13(false);
+  const [side, setSide] = useState13(null);
+  const [editing, setEditing] = useState13(false);
+  const [draftTitle, setDraftTitle] = useState13("");
+  const [draftText, setDraftText] = useState13("");
+  const [saving, setSaving] = useState13(false);
+  const [showDiff, setShowDiff] = useState13(false);
+  const [showPdfText, setShowPdfText] = useState13(false);
+  const [binaryUrl, setBinaryUrl] = useState13(null);
+  const [notice, setNotice] = useState13(null);
+  const askButton = useRef12(null), proposeButton = useRef12(null), historyButton = useRef12(null), sideLead = useRef12(null);
   const reload = useCallback9(() => setTurn((n) => n + 1), []);
-  useEffect13(() => {
+  useEffect14(() => {
     let live = true;
     drive.tree().then((out) => {
       if (live && Array.isArray(out?.folders)) setFolders(out.folders);
@@ -9486,7 +9894,7 @@ function DriveFileView({ fileId, rev = null }) {
       live = false;
     };
   }, [drive, turn2]);
-  useEffect13(() => {
+  useEffect14(() => {
     let live = true;
     const cached = drive.peekFile?.(fileId);
     if (cached?.file) {
@@ -9518,7 +9926,7 @@ function DriveFileView({ fileId, rev = null }) {
       live = false;
     };
   }, [drive, fileId, turn2]);
-  useEffect13(() => {
+  useEffect14(() => {
     setShowDiff(false);
     if (rev === null) {
       setPast(null);
@@ -9553,12 +9961,12 @@ function DriveFileView({ fileId, rev = null }) {
   const headVersion = file?.headVersion ?? 1;
   const headText = load.phase === "ready" ? load.text : "";
   useOpened(app, drive, html ? null : file);
-  const calm = useRef11(false);
+  const calm = useRef12(false);
   calm.current = Boolean(file) && !html && !film && !editing;
-  useEffect13(() => onNews(() => {
+  useEffect14(() => onNews(() => {
     if (calm.current && !document.hidden) reload();
   }), [reload]);
-  useEffect13(() => {
+  useEffect14(() => {
     if (!file || subtype !== "image" && subtype !== "pdf") {
       setBinaryUrl(null);
       return;
@@ -9585,7 +9993,7 @@ function DriveFileView({ fileId, rev = null }) {
       live = false;
     };
   }, [drive, fileId, file?.headVersion, subtype]);
-  const crumbs = useMemo8(() => buildFolderCrumbs(folders, file?.folderId), [folders, file?.folderId]);
+  const crumbs = useMemo9(() => buildFolderCrumbs(folders, file?.folderId), [folders, file?.folderId]);
   const closeSide = () => {
     const opener = side === "ask" ? askButton : side === "propose" ? proposeButton : historyButton;
     setSide(null);
@@ -9595,20 +10003,20 @@ function DriveFileView({ fileId, rev = null }) {
     setSide((current) => current === which ? null : which);
     if (which === "history") queueMicrotask(() => sideLead.current?.focus());
   };
-  if (load.phase === "loading") return h15("div", { className: "wb__inner" }, h15("p", { className: "wb-state wb-state--big", role: "status" }, "Opening file\u2026"));
-  if (!file) return h15(
+  if (load.phase === "loading") return h16("div", { className: "wb__inner" }, h16("p", { className: "wb-state wb-state--big", role: "status" }, "Opening file\u2026"));
+  if (!file) return h16(
     "div",
     { className: "wb__inner" },
-    h15("nav", { "aria-label": "Breadcrumb" }, h15("ol", { className: "wb-crumbs" }, h15("li", null, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")))),
-    h15(
+    h16("nav", { "aria-label": "Breadcrumb" }, h16("ol", { className: "wb-crumbs" }, h16("li", null, h16("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")))),
+    h16(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
-      h15("span", null, load.phase === "missing" ? "This file is unavailable." : "Couldn't open this file."),
-      load.phase === "error" && h15("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
+      h16("span", null, load.phase === "missing" ? "This file is unavailable." : "Couldn't open this file."),
+      load.phase === "error" && h16("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
     )
   );
-  if (film && app.caps.has("drive.videos.v1")) return h15(VideoView, { fileId, rev: typeof rev === "number" ? rev : null, file, revisions: load.revisions, reload, onUnplayable: () => setPlain(true) });
-  if (html) return h15(SiteView, { fileId, rev: typeof rev === "number" ? rev : null, seed: load });
+  if (film && app.caps.has("drive.videos.v1")) return h16(VideoView, { fileId, rev: typeof rev === "number" ? rev : null, file, revisions: load.revisions, reload, onUnplayable: () => setPlain(true) });
+  if (html) return h16(SiteView, { fileId, rev: typeof rev === "number" ? rev : null, seed: load });
   const viewingPast = rev !== null && rev !== headVersion;
   const shownVersion = viewingPast && past?.phase === "ready" ? Number(rev) : headVersion;
   const shownText = viewingPast && past?.phase === "ready" ? past.text : headText;
@@ -9753,151 +10161,151 @@ function DriveFileView({ fileId, rev = null }) {
   };
   let body;
   if (editing && editable) {
-    body = h15(
+    body = h16(
       "div",
       { className: "wb-edit wb-file-edit", "data-file-editor": "" },
-      h15(
+      h16(
         "label",
         { className: "wb-field" },
-        h15("span", { className: "wb-field__label" }, "Title"),
-        h15("input", { className: "wb-field__input", value: draftTitle, maxLength: 100, onChange: (event) => setDraftTitle(event.target.value) })
+        h16("span", { className: "wb-field__label" }, "Title"),
+        h16("input", { className: "wb-field__input", value: draftTitle, maxLength: 100, onChange: (event) => setDraftTitle(event.target.value) })
       ),
-      h15(
+      h16(
         "label",
         { className: "wb-field" },
-        h15("span", { className: "wb-field__label" }, `Content (${subtype})`),
-        h15("textarea", {
+        h16("span", { className: "wb-field__label" }, `Content (${subtype})`),
+        h16("textarea", {
           className: "wb-file-edit__area",
           value: draftText,
           spellCheck: subtype === "markdown" || subtype === "text",
           onChange: (event) => setDraftText(event.target.value)
         })
       ),
-      h15(
+      h16(
         "div",
         { className: "wb-ask__row" },
-        h15("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveEdit() }, saving ? "Saving\u2026" : `Save as v${headVersion + 1}`),
-        h15("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => setEditing(false) }, "Cancel")
+        h16("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveEdit() }, saving ? "Saving\u2026" : `Save as v${headVersion + 1}`),
+        h16("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => setEditing(false) }, "Cancel")
       )
     );
   } else if (viewingPast && past?.phase !== "ready") {
-    body = h15(
+    body = h16(
       "p",
       { className: "wb-state wb-state--big", role: past?.phase === "missing" ? "alert" : "status" },
-      h15("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
-      past?.phase === "missing" && h15("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildDriveRoute({ file: fileId })) }, "Open latest")
+      h16("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
+      past?.phase === "missing" && h16("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildDriveRoute({ file: fileId })) }, "Open latest")
     );
   } else if (viewingPast && showDiff) {
     const rows = diffLines(shownText, headText), sum = diffSummary(rows);
-    body = h15(
+    body = h16(
       "div",
       null,
-      h15("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shownVersion} to version ${headVersion}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
-      h15("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h15(
+      h16("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shownVersion} to version ${headVersion}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
+      h16("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h16(
         "div",
         { key: i, className: "wb-diff__line", "data-op": row.op },
-        h15("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
-        h15("span", null, row.op === "same" ? null : h15("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
+        h16("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
+        h16("span", null, row.op === "same" ? null : h16("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
       )))
     );
   } else if (subtype === "markdown") {
-    const nodes = renderMarkdown(parseMarkdown(shownText), h15, { onExternal: (href) => {
+    const nodes = renderMarkdown(parseMarkdown(shownText), h16, { onExternal: (href) => {
       void app.ctx.os?.openExternal?.(href);
     } });
-    body = shownText.trim() ? h15("div", { className: "wb-md", "data-file-body": "markdown" }, nodes) : h15("p", { className: "wb-state" }, "This file is empty.");
+    body = shownText.trim() ? h16("div", { className: "wb-md", "data-file-body": "markdown" }, nodes) : h16("p", { className: "wb-state" }, "This file is empty.");
   } else if (subtype === "csv") {
     const rows = parseCsv(shownText);
     const header = rows[0] ?? [], rest = rows.slice(1);
-    body = rows.length ? h15(
+    body = rows.length ? h16(
       "div",
       { className: "wb-csv-wrap", "data-file-body": "csv" },
-      h15(
+      h16(
         "table",
         { className: "wb-csv" },
-        h15("thead", null, h15("tr", null, header.map((cell, i) => h15("th", { key: i, scope: "col" }, cell)))),
-        h15("tbody", null, rest.map((r, ri) => h15("tr", { key: ri }, header.map((_, ci) => h15("td", { key: ci }, r[ci] ?? "")))))
+        h16("thead", null, h16("tr", null, header.map((cell, i) => h16("th", { key: i, scope: "col" }, cell)))),
+        h16("tbody", null, rest.map((r, ri) => h16("tr", { key: ri }, header.map((_, ci) => h16("td", { key: ci }, r[ci] ?? "")))))
       )
-    ) : h15("p", { className: "wb-state" }, "This CSV file is empty.");
+    ) : h16("p", { className: "wb-state" }, "This CSV file is empty.");
   } else if (subtype === "image") {
-    body = h15(
+    body = h16(
       "figure",
       { className: "wb-file-image", "data-file-body": "image" },
-      binaryUrl ? h15("img", { src: binaryUrl, alt: shownTitle, className: "wb-file-image__img" }) : h15("p", { className: "wb-state" }, "Loading image\u2026")
+      binaryUrl ? h16("img", { src: binaryUrl, alt: shownTitle, className: "wb-file-image__img" }) : h16("p", { className: "wb-state" }, "Loading image\u2026")
     );
   } else if (subtype === "pdf") {
-    body = h15(
+    body = h16(
       "div",
       { className: "wb-file-pdf", "data-file-body": "pdf" },
-      h15(
+      h16(
         "div",
         { className: "wb-ask__row", style: { marginBottom: "12px" } },
-        h15("button", { type: "button", className: "wb-btn", onClick: downloadFile }, "Download PDF"),
-        shownText.trim() && h15("button", { type: "button", className: "wb-btn", "aria-pressed": showPdfText, onClick: () => setShowPdfText((v) => !v) }, showPdfText ? "Show PDF preview" : "Show extracted text")
+        h16("button", { type: "button", className: "wb-btn", onClick: downloadFile }, "Download PDF"),
+        shownText.trim() && h16("button", { type: "button", className: "wb-btn", "aria-pressed": showPdfText, onClick: () => setShowPdfText((v) => !v) }, showPdfText ? "Show PDF preview" : "Show extracted text")
       ),
-      showPdfText && shownText.trim() ? h15("pre", { className: "wb-file-code", tabIndex: 0 }, shownText) : binaryUrl ? h15("iframe", { src: binaryUrl, title: shownTitle, className: "wb-file-pdf__frame" }) : h15("p", { className: "wb-state" }, "Loading PDF preview\u2026")
+      showPdfText && shownText.trim() ? h16("pre", { className: "wb-file-code", tabIndex: 0 }, shownText) : binaryUrl ? h16("iframe", { src: binaryUrl, title: shownTitle, className: "wb-file-pdf__frame" }) : h16("p", { className: "wb-state" }, "Loading PDF preview\u2026")
     );
   } else {
-    body = shownText ? h15("pre", { className: "wb-file-code", tabIndex: 0, "data-file-body": subtype }, shownText) : h15("p", { className: "wb-state" }, "This file is empty.");
+    body = shownText ? h16("pre", { className: "wb-file-code", tabIndex: 0, "data-file-body": subtype }, shownText) : h16("p", { className: "wb-state" }, "This file is empty.");
   }
-  return h15(
+  return h16(
     "div",
     { className: "wb__inner wb__inner--page", onKeyDown: key, "data-drive-file": fileId },
-    h15(
+    h16(
       "nav",
       { "aria-label": "Breadcrumb" },
-      h15(
+      h16(
         "ol",
         { className: "wb-crumbs" },
-        h15("li", { key: "root" }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")),
-        crumbs.map((c) => h15("li", { key: c.id }, h15("button", { type: "button", onClick: () => app.go(buildDriveRoute({ folder: c.id })) }, c.title))),
-        h15("li", { key: "here", "aria-current": "page" }, h15("span", null, shownTitle))
+        h16("li", { key: "root" }, h16("button", { type: "button", onClick: () => app.go(buildDriveRoute()) }, "Artifacts")),
+        crumbs.map((c) => h16("li", { key: c.id }, h16("button", { type: "button", onClick: () => app.go(buildDriveRoute({ folder: c.id })) }, c.title))),
+        h16("li", { key: "here", "aria-current": "page" }, h16("span", null, shownTitle))
       )
     ),
-    h15(
+    h16(
       "div",
       { className: "wb-page", "data-side": side ?? void 0 },
-      h15(
+      h16(
         "div",
         { className: "wb-page__main" },
-        h15(
+        h16(
           "div",
           { className: "wb-head" },
-          h15(
+          h16(
             "div",
             { className: "wb-head__text" },
-            h15("h1", { className: "wb-head__title", tabIndex: -1, "data-focus-home": "" }, shownTitle),
-            h15(
+            h16("h1", { className: "wb-head__title", tabIndex: -1, "data-focus-home": "" }, shownTitle),
+            h16(
               "div",
               { className: "wb-status", "data-file-version": shownVersion },
               [itemKindLabel({ ...file, kind: "file" }), bytesLabel(file.sizeBytes), `v${shownVersion}`, file.updatedAt ? `Updated ${fmtDate(file.updatedAt, true)}` : null].filter(Boolean).join(" \xB7 ")
             )
           ),
-          h15(
+          h16(
             "div",
             { className: "wb-head__acts" },
-            !app.readOnly && h15(IconButton, { icon: file.starred ? "starred" : "star", label: file.starred ? "Unstar" : "Star", "aria-pressed": Boolean(file.starred), onClick: () => void toggleStar() }),
-            !app.readOnly && h15(IconButton, { icon: file.pinnedContext ? "pinned" : "pin", label: file.pinnedContext ? "Unpin from Space context" : "Pin to Space context", "aria-pressed": Boolean(file.pinnedContext), onClick: () => void togglePinContext() }),
-            editable && !viewingPast && !app.readOnly && h15(IconButton, { icon: editing ? "done" : "edit", label: editing ? "Save edits" : "Edit", onClick: () => editing ? void saveEdit() : startEdit() }),
-            editable && !viewingPast && !app.readOnly && app.caps.has("context.ask.v1") && h15(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
-            app.caps.has("context.ask.v1") && h15(IconButton, { icon: "ask", label: "Ask", title: "Ask about this file", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
-            h15(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
-            canContinueInChat(app.host) && h15(IconButton, { icon: "toChat", label: "Open in chat", title: "Attach this file to a new chat", onClick: () => void openInChat() }),
-            h15(IconButton, { icon: "download", label: "Download", onClick: downloadFile }),
-            editable && !app.readOnly && h15(IconButton, { icon: "fork", label: "Make a copy", onClick: () => void forkFile() })
+            !app.readOnly && h16(IconButton, { icon: file.starred ? "starred" : "star", label: file.starred ? "Unstar" : "Star", "aria-pressed": Boolean(file.starred), onClick: () => void toggleStar() }),
+            !app.readOnly && h16(IconButton, { icon: file.pinnedContext ? "pinned" : "pin", label: file.pinnedContext ? "Unpin from Space context" : "Pin to Space context", "aria-pressed": Boolean(file.pinnedContext), onClick: () => void togglePinContext() }),
+            editable && !viewingPast && !app.readOnly && h16(IconButton, { icon: editing ? "done" : "edit", label: editing ? "Save edits" : "Edit", onClick: () => editing ? void saveEdit() : startEdit() }),
+            editable && !viewingPast && !app.readOnly && app.caps.has("context.ask.v1") && h16(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
+            app.caps.has("context.ask.v1") && h16(IconButton, { icon: "ask", label: "Ask", title: "Ask about this file", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
+            h16(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
+            canContinueInChat(app.host) && h16(IconButton, { icon: "toChat", label: "Open in chat", title: "Attach this file to a new chat", onClick: () => void openInChat() }),
+            h16(IconButton, { icon: "download", label: "Download", onClick: downloadFile }),
+            editable && !app.readOnly && h16(IconButton, { icon: "fork", label: "Make a copy", onClick: () => void forkFile() })
           )
         ),
-        notice && h15("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-file-notice": "" }, notice.text),
-        viewingPast && past?.phase === "ready" && h15(
+        notice && h16("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-file-notice": "" }, notice.text),
+        viewingPast && past?.phase === "ready" && h16(
           "div",
           { className: "wb-banner", role: "group", "aria-label": "Older version" },
-          h15("p", { className: "wb-banner__text" }, `Viewing version ${shownVersion}. The current version is ${headVersion}.`),
-          editable && h15("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((v) => !v) }, "Show changes"),
-          h15("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildDriveRoute({ file: fileId })) }, "Back to latest"),
-          editable && !app.readOnly && h15("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void restoreVersion() }, saving ? "Restoring\u2026" : "Restore this version")
+          h16("p", { className: "wb-banner__text" }, `Viewing version ${shownVersion}. The current version is ${headVersion}.`),
+          editable && h16("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((v) => !v) }, "Show changes"),
+          h16("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildDriveRoute({ file: fileId })) }, "Back to latest"),
+          editable && !app.readOnly && h16("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void restoreVersion() }, saving ? "Restoring\u2026" : "Restore this version")
         ),
-        h15("div", { className: "wb-page__body" }, body)
+        h16("div", { className: "wb-page__body" }, body)
       ),
-      side === "history" && h15(FileHistoryRail, {
+      side === "history" && h16(FileHistoryRail, {
         fileId,
         revisions: load.revisions,
         headVersion,
@@ -9906,17 +10314,17 @@ function DriveFileView({ fileId, rev = null }) {
         onClose: closeSide,
         lead: sideLead
       }),
-      side === "ask" && h15(
+      side === "ask" && h16(
         "aside",
         { className: "wb-side", "data-side": "ask" },
-        h15(AskRail, { subject, getText, caps: app.caps, api, onClose: closeSide, openExternal: (href) => {
+        h16(AskRail, { subject, getText, caps: app.caps, api, onClose: closeSide, openExternal: (href) => {
           void app.ctx.os?.openExternal?.(href);
         } })
       ),
-      side === "propose" && editable && h15(
+      side === "propose" && editable && h16(
         "aside",
         { className: "wb-side", "data-side": "propose" },
-        h15(UniversalProposeRail, {
+        h16(UniversalProposeRail, {
           itemId: fileId,
           title: shownTitle,
           revisionLabel: `v${headVersion}`,
@@ -9938,12 +10346,12 @@ function DriveFileView({ fileId, rev = null }) {
 }
 
 // src/drive-home.mjs
-import { createElement as h24, useCallback as useCallback10, useEffect as useEffect19, useLayoutEffect as useLayoutEffect9, useMemo as useMemo11, useRef as useRef17, useState as useState21 } from "react";
+import { createElement as h25, useCallback as useCallback10, useEffect as useEffect20, useLayoutEffect as useLayoutEffect10, useMemo as useMemo12, useRef as useRef18, useState as useState22 } from "react";
 
 // src/node-actions.mjs
-import { createElement as h16, useState as useState13 } from "react";
+import { createElement as h17, useState as useState14 } from "react";
 function useNodeActions(changed) {
-  const app = useApp(), { api } = app, [dialog, setDialog] = useState13(null);
+  const app = useApp(), { api } = app, [dialog, setDialog] = useState14(null);
   const close = () => setDialog(null);
   async function open2(type, { id }) {
     try {
@@ -9965,7 +10373,7 @@ function useNodeActions(changed) {
     changed(what, node, ...args);
     if (what === "move" || what === "trash") setTimeout(focusHome, 0);
   };
-  const element = !dialog ? null : dialog.type === "rename" ? h16(RenameDialog, { node: dialog.node, onClose: close, onDone: done("rename") }) : dialog.type === "move" ? h16(MoveDialog, { node: dialog.node, onClose: close, onDone: done("move") }) : dialog.type === "trash" ? h16(TrashDialog, { node: dialog.node, onClose: close, onDone: done("trash") }) : h16(CreateDialog, { kind: dialog.kind, parent: dialog.parent ?? null, onClose: close, onCreated: (node) => {
+  const element = !dialog ? null : dialog.type === "rename" ? h17(RenameDialog, { node: dialog.node, onClose: close, onDone: done("rename") }) : dialog.type === "move" ? h17(MoveDialog, { node: dialog.node, onClose: close, onDone: done("move") }) : dialog.type === "trash" ? h17(TrashDialog, { node: dialog.node, onClose: close, onDone: done("trash") }) : h17(CreateDialog, { kind: dialog.kind, parent: dialog.parent ?? null, onClose: close, onCreated: (node) => {
     close();
     app.created(node);
   } });
@@ -9973,7 +10381,7 @@ function useNodeActions(changed) {
 }
 
 // src/drive-hero.mjs
-import { createElement as h17, useLayoutEffect as useLayoutEffect6, useRef as useRef12, useState as useState14 } from "react";
+import { createElement as h18, useLayoutEffect as useLayoutEffect7, useRef as useRef13, useState as useState15 } from "react";
 
 // ../../_shared/fragments/amerling.webp
 var amerling_default = "data:image/webp;base64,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";
@@ -9999,8 +10407,8 @@ var above = (top, size, height) => `inset(-1em -1em ${(top + size - height + 1).
 
 // src/drive-hero.mjs
 function FolderHero({ name, note }) {
-  const root = useRef12(null), [width, setWidth] = useState14(0);
-  useLayoutEffect6(() => {
+  const root = useRef13(null), [width, setWidth] = useState15(0);
+  useLayoutEffect7(() => {
     const node = root.current, read = () => {
       const pad = getComputedStyle(node);
       setWidth(node.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight));
@@ -10014,17 +10422,17 @@ function FolderHero({ name, note }) {
   const size = Math.min(210, width * 0.17, width * 0.96 / (letters / 100)), large = width > 0 && size >= 58;
   const hangs = hang && hang * size + 1, tall = Math.ceil(size * 0.86 + hangs);
   const box = (100 - up - down) / 200 + up / 100, top = tall - hangs - box * size;
-  return h17(
+  return h18(
     "header",
     { ref: root, className: "wb-hero wb-hero--folder", "data-large": large ? "" : void 0, style: large ? { height: tall } : void 0 },
-    h17("h1", { className: `wb__title${large ? " wb-hero__name" : ""}`, tabIndex: -1, "data-focus-home": "", style: large ? { fontSize: size, top, clipPath: above(top, size, tall), marginLeft: -size * lead } : void 0 }, name),
-    note && h17("p", { className: "wb-sr" }, note),
-    h17("i", { className: "wb-hero__line" })
+    h18("h1", { className: `wb__title${large ? " wb-hero__name" : ""}`, tabIndex: -1, "data-focus-home": "", style: large ? { fontSize: size, top, clipPath: above(top, size, tall), marginLeft: -size * lead } : void 0 }, name),
+    note && h18("p", { className: "wb-sr" }, note),
+    h18("i", { className: "wb-hero__line" })
   );
 }
 function DriveHero({ name, note }) {
-  const root = useRef12(null), [width, setWidth] = useState14(0), tall = 0.985 * 1350 / 1244;
-  useLayoutEffect6(() => {
+  const root = useRef13(null), [width, setWidth] = useState15(0), tall = 0.985 * 1350 / 1244;
+  useLayoutEffect7(() => {
     const node = root.current, read = () => setWidth(Math.round(node.clientWidth));
     read();
     const seen = new ResizeObserver(read);
@@ -10034,13 +10442,13 @@ function DriveHero({ name, note }) {
   const height = Math.round(Math.max(170, Math.min(430, width * 0.365))), { width: letters, up, down, lead } = width ? measure(name) : { width: 1, up: 80, down: 20, lead: 0 };
   const size = Math.min(height * 0.74, width * 0.6 / (letters / 100)), base = (100 - up - down) / 200 + up / 100, top = height - base * size;
   const lean = Math.min(letters / 100 * size - size * 0.24, width * 0.93 - height * tall);
-  return h17(
+  return h18(
     "header",
     { ref: root, className: "wb-hero", style: width ? { height } : void 0 },
-    h17("div", { className: "wb__note wb-hero__note" }, note),
-    h17("h1", { className: "wb__title wb-hero__name", tabIndex: -1, "data-focus-home": "", style: { fontSize: size, top, clipPath: above(top, size, height), marginLeft: -size * lead } }, name),
-    width > 0 && h17("img", { className: "wb-hero__figure", src: amerling_default, alt: "", draggable: false, style: { height: height * 0.985, marginLeft: lean } }),
-    h17("i", { className: "wb-hero__line" })
+    h18("div", { className: "wb__note wb-hero__note" }, note),
+    h18("h1", { className: "wb__title wb-hero__name", tabIndex: -1, "data-focus-home": "", style: { fontSize: size, top, clipPath: above(top, size, height), marginLeft: -size * lead } }, name),
+    width > 0 && h18("img", { className: "wb-hero__figure", src: amerling_default, alt: "", draggable: false, style: { height: height * 0.985, marginLeft: lean } }),
+    h18("i", { className: "wb-hero__line" })
   );
 }
 
@@ -10158,7 +10566,7 @@ async function importBook(api, file, { limit = FILE_LIMIT, signal, onProgress } 
 }
 
 // src/books/library.mjs
-import { createElement as h19, useRef as useRef14, useState as useState16 } from "react";
+import { createElement as h20, useRef as useRef15, useState as useState17 } from "react";
 
 // src/books/route.mjs
 var BOOKS_ROUTE = "/books";
@@ -10215,7 +10623,7 @@ function buildBooksRoute({ book, at, mark, q } = {}) {
 }
 
 // src/books/search.mjs
-import { createElement as h18, useEffect as useEffect14, useMemo as useMemo9, useRef as useRef13, useState as useState15 } from "react";
+import { createElement as h19, useEffect as useEffect15, useMemo as useMemo10, useRef as useRef14, useState as useState16 } from "react";
 
 // src/books/tree.mjs
 var LEAVES = /* @__PURE__ */ new Set(["h", "p", "pre"]);
@@ -10408,12 +10816,12 @@ function noteFor(blocks, leafIndex2) {
   search(blocks, 0, []);
   return found;
 }
-function renderBlocks(blocks, h38, options = {}) {
+function renderBlocks(blocks, h39, options = {}) {
   const { onInternal, onExternal, onNote, noteOpen, hidden, after } = options;
-  const Image = options.Image ?? ((props) => h38(
+  const Image = options.Image ?? ((props) => h39(
     "span",
     { className: "bk-img", "data-skip": "", "data-sha": props.sha },
-    h38("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
+    h39("img", { alt: props.alt, width: props.width ?? void 0, height: props.height ?? void 0, loading: "lazy", decoding: "async" })
   ));
   const activate = (run2) => ({ onClick: (event) => {
     event.preventDefault();
@@ -10433,16 +10841,16 @@ function renderBlocks(blocks, h38, options = {}) {
         continue;
       }
       const t = kind(item);
-      if (t === "br") out2.push(h38("br", null));
+      if (t === "br") out2.push(h39("br", null));
       else if (MARKS[t]) {
         const props = common(item);
         let name = t === "em" ? "bk-em" : t === "code" ? "bk-code" : t === "span" && own(item, "role") === "math" ? "bk-math" : "";
         name = withFx(name, item, INLINE_FX);
         if (name) props.className = name;
-        out2.push(h38(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
+        out2.push(h39(MARKS[t], props, ...inlines(kids(item), depth + 1, leaf2)));
       } else if (t === "a") {
         const target = linkTarget(own(item, "href")), children2 = inlines(kids(item), depth + 1, leaf2), props = common(item);
-        if (target?.kind === "external") out2.push(h38("a", {
+        if (target?.kind === "external") out2.push(h39("a", {
           ...props,
           className: "bk-link bk-link--out",
           role: "link",
@@ -10451,7 +10859,7 @@ function renderBlocks(blocks, h38, options = {}) {
           "data-url": target.url,
           ...onExternal ? activate(() => onExternal(target.url)) : {}
         }, ...children2));
-        else if (target?.kind === "internal") out2.push(h38("a", {
+        else if (target?.kind === "internal") out2.push(h39("a", {
           ...props,
           className: "bk-link",
           role: "link",
@@ -10459,12 +10867,12 @@ function renderBlocks(blocks, h38, options = {}) {
           "data-internal": "",
           ...onInternal ? activate(() => onInternal({ spine: target.spine, id: target.id })) : {}
         }, ...children2));
-        else out2.push(h38("span", props, ...children2));
+        else out2.push(h39("span", props, ...children2));
       } else if (t === "nref") {
         const to = internalTarget(own(item, "to")), raw = own(item, "x");
         const marker = typeof raw === "string" ? raw.replace(CONTROL, "").slice(0, 16) : "";
         const usable = Boolean(to && onNote);
-        out2.push(h38(
+        out2.push(h39(
           "button",
           {
             type: "button",
@@ -10475,13 +10883,13 @@ function renderBlocks(blocks, h38, options = {}) {
             "aria-expanded": usable ? Boolean(noteOpen?.(leaf2, to)) : void 0,
             onClick: usable ? (event) => onNote(to, leaf2, event.currentTarget) : void 0
           },
-          h38("sup", null, marker || "*")
+          h39("sup", null, marker || "*")
         ));
       } else if (t === "img") {
         const sha = own(item, "src");
         if (typeof sha !== "string" || !SHA2.test(sha)) continue;
         const alt = typeof own(item, "alt") === "string" ? item.alt.replace(CONTROL, " ").slice(0, 500) : "";
-        out2.push(h38(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
+        out2.push(h39(Image, { sha, alt, width: within(own(item, "w"), 1, 2e4), height: within(own(item, "h"), 1, 2e4) }));
       }
     }
     return out2;
@@ -10495,11 +10903,11 @@ function renderBlocks(blocks, h38, options = {}) {
     const content = inlines(kids(node), 0, i);
     if (node.t === "h") {
       const level = within(own(node, "l"), 1, 6) ?? 2;
-      out2.push(h38(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
-    } else if (node.t === "pre") out2.push(h38("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
+      out2.push(h39(`h${Math.min(6, level + 1)}`, { ...props, className: withFx(`bk-h bk-h${level}${NUMBER2.test(leafText(node)) ? " bk-h--num" : ""}`, node, BLOCK_FX) }, ...content));
+    } else if (node.t === "pre") out2.push(h39("pre", { ...props, className: withFx("bk-pre", node, BLOCK_FX) }, ...content));
     else {
       const opening = options.openings?.get?.(i), open2 = opening ? opening.lead ? " bk-open bk-open--lead" : " bk-open" : "";
-      out2.push(h38("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
+      out2.push(h39("p", { ...props, className: withFx(allEmphasis(node) ? "bk-p bk-allem" : "bk-p", node, BLOCK_FX) + open2 }, ...content));
     }
     const extra = after?.(i);
     if (Array.isArray(extra)) out2.push(...extra.filter(Boolean));
@@ -10514,42 +10922,42 @@ function renderBlocks(blocks, h38, options = {}) {
     const t = kind(node);
     if (!t || depth > MAX_DEPTH2) return;
     if (LEAVES.has(t)) return leaf(node, out2);
-    if (t === "hr") return void out2.push(h38("hr", { className: "bk-hr" }));
+    if (t === "hr") return void out2.push(h39("hr", { className: "bk-hr" }));
     if (t === "hs") {
       const label = typeof own(node, "x") === "string" ? node.x.replace(CONTROL, " ").trim().slice(0, 300) : "";
       const level = within(own(node, "l"), 1, 6) ?? 2;
       const align = ALIGN[own(node, "align")];
-      if (label) out2.push(h38(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
+      if (label) out2.push(h39(`h${Math.min(6, level + 1)}`, { className: withFx(`bk-h bk-h${level} bk-hs`, node, BLOCK_FX), "data-skip": "", "data-made": "", style: align ? { textAlign: align } : void 0 }, label));
       return;
     }
-    if (t === "quote") return void out2.push(h38("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
+    if (t === "quote") return void out2.push(h39("blockquote", { ...common(node), className: withFx("bk-quote", node, BLOCK_FX) }, ...children(node, depth)));
     if (t === "note") {
       if (hidden && leafIndices(node).some((i) => hidden.has(i))) return;
-      return void out2.push(h38("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
+      return void out2.push(h39("aside", { ...common(node), className: withFx("bk-note", node, BLOCK_FX), "aria-label": "Footnote" }, ...children(node, depth)));
     }
     if (t === "list") {
       const ordered = own(node, "ord") === true, start = ordered ? within(own(node, "start"), -999999, 999999) : null, items = [];
-      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h38("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "li") items.push(h39("li", { ...common(kid), className: "bk-li" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, items);
-      return void out2.push(h38(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
+      return void out2.push(h39(ordered ? "ol" : "ul", { ...common(node), className: withFx("bk-list", node, BLOCK_FX), start: start ?? void 0 }, ...items));
     }
     if (t === "table") {
       const caption = [], rows = [];
       for (const kid of kids(node)) {
         const k = kind(kid);
-        if (k === "caption") caption.push(h38("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
-        else if (k === "tr") rows.push(h38("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h38(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
+        if (k === "caption") caption.push(h39("caption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+        else if (k === "tr") rows.push(h39("tr", common(kid), ...kids(kid).filter((cell) => kind(cell) === "td").map((cell) => h39(own(cell, "hd") === true ? "th" : "td", { ...common(cell), colSpan: within(own(cell, "cs"), 2, 100) ?? void 0, rowSpan: within(own(cell, "rs"), 2, 100) ?? void 0 }, ...children(cell, depth + 2)))));
       }
       if (!rows.length && !caption.length) return;
-      return void out2.push(h38("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h38("table", common(node), ...caption, h38("tbody", null, ...rows))));
+      return void out2.push(h39("div", { className: withFx("bk-table", node, BLOCK_FX), role: "group", "aria-label": "Table", tabIndex: 0 }, h39("table", common(node), ...caption, h39("tbody", null, ...rows))));
     }
     if (t === "figure") {
       const parts = [];
-      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h38("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
+      for (const kid of kids(node)) if (kind(kid) === "caption") parts.push(h39("figcaption", { ...common(kid), className: "bk-caption" }, ...children(kid, depth + 1)));
       else block(kid, depth + 1, parts);
-      return void out2.push(h38("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
+      return void out2.push(h39("figure", { ...common(node), className: withFx("bk-figure", node, BLOCK_FX) }, ...parts));
     }
-    if (t === "caption") return void out2.push(h38("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
+    if (t === "caption") return void out2.push(h39("div", { ...common(node), className: "bk-caption" }, ...children(node, depth)));
     if (t === "li" || t === "tr" || t === "td") for (const kid of kids(node)) block(kid, depth + 1, out2);
   }
   const out = [];
@@ -10980,7 +11388,7 @@ function snippetParts(text, marks) {
 var MIN_QUERY = 2;
 var DELAY = 220;
 function Snippet({ text, marks }) {
-  return h18("span", { className: "bk-snippet", dir: "auto" }, ...snippetParts(text, marks).map((part, k) => part.match ? h18("strong", { key: k, className: "bk-hit" }, part.text) : part.text));
+  return h19("span", { className: "bk-snippet", dir: "auto" }, ...snippetParts(text, marks).map((part, k) => part.match ? h19("strong", { key: k, className: "bk-hit" }, part.text) : part.text));
 }
 var countText2 = (out, shown) => {
   if (!out) return "";
@@ -10990,21 +11398,21 @@ var countText2 = (out, shown) => {
   return `${out.total.toLocaleString()}${out.capped ? "+" : ""} ${out.total === 1 ? "match" : "matches"}${shown < out.total ? `, ${shown} shown` : ""}`;
 };
 function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, onClose, goTo = null, onGo = null }) {
-  const [text, setText] = useState15(initial2), [out, setOut] = useState15(null), [items, setItems] = useState15([]), [busy, setBusy] = useState15(false);
-  const [active, setActive] = useState15(-1), [open2, setOpen] = useState15(true), [cursor, setCursor] = useState15(null), [failed, setFailed] = useState15(false);
-  const field = useRef13(null), asked = useRef13(0), list = useRef13(null);
-  const option = useMemo9(() => goTo && onGo ? goTo(text) : null, [text]), lead = option ? 1 : 0, rows = lead + items.length;
-  useEffect14(() => {
+  const [text, setText] = useState16(initial2), [out, setOut] = useState16(null), [items, setItems] = useState16([]), [busy, setBusy] = useState16(false);
+  const [active, setActive] = useState16(-1), [open2, setOpen] = useState16(true), [cursor, setCursor] = useState16(null), [failed, setFailed] = useState16(false);
+  const field = useRef14(null), asked = useRef14(0), list = useRef14(null);
+  const option = useMemo10(() => goTo && onGo ? goTo(text) : null, [text]), lead = option ? 1 : 0, rows = lead + items.length;
+  useEffect15(() => {
     field.current?.focus();
     field.current?.select();
   }, []);
-  useEffect14(() => {
+  useEffect15(() => {
     if (option) {
       setOpen(true);
       setActive(-1);
     }
   }, [option?.label]);
-  useEffect14(() => {
+  useEffect15(() => {
     const q = text.trim(), mine = ++asked.current;
     if (q.length < MIN_QUERY) {
       setOut(q ? { searched: "too_short" } : null);
@@ -11042,7 +11450,7 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
       setCursor(answer?.nextCursor ?? null);
     }, () => setFailed(true));
   };
-  useEffect14(() => {
+  useEffect15(() => {
     if (active >= 0) list.current?.querySelector(`[data-hit="${active}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [active, open2]);
   const choose = (n) => {
@@ -11079,14 +11487,14 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
   };
   const id = (n) => `bk-hit-${n}`;
   const summary = failed ? "Search didn't finish. Type again to retry." : busy ? "Searching\u2026" : !open2 && active >= lead ? `Match ${active - lead + 1} of ${(out?.total ?? items.length).toLocaleString()}${out?.capped ? "+" : ""}. Enter for the next.` : option && (out?.searched === "too_short" || !open2 && active === 0) ? "" : countText2(out, items.length);
-  return h18(
+  return h19(
     "div",
     { className: "bk-find", role: "search", "data-find-row": "" },
-    h18(
+    h19(
       "div",
       { className: "bk-find__bar" },
-      h18("span", { className: "bk-find__icon", "aria-hidden": "true" }, ICONS.search()),
-      h18("input", {
+      h19("span", { className: "bk-find__icon", "aria-hidden": "true" }, ICONS.search()),
+      h19("input", {
         ref: field,
         className: "bk-find__field",
         type: "search",
@@ -11105,13 +11513,13 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
           if (items.length) setOpen(true);
         }
       }),
-      h18("span", { className: "bk-find__count", role: "status", "data-find-count": "" }, summary),
-      h18(IconButton, { icon: "close", label: "Close search", onClick: onClose })
+      h19("span", { className: "bk-find__count", role: "status", "data-find-count": "" }, summary),
+      h19(IconButton, { icon: "close", label: "Close search", onClick: onClose })
     ),
-    open2 && rows > 0 && h18(
+    open2 && rows > 0 && h19(
       "ul",
       { className: "bk-hits", id: "bk-hits", role: "listbox", "aria-label": "Matches", ref: list },
-      option && h18(
+      option && h19(
         "li",
         {
           key: "go",
@@ -11124,11 +11532,11 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
           onMouseDown: (event) => event.preventDefault(),
           onClick: () => choose(0)
         },
-        h18("span", { className: "bk-hits__go", dir: "auto" }, "Go to ", h18("strong", null, option.label.replace(/^Go to /, "")))
+        h19("span", { className: "bk-hits__go", dir: "auto" }, "Go to ", h19("strong", null, option.label.replace(/^Go to /, "")))
       ),
       ...items.map((hit, k) => {
         const n = k + lead;
-        return h18(
+        return h19(
           "li",
           {
             key: `${hit.spineIdx}:${hit.blockIdx}:${k}`,
@@ -11140,38 +11548,38 @@ function FindRow({ api, bookId, initial: initial2 = "", where = null, onJump, on
             onMouseDown: (event) => event.preventDefault(),
             onClick: () => choose(n)
           },
-          h18("span", { className: "bk-hits__where", dir: "auto" }, where?.(hit) || hit.chapterTitle || `Chapter ${hit.spineIdx + 1}`),
-          h18(Snippet, { text: hit.excerpt, marks: hit.marks })
+          h19("span", { className: "bk-hits__where", dir: "auto" }, where?.(hit) || hit.chapterTitle || `Chapter ${hit.spineIdx + 1}`),
+          h19(Snippet, { text: hit.excerpt, marks: hit.marks })
         );
       }),
-      cursor && h18("li", { key: "more", role: "presentation", className: "bk-hits__more" }, h18("button", { type: "button", className: "wb-btn", onMouseDown: (event) => event.preventDefault(), onClick: more }, "Show more matches"))
+      cursor && h19("li", { key: "more", role: "presentation", className: "bk-hits__more" }, h19("button", { type: "button", className: "wb-btn", onMouseDown: (event) => event.preventDefault(), onClick: more }, "Show more matches"))
     )
   );
 }
 function BookGroups({ groups, open: open2 }) {
-  return h18("ul", { className: "bk-groups", "data-book-groups": "" }, ...groups.map((group) => {
+  return h19("ul", { className: "bk-groups", "data-book-groups": "" }, ...groups.map((group) => {
     const book = group.book, author = authorsText(book.authors);
     const why = [group.matchedTitle && "Title matches", group.matchedAuthor && "Author matches", group.total ? `${group.total.toLocaleString()} ${group.total === 1 ? "passage" : "passages"}` : null].filter(Boolean).join(" \xB7 ");
-    return h18(
+    return h19(
       "li",
       { key: book.id, className: "bk-group", "data-book-group": book.id },
-      h18(
+      h19(
         "div",
         { className: "bk-group__head" },
-        h18("button", { type: "button", className: "bk-group__title", dir: "auto", onClick: () => open2({ book: book.id, title: book.title }) }, book.title),
-        h18("span", { className: "bk-group__meta" }, [author, why].filter(Boolean).join(" \xB7 "))
+        h19("button", { type: "button", className: "bk-group__title", dir: "auto", onClick: () => open2({ book: book.id, title: book.title }) }, book.title),
+        h19("span", { className: "bk-group__meta" }, [author, why].filter(Boolean).join(" \xB7 "))
       ),
-      group.hits.length > 0 && h18("ul", { className: "bk-group__hits" }, ...group.hits.map((hit, n) => h18(
+      group.hits.length > 0 && h19("ul", { className: "bk-group__hits" }, ...group.hits.map((hit, n) => h19(
         "li",
         { key: n },
-        h18(
+        h19(
           "button",
           { type: "button", className: "bk-group__hit", onClick: () => open2({ book: book.id, title: book.title, at: { spine: hit.spineIdx, offset: hit.start }, mark: { start: hit.matchStart, end: hit.matchEnd } }) },
-          h18("span", { className: "bk-hits__where", dir: "auto" }, hit.chapterTitle || `Chapter ${hit.spineIdx + 1}`),
-          h18(Snippet, { text: hit.excerpt, marks: hit.marks })
+          h19("span", { className: "bk-hits__where", dir: "auto" }, hit.chapterTitle || `Chapter ${hit.spineIdx + 1}`),
+          h19(Snippet, { text: hit.excerpt, marks: hit.marks })
         )
       ))),
-      group.total > group.hits.length && h18(
+      group.total > group.hits.length && h19(
         "button",
         { type: "button", className: "wb-btn bk-group__all", onClick: () => open2({ book: book.id, title: book.title, q: group.query }) },
         `All ${group.total.toLocaleString()} in this book`
@@ -11180,8 +11588,8 @@ function BookGroups({ groups, open: open2 }) {
   }));
 }
 function useBookSearch(api, q, limit = 20, starred = false) {
-  const [state, setState] = useState15({ phase: "loading", groups: [], next: null }), [extra, setExtra] = useState15(0);
-  useEffect14(() => {
+  const [state, setState] = useState16({ phase: "loading", groups: [], next: null }), [extra, setExtra] = useState16(0);
+  useEffect15(() => {
     let live = true;
     setState({ phase: "loading", groups: [], next: null });
     api.get("/books/search", { q, limit, ...starred && { starred: true } }).then((out) => {
@@ -11213,13 +11621,13 @@ var takeNote = (api, bookId) => {
 function Cover({ book }) {
   const { api } = useApp(), { ref, url, failed } = useBlob(api, book.id, book.coverBlob);
   const typographic = !book.coverBlob || failed;
-  return h19(
+  return h20(
     "span",
     { ref, className: `bk-cover${typographic ? " bk-cover--type" : ""}`, "data-cover": typographic ? "type" : url ? "image" : "loading", "aria-hidden": "true" },
     typographic ? [
-      h19("span", { key: "t", className: "bk-cover__title", dir: "auto" }, book.title),
-      authorsText(book.authors) ? h19("span", { key: "a", className: "bk-cover__author", dir: "auto" }, authorsText(book.authors)) : null
-    ] : url ? h19("img", { src: url, alt: "", draggable: false }) : null
+      h20("span", { key: "t", className: "bk-cover__title", dir: "auto" }, book.title),
+      authorsText(book.authors) ? h20("span", { key: "a", className: "bk-cover__author", dir: "auto" }, authorsText(book.authors)) : null
+    ] : url ? h20("img", { src: url, alt: "", draggable: false }) : null
   );
 }
 function BookResults({ q, from, starred = false, limit = 20, compact = false }) {
@@ -11227,33 +11635,33 @@ function BookResults({ q, from, starred = false, limit = 20, compact = false }) 
   const go = (path) => app.go(path);
   if (compact && (found.phase === "loading" || found.phase === "short" || found.phase === "ready" && !found.groups.length)) return null;
   const count2 = found.phase === "ready" ? found.books ? `${found.books} ${found.books === 1 ? "book" : "books"}` : "" : "";
-  const body = found.phase === "loading" ? h19("p", { className: "wb-state", role: "status" }, "Searching\u2026") : found.phase === "short" ? h19("p", { className: "wb-state", role: "status" }, `Type at least ${MIN_QUERY} letters to search Books.`) : found.phase === "error" ? h19("p", { className: "wb-state", role: "alert" }, h19("span", null, "Couldn't search Books."), h19("button", { type: "button", className: "wb-btn", onClick: found.retry }, "Retry")) : !found.groups.length ? h19("p", { className: "wb-state", role: "status", "data-book-results-empty": "" }, `No ${starred ? "starred " : ""}books match \u201C${q}\u201D.`) : h19(BookGroups, { groups: found.groups, open: (spec) => app.showBook({ ...spec, from }) });
-  return h19(
+  const body = found.phase === "loading" ? h20("p", { className: "wb-state", role: "status" }, "Searching\u2026") : found.phase === "short" ? h20("p", { className: "wb-state", role: "status" }, `Type at least ${MIN_QUERY} letters to search Books.`) : found.phase === "error" ? h20("p", { className: "wb-state", role: "alert" }, h20("span", null, "Couldn't search Books."), h20("button", { type: "button", className: "wb-btn", onClick: found.retry }, "Retry")) : !found.groups.length ? h20("p", { className: "wb-state", role: "status", "data-book-results-empty": "" }, `No ${starred ? "starred " : ""}books match \u201C${q}\u201D.`) : h20(BookGroups, { groups: found.groups, open: (spec) => app.showBook({ ...spec, from }) });
+  return h20(
     "section",
     { className: `bk-results${compact ? " bk-results--compact" : ""}`, "aria-label": compact ? "Books" : `Books matching ${q}`, "data-book-results": "" },
-    h19(
+    h20(
       "div",
       { className: "wb-sec__head" },
-      h19("h2", { className: "wb-sec__title", tabIndex: -1, "data-focus-home": compact ? void 0 : "" }, compact ? "Books" : `Results for \u201C${q}\u201D`),
-      count2 ? h19("span", { className: "wb-sec__meta" }, compact ? `In ${count2}` : count2) : null,
-      h19("span", { className: "wb-sec__act" }, compact ? h19("button", { type: "button", className: "wb-btn", onClick: () => go(`${home}&q=${encodeURIComponent(q)}`) }, "Search in Books") : h19("button", { type: "button", className: "wb-btn", onClick: () => go(home) }, starred ? "Starred books" : "All books"))
+      h20("h2", { className: "wb-sec__title", tabIndex: -1, "data-focus-home": compact ? void 0 : "" }, compact ? "Books" : `Results for \u201C${q}\u201D`),
+      count2 ? h20("span", { className: "wb-sec__meta" }, compact ? `In ${count2}` : count2) : null,
+      h20("span", { className: "wb-sec__act" }, compact ? h20("button", { type: "button", className: "wb-btn", onClick: () => go(`${home}&q=${encodeURIComponent(q)}`) }, "Search in Books") : h20("button", { type: "button", className: "wb-btn", onClick: () => go(home) }, starred ? "Starred books" : "All books"))
     ),
     body,
-    found.next && !compact && h19("button", { type: "button", className: "wb-btn bk-results__more", onClick: () => void found.more() }, "Show more books")
+    found.next && !compact && h20("button", { type: "button", className: "wb-btn bk-results__more", onClick: () => void found.more() }, "Show more books")
   );
 }
 
 // src/site-grid.mjs
-import { createElement as h21, useEffect as useEffect16, useLayoutEffect as useLayoutEffect8, useMemo as useMemo10, useRef as useRef15, useState as useState18 } from "react";
+import { createElement as h22, useEffect as useEffect17, useLayoutEffect as useLayoutEffect9, useMemo as useMemo11, useRef as useRef16, useState as useState19 } from "react";
 
 // src/use-kept.mjs
-import { createElement as h20, useEffect as useEffect15, useLayoutEffect as useLayoutEffect7, useState as useState17 } from "react";
+import { createElement as h21, useEffect as useEffect16, useLayoutEffect as useLayoutEffect8, useState as useState18 } from "react";
 var NONE = { url: null, draw: true };
 var ASKING = { url: null, draw: false };
 function useKept(item, box, painted, quick = false) {
   const app = useApp(), key = keptPictures.keyOf(item, ownerKey(app?.api?.owner?.()));
-  const [state, setState] = useState17(key ? ASKING : NONE);
-  useLayoutEffect7(() => {
+  const [state, setState] = useState18(key ? ASKING : NONE);
+  useLayoutEffect8(() => {
     if (!key || !box.current) {
       setState(NONE);
       return void 0;
@@ -11268,8 +11676,8 @@ function useKept(item, box, painted, quick = false) {
       here = false;
     };
   }, [key]);
-  useEffect15(() => key && painted && state.draw ? keptPictures.keep(key, box.current, (picture) => setState({ url: picture.url, draw: false }), quick) : void 0, [key, painted, state.draw]);
-  return { draw: state.draw, picture: state.url ? h20("img", { className: "wb-kept", src: state.url, alt: "", draggable: false, "data-kept": item.id }) : null };
+  useEffect16(() => key && painted && state.draw ? keptPictures.keep(key, box.current, (picture) => setState({ url: picture.url, draw: false }), quick) : void 0, [key, painted, state.draw]);
+  return { draw: state.draw, picture: state.url ? h21("img", { className: "wb-kept", src: state.url, alt: "", draggable: false, "data-kept": item.id }) : null };
 }
 
 // src/site-grid.mjs
@@ -11335,14 +11743,14 @@ function createThumbPool({ max = MAX_LIVE, root = null, margin = NEAR } = {}) {
   };
 }
 function SiteThumb({ pool, item, className = "" }) {
-  const app = useApp(), drive = useMemo10(() => createDriveApi(app.api), [app.api]);
-  const box = useRef15(null), page = useRef15(null);
+  const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
+  const box = useRef16(null), page = useRef16(null);
   const folders = Boolean(app.caps?.has(CAP.driveSites));
-  const [folder, setFolder] = useState18(folders ? void 0 : null);
-  const [near, setLive] = useState18(false), [text, setText] = useState18(null), [loaded, setLoaded] = useState18(false);
+  const [folder, setFolder] = useState19(folders ? void 0 : null);
+  const [near, setLive] = useState19(false), [text, setText] = useState19(null), [loaded, setLoaded] = useState19(false);
   const kept = useKept(item, box, loaded), live = near && kept.draw;
-  useEffect16(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useLayoutEffect8(() => {
+  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useLayoutEffect9(() => {
     const el = box.current;
     if (!el) return;
     const fit = () => el.style.setProperty("--wb-thumb-scale", String(Math.max(thumbScale(el.clientWidth), el.clientHeight / THUMB_HEIGHT || 0)));
@@ -11352,7 +11760,7 @@ function SiteThumb({ pool, item, className = "" }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect16(() => {
+  useEffect17(() => {
     if (!live || text !== null) return;
     const cached = drive.peekFile?.(item.id);
     if (typeof cached?.text === "string") {
@@ -11369,10 +11777,10 @@ function SiteThumb({ pool, item, className = "" }) {
       alive = false;
     };
   }, [live, item.id, item.headVersion]);
-  useEffect16(() => {
+  useEffect17(() => {
     if (!live) setLoaded(false);
   }, [live]);
-  useEffect16(() => {
+  useEffect17(() => {
     if (!live || folder !== void 0) return;
     let alive = true;
     drive.site(item.id).then((out) => {
@@ -11385,9 +11793,9 @@ function SiteThumb({ pool, item, className = "" }) {
     };
   }, [live, folder]);
   const ready = live && text !== null && folder !== void 0;
-  useLayoutEffect8(() => ready && folder ? serveSite(() => page.current, { drive, fileId: item.id }) : void 0, [ready, folder, item.headVersion]);
+  useLayoutEffect9(() => ready && folder ? serveSite(() => page.current, { drive, fileId: item.id }) : void 0, [ready, folder, item.headVersion]);
   const color = pageColor(text);
-  const frame = ready && text.trim() ? h21(SiteFrame, {
+  const frame = ready && text.trim() ? h22(SiteFrame, {
     ...siteFrameProps(text, `Preview of ${item.title}`, folder ? { path: SITE_HOME, search: "", hash: "", readOnly: true } : null),
     frameRef: page,
     style: color ? { background: color } : void 0,
@@ -11401,54 +11809,54 @@ function SiteThumb({ pool, item, className = "" }) {
     "data-site-thumb-frame": item.id,
     onLoad: () => setLoaded(true)
   }) : null;
-  return h21(
+  return h22(
     "div",
     { ref: box, className: `wb-site-thumb ${className}`.trim(), "data-site-thumb": item.id, "data-live": live ? "" : void 0, "data-loaded": frame && loaded ? "" : void 0 },
-    h21("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.site()),
+    h22("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.site()),
     kept.picture,
     frame
   );
 }
 function SiteGrid({ items, when = (item) => item.updatedAt ? fmtDate(item.updatedAt) : null, onOpen, onPrefetch, onStar, menuFor, canStar, canMenu }) {
-  const list = useRef15(null);
-  const [pool, setPool] = useState18(null);
-  useLayoutEffect8(() => {
+  const list = useRef16(null);
+  const [pool, setPool] = useState19(null);
+  useLayoutEffect9(() => {
     const next = createThumbPool({ root: list.current?.closest(".wb__scroll") ?? null });
     setPool(next);
     return () => next.stop();
   }, []);
-  return h21("ul", { ref: list, className: "wb-site-grid", "data-layout": "sites" }, items.map((item) => h21(
+  return h22("ul", { ref: list, className: "wb-site-grid", "data-layout": "sites" }, items.map((item) => h22(
     "li",
     { key: item.id, className: "wb-site-card", "data-drive-item": item.id, "data-item-kind": "site" },
-    h21(
+    h22(
       "button",
       { type: "button", className: "wb-site-card__open", onPointerDown: () => onPrefetch?.(item), onClick: () => onOpen(item) },
-      pool && h21(SiteThumb, { pool, item }),
-      h21(
+      pool && h22(SiteThumb, { pool, item }),
+      h22(
         "span",
         { className: "wb-site-card__text" },
-        h21("span", { className: "wb-site-card__title" }, item.title),
-        h21("span", { className: "wb-site-card__meta" }, [when(item), bytesLabel(item.sizeBytes)].filter(Boolean).join(" \xB7 "))
+        h22("span", { className: "wb-site-card__title" }, item.title),
+        h22("span", { className: "wb-site-card__meta" }, [when(item), bytesLabel(item.sizeBytes)].filter(Boolean).join(" \xB7 "))
       )
     ),
-    (canStar || canMenu) && h21(
+    (canStar || canMenu) && h22(
       "div",
       { className: "wb-site-card__tools" },
-      canStar && h21(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => onStar(item) }),
-      canMenu && h21(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+      canStar && h22(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => onStar(item) }),
+      canMenu && h22(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
     )
   )));
 }
 
 // src/card-thumb.mjs
-import { createElement as h22, useEffect as useEffect17, useRef as useRef16, useState as useState19 } from "react";
+import { createElement as h23, useEffect as useEffect18, useRef as useRef17, useState as useState20 } from "react";
 var MAX_CARDS = 24;
 var FOLDER_PICTURES = 4;
 var previewItem = (item) => item?.id ? { id: item.id, kind: item.kind === "canvas" && item.publication ? "publication" : item.kind } : null;
 function FolderThumb({ pool, folder, load }) {
-  const box = useRef16(null), [live, setLive] = useState19(false), [items, setItems] = useState19(null);
-  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect17(() => {
+  const box = useRef17(null), [live, setLive] = useState20(false), [items, setItems] = useState20(null);
+  useEffect18(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect18(() => {
     if (!live || !folder.itemCount) return void 0;
     let here = true;
     load(folder.id).then((out) => {
@@ -11461,10 +11869,10 @@ function FolderThumb({ pool, folder, load }) {
     };
   }, [live, folder.id, folder.itemCount]);
   const some = items?.length ? items : null;
-  return h22(
+  return h23(
     "div",
     { ref: box, className: "wb-site-thumb wb-folder-card__thumb", "data-folder-thumb": folder.id, "data-count": some ? some.length : 0 },
-    some ? some.map((item) => h22(ItemThumb, { key: item.id, pool: STILL, item })) : h22("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.folder())
+    some ? some.map((item) => h23(ItemThumb, { key: item.id, pool: STILL, item })) : h23("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.folder())
   );
 }
 var STILL = { watch(_, set) {
@@ -11472,28 +11880,28 @@ var STILL = { watch(_, set) {
   return () => set(false);
 } };
 function ItemThumb({ pool, item }) {
-  if (isSite(item)) return h22(SiteThumb, { pool, item, className: "wb-drive-card__thumb" });
-  if (item.kind === "book") return h22(BookThumb, { item });
-  if (isVideo(item)) return h22(VideoThumb, { pool, item });
-  return h22(CardThumb, { pool, item });
+  if (isSite(item)) return h23(SiteThumb, { pool, item, className: "wb-drive-card__thumb" });
+  if (item.kind === "book") return h23(BookThumb, { item });
+  if (isVideo(item)) return h23(VideoThumb, { pool, item });
+  return h23(CardThumb, { pool, item });
 }
 function BookThumb({ item }) {
   const { kind: kind4, url, position } = useBookPicture(item);
-  if (kind4 === "own" || kind4 === "type") return h22("div", { className: "wb-site-thumb wb-drive-card__thumb", "data-cover": "" }, h22(Cover, { book: item }));
-  return h22(
+  if (kind4 === "own" || kind4 === "type") return h23("div", { className: "wb-site-thumb wb-drive-card__thumb", "data-cover": "" }, h23(Cover, { book: item }));
+  return h23(
     "div",
     { className: "wb-site-thumb wb-drive-card__thumb", "data-book-painting": url ? "shown" : "loading" },
-    url && h22("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }),
+    url && h23("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }),
     // Its title as on the spine (without a subtitle), set into the painting like the Paintings card's.
-    url && h22("strong", { className: "wb-book-title", dir: "auto", "aria-hidden": "true" }, h22("span", null, spineTitle(item.title)))
+    url && h23("strong", { className: "wb-book-title", dir: "auto", "aria-hidden": "true" }, h23("span", null, spineTitle(item.title)))
   );
 }
 var stills = /* @__PURE__ */ new Map();
 function VideoThumb({ pool, item }) {
-  const app = useApp(), box = useRef16(null), key = `${item.id}:${item.headVersion}`;
-  const [live, setLive] = useState19(false), [about2, setAbout] = useState19(() => stills.get(key) ?? null);
-  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect17(() => {
+  const app = useApp(), box = useRef17(null), key = `${item.id}:${item.headVersion}`;
+  const [live, setLive] = useState20(false), [about2, setAbout] = useState20(() => stills.get(key) ?? null);
+  useEffect18(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect18(() => {
     if (stills.has(key)) {
       setAbout(stills.get(key));
       return void 0;
@@ -11511,23 +11919,23 @@ function VideoThumb({ pool, item }) {
     };
   }, [live, key]);
   const still2 = about2 && !about2.empty && about2.poster;
-  return h22(
+  return h23(
     "div",
     { ref: box, className: "wb-site-thumb wb-drive-card__thumb", "data-film": still2 ? "shown" : "" },
-    still2 ? h22("img", { src: `data:image/jpeg;base64,${about2.poster}`, alt: "", draggable: false }) : h22("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.film()),
-    still2 && h22("span", { className: "wb-film-length" }, clock(about2.duration))
+    still2 ? h23("img", { src: `data:image/jpeg;base64,${about2.poster}`, alt: "", draggable: false }) : h23("span", { className: "wb-site-thumb__glyph", "aria-hidden": "true" }, ICONS.film()),
+    still2 && h23("span", { className: "wb-film-length" }, clock(about2.duration))
   );
 }
 function CardThumb({ pool, item }) {
-  const box = useRef16(null), holder = useRef16(null), [near, setLive] = useState19(false), [ready, setReady] = useState19(0), [painted, setPainted] = useState19(false);
+  const box = useRef17(null), holder = useRef17(null), [near, setLive] = useState20(false), [ready, setReady] = useState20(0), [painted, setPainted] = useState20(false);
   const kept = useKept(item, box, painted, item.kind !== "canvas"), live = near && kept.draw;
-  useEffect17(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
-  useEffect17(() => {
+  useEffect18(() => pool && box.current ? pool.watch(box.current, setLive) : void 0, [pool]);
+  useEffect18(() => {
     const again = () => setReady((n) => n + 1);
     window.addEventListener("hermes:catalogue-ready", again);
     return () => window.removeEventListener("hermes:catalogue-ready", again);
   }, []);
-  useEffect17(() => {
+  useEffect18(() => {
     if (!live || !holder.current) return void 0;
     let stop = null;
     const seen = new MutationObserver(() => setPainted("painted" in (holder.current?.dataset ?? {})));
@@ -11545,17 +11953,17 @@ function CardThumb({ pool, item }) {
       }
     };
   }, [live, item.id, item.kind, item.headVersion, item.updatedAt, ready]);
-  return h22(
+  return h23(
     "div",
     { ref: box, className: "wb-site-thumb wb-drive-card__thumb", "data-card-thumb": item.id },
-    h22("span", { className: "wb-site-thumb__glyph wb-drive-card__glyph", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
+    h23("span", { className: "wb-site-thumb__glyph wb-drive-card__glyph", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
     kept.picture,
-    h22("div", { ref: holder, className: "wb-drive-card__picture", "aria-hidden": "true", inert: true })
+    h23("div", { ref: holder, className: "wb-drive-card__picture", "aria-hidden": "true", inert: true })
   );
 }
 
 // src/home-pick.mjs
-import { createElement as h23, useEffect as useEffect18, useState as useState20 } from "react";
+import { createElement as h24, useEffect as useEffect19, useState as useState21 } from "react";
 
 // ../../_shared/home-link.mjs
 var HOME_KEY = "pm.artifacts.home";
@@ -11681,8 +12089,8 @@ function homeChoices(saved2, current, chosen) {
 
 // src/home-pick.mjs
 function useHomeChoices(link2, appHost2) {
-  const [saved2, setSaved] = useState20([]), [chosen, setChosen] = useState20(() => link2.get()), [here, setHere] = useState20(() => appHost2.state?.connectionId?.get?.() ?? "local");
-  useEffect18(() => {
+  const [saved2, setSaved] = useState21([]), [chosen, setChosen] = useState21(() => link2.get()), [here, setHere] = useState21(() => appHost2.state?.connectionId?.get?.() ?? "local");
+  useEffect19(() => {
     let live = true;
     const read = () => {
       Promise.resolve().then(() => appHost2.connections?.()).then((rows) => {
@@ -11707,7 +12115,7 @@ function useHomeChoices(link2, appHost2) {
 function HomePick({ home, fallback }) {
   const rows = useHomeChoices(home.link, home.appHost), on = rows.find((row) => row.on);
   if (rows.length < 2 || !on) return fallback;
-  return h23(
+  return h24(
     Menu,
     {
       className: "wb-home",
@@ -11717,7 +12125,7 @@ function HomePick({ home, fallback }) {
         if (!row.on) home.link.set(row.id ? { id: row.id, label: row.label } : null);
       } }))
     },
-    h23("span", null, `On ${on.id ? on.label : on.label.replace(/^This Mac$/, "this Mac")}`),
+    h24("span", null, `On ${on.id ? on.label : on.label.replace(/^This Mac$/, "this Mac")}`),
     ICONS.chevronDown()
   );
 }
@@ -11786,15 +12194,15 @@ function flattenFolders(folders = []) {
   return out;
 }
 function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, initialPinned = null, onChanged }) {
-  const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [instructions, setInstructions] = useState21(initialInstructions ?? "");
-  const [draft, setDraft] = useState21(initialInstructions ?? "");
-  const [pinned, setPinned] = useState21(Array.isArray(initialPinned) ? initialPinned : []);
-  const [editing, setEditing] = useState21(false);
-  const [saving, setSaving] = useState21(false);
-  const [notice, setNotice] = useState21(null);
-  const [loaded, setLoaded] = useState21(initialInstructions !== null && Array.isArray(initialPinned));
-  useEffect19(() => {
+  const app = useApp(), drive = useMemo12(() => createDriveApi(app.api), [app.api]);
+  const [instructions, setInstructions] = useState22(initialInstructions ?? "");
+  const [draft, setDraft] = useState22(initialInstructions ?? "");
+  const [pinned, setPinned] = useState22(Array.isArray(initialPinned) ? initialPinned : []);
+  const [editing, setEditing] = useState22(false);
+  const [saving, setSaving] = useState22(false);
+  const [notice, setNotice] = useState22(null);
+  const [loaded, setLoaded] = useState22(initialInstructions !== null && Array.isArray(initialPinned));
+  useEffect20(() => {
     if (initialInstructions !== null) {
       setInstructions(initialInstructions);
       if (!editing) setDraft(initialInstructions);
@@ -11802,7 +12210,7 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
     if (Array.isArray(initialPinned)) setPinned(initialPinned);
     if (initialInstructions !== null && Array.isArray(initialPinned)) setLoaded(true);
   }, [folderId, initialInstructions, initialPinned]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (!folderId || initialInstructions !== null && Array.isArray(initialPinned)) return;
     if (!app.can("drive.v1") && !app.can("drive.spaces.v1")) return;
     let live = true;
@@ -11880,25 +12288,25 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
   }
   const firstLine = instructions.trim().split("\n")[0] || "";
   const summary = firstLine.length > 140 ? `${firstLine.slice(0, 139)}\u2026` : firstLine;
-  return h24(
+  return h25(
     "section",
     { className: "wb-space-banner", "aria-label": "Folder workspace", "data-space-banner": folderId },
-    h24(
+    h25(
       "div",
       { className: "wb-space-banner__row" },
-      h24("span", { className: "wb-space-banner__label" }, "Instructions"),
-      h24("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
-      !app.readOnly && !editing && h24(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
+      h25("span", { className: "wb-space-banner__label" }, "Instructions"),
+      h25("p", { className: "wb-space-banner__summary", "data-none": summary ? void 0 : "" }, editing ? "" : summary || "None yet. They go with every chat started here."),
+      !app.readOnly && !editing && h25(IconButton, { icon: instructions.trim() ? "edit" : "add", label: instructions.trim() ? "Edit instructions" : "Add instructions", onClick: () => {
         setDraft(instructions);
         setEditing(true);
         setNotice(null);
       } })
     ),
-    editing && h24(
+    editing && h25(
       "div",
       { className: "wb-space-banner__editor" },
-      h24("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
-      h24("textarea", {
+      h25("label", { className: "wb-sr", htmlFor: `wb-space-inst-${folderId}` }, "Space instructions"),
+      h25("textarea", {
         id: `wb-space-inst-${folderId}`,
         className: "wb-space-banner__textarea",
         rows: 4,
@@ -11907,34 +12315,34 @@ function SpaceWorkspaceBanner({ folderId, title, initialInstructions = null, ini
         placeholder: "Describe the background, tone, or rules for chats in this folder\u2026",
         onChange: (event) => setDraft(event.target.value)
       }),
-      h24(
+      h25(
         "div",
         { className: "wb-ask__row" },
-        h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
-        h24("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
+        h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: saving, onClick: () => void saveInstructions() }, saving ? "Saving\u2026" : "Save instructions"),
+        h25("button", { type: "button", className: "wb-btn", disabled: saving, onClick: () => {
           setDraft(instructions);
           setEditing(false);
         } }, "Cancel")
       )
     ),
-    h24(
+    h25(
       "div",
       { className: "wb-space-banner__row wb-space-banner__pins" },
-      h24("span", { className: "wb-space-banner__label" }, "Context"),
-      pinned.length > 0 ? h24("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h24(
+      h25("span", { className: "wb-space-banner__label" }, "Context"),
+      pinned.length > 0 ? h25("ul", { className: "wb-pin-strip", "data-pinned-context": "" }, pinned.map((item) => h25(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-pin-chip" },
-        h24("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
-        h24("span", { className: "wb-pin-chip__title" }, item.title),
-        !app.readOnly && h24("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
-      ))) : h24("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
+        h25("span", { className: "wb-pin-chip__icon", "aria-hidden": "true" }, ICONS[itemIconName(item)]()),
+        h25("span", { className: "wb-pin-chip__title" }, item.title),
+        !app.readOnly && h25("button", { type: "button", className: "wb-pin-chip__rm", "aria-label": `Unpin ${item.title} from context`, title: "Unpin from Space context", onClick: () => void unpinItem(item) }, ICONS.close())
+      ))) : h25("p", { className: "wb-space-banner__summary", "data-none": "" }, "Nothing pinned. Pin an item from its menu to send it with new chats.")
     ),
-    h24(
+    h25(
       "div",
       { className: "wb-space-banner__row" },
-      h24("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h24("span", { className: "wb-space-banner__label" }, "New chat"), h24("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
+      h25("button", { type: "button", className: "wb-space-banner__chat", "data-new-folder-chat": "", onClick: () => void newChatInFolder() }, h25("span", { className: "wb-space-banner__label" }, "New chat"), h25("span", { className: "wb-space-banner__summary", "data-none": "" }, "With these instructions and this context"), ICONS.chevronRight())
     ),
-    notice && h24("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
+    notice && h25("p", { className: "wb-ask__note", role: notice.tone === "alert" ? "alert" : "status" }, notice.text)
   );
 }
 function trashedFolders(rows, q = "") {
@@ -11942,8 +12350,8 @@ function trashedFolders(rows, q = "") {
   return (Array.isArray(rows) ? rows : []).filter((row) => (row?.kind === "space" || row?.kind === "folder") && (!word || String(row.title).toLowerCase().includes(word))).map((row) => ({ kind: row.kind, id: row.id, title: row.title, updatedAt: row.trashedAt, trashed: true, breadcrumb: row.breadcrumb ?? [] }));
 }
 function DeleteBookDialog({ book, onClose, onDone }) {
-  const app = useApp(), [busy, setBusy] = useState21(false), [error, setError] = useState21(null), [marks, setMarks] = useState21("");
-  useEffect19(() => {
+  const app = useApp(), [busy, setBusy] = useState22(false), [error, setError] = useState22(null), [marks, setMarks] = useState22("");
+  useEffect20(() => {
     let live = true;
     app.api.get("/books", { view: "trash" }).then((out) => {
       const full = out?.items?.find((row) => row.id === book.id);
@@ -11970,24 +12378,24 @@ function DeleteBookDialog({ book, onClose, onDone }) {
       setError(problem?.message || "Couldn't delete it.");
     }
   }
-  return h24(
+  return h25(
     Dialog,
     { title: `Delete \u201C${book.title}\u201D?`, onClose },
-    h24("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
-    error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h24(
+    h25("p", { className: "wb-dialog__text" }, `This removes the book, its file and its pictures${marks} from this computer. It can\u2019t be undone.`),
+    error && h25("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h25(
       "div",
       { className: "wb-dialog__acts" },
-      h24("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
-      h24("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
+      h25("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: onClose }, "Keep"),
+      h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void remove() }, busy ? "Deleting\u2026" : "Delete")
     )
   );
 }
 function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
-  const app = useApp(), drive = useMemo11(() => createDriveApi(app.api), [app.api]);
-  const [selected, setSelected] = useState21(item.folderId ?? "");
-  const [busy, setBusy] = useState21(false), [error, setError] = useState21(null);
-  const flat = useMemo11(() => flattenFolders(folders).filter((f) => f.id !== item.id), [folders, item.id]);
+  const app = useApp(), drive = useMemo12(() => createDriveApi(app.api), [app.api]);
+  const [selected, setSelected] = useState22(item.folderId ?? "");
+  const [busy, setBusy] = useState22(false), [error, setError] = useState22(null);
+  const flat = useMemo12(() => flattenFolders(folders).filter((f) => f.id !== item.id), [folders, item.id]);
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
@@ -12005,23 +12413,23 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
       setBusy(false);
     }
   }
-  return h24(
+  return h25(
     Dialog,
     { title: `Move \u201C${item.title}\u201D`, onClose },
-    h24(
+    h25(
       "form",
       { onSubmit: submit },
-      h24("p", { className: "wb-dialog__text" }, "Choose a folder in Artifacts for this item."),
-      h24(
+      h25("p", { className: "wb-dialog__text" }, "Choose a folder in Artifacts for this item."),
+      h25(
         "ul",
         { className: "wb-pick", role: "radiogroup", "aria-label": "Destination folder" },
-        h24("li", { key: "root" }, h24(
+        h25("li", { key: "root" }, h25(
           "button",
           { type: "button", className: "wb-pick__row", "aria-pressed": selected === "", onClick: () => setSelected("") },
-          h24("span", null, "Artifacts (top level)"),
-          h24("span", { className: "wb-pick__kind" }, "Root")
+          h25("span", null, "Artifacts (top level)"),
+          h25("span", { className: "wb-pick__kind" }, "Root")
         )),
-        flat.map((f) => h24("li", { key: f.id }, h24(
+        flat.map((f) => h25("li", { key: f.id }, h25(
           "button",
           {
             type: "button",
@@ -12030,34 +12438,34 @@ function MoveToFolderDialog({ item, folders, onClose, onMoved }) {
             style: { paddingLeft: `${8 + f.depth * 18}px` },
             onClick: () => setSelected(f.id)
           },
-          h24("span", null, f.title),
-          h24("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
+          h25("span", null, f.title),
+          h25("span", { className: "wb-pick__kind" }, f.kind === "space" ? "Space" : "Folder")
         )))
       ),
-      error && h24("p", { className: "wb-dialog__warn", role: "alert" }, error),
-      h24(
+      error && h25("p", { className: "wb-dialog__warn", role: "alert" }, error),
+      h25(
         "div",
         { className: "wb-dialog__acts" },
-        h24("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-        h24("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
+        h25("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+        h25("button", { type: "submit", className: "wb-btn wb-btn--go", disabled: busy }, busy ? "Moving\u2026" : "Move here")
       )
     )
   );
 }
 function DriveHome({ route }) {
-  const app = useApp(), { api } = app, drive = useMemo11(() => createDriveApi(api), [api]);
-  const [layout, setLayout] = useState21(() => {
+  const app = useApp(), { api } = app, drive = useMemo12(() => createDriveApi(api), [api]);
+  const [layout, setLayout] = useState22(() => {
     const saved2 = app.ctx.storage?.get?.("drive.layout", "list");
     return saved2 === "grid" || saved2 === "shelf" ? saved2 : "list";
   });
-  const sorts = useMemo11(() => sortsFor(app.caps), [app.caps]);
-  const [sort, setSort] = useState21(() => {
+  const sorts = useMemo12(() => sortsFor(app.caps), [app.caps]);
+  const [sort, setSort] = useState22(() => {
     const saved2 = app.ctx.storage?.get?.("drive.sort", "modified");
     return sorts.some((o) => o.id === saved2) ? saved2 : "modified";
   });
-  const [searchText, setSearchText] = useState21(route.q ?? "");
-  const [turn2, setTurn] = useState21(0);
-  const [state, setState] = useState21(() => {
+  const [searchText, setSearchText] = useState22(route.q ?? "");
+  const [turn2, setTurn] = useState22(0);
+  const [state, setState] = useState22(() => {
     const cached = drive.peekItems?.({ folder: route.folder, kind: serverKind(route.kind), view: route.driveView, q: route.q, sort });
     if (cached) {
       const items = Array.isArray(cached.items) ? cached.items : [];
@@ -12066,18 +12474,18 @@ function DriveHome({ route }) {
     }
     return { phase: "loading", items: [], folders: [], folder: null, counts: { all: 0, page: 0, canvas: 0, book: 0, file: 0 } };
   });
-  const [tree, setTree] = useState21(() => {
+  const [tree, setTree] = useState22(() => {
     const cached = drive.peekTree?.();
     return cached ? { folders: cached.folders ?? [], starred: cached.starred ?? [] } : { folders: [], starred: [] };
   });
-  const [knownCounts, setKnownCounts] = useState21(null);
-  const [notice, setNotice] = useState21(null);
-  const [uploading, setUploading] = useState21(null);
-  const [dropZone, setDropZone] = useState21(null);
-  const [dialog, setDialog] = useState21(null);
-  const fileInput = useRef17(null);
-  const [cardPool, setCardPool] = useState21(null);
-  useLayoutEffect9(() => {
+  const [knownCounts, setKnownCounts] = useState22(null);
+  const [notice, setNotice] = useState22(null);
+  const [uploading, setUploading] = useState22(null);
+  const [dropZone, setDropZone] = useState22(null);
+  const [dialog, setDialog] = useState22(null);
+  const fileInput = useRef18(null);
+  const [cardPool, setCardPool] = useState22(null);
+  useLayoutEffect10(() => {
     const pool = createThumbPool({ max: MAX_CARDS, root: fileInput.current?.closest(".wb__scroll") ?? null });
     setCardPool(pool);
     return () => {
@@ -12085,8 +12493,8 @@ function DriveHome({ route }) {
       setCardPool(null);
     };
   }, []);
-  useEffect19(() => setSearchText(route.q ?? ""), [route.q]);
-  useEffect19(() => {
+  useEffect20(() => setSearchText(route.q ?? ""), [route.q]);
+  useEffect20(() => {
     if (route.createNew && !app.readOnly) {
       setDialog({ type: "create", kind: route.folder ? "folder" : "space" });
       app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: route.kind, q: route.q }), { force: true });
@@ -12096,9 +12504,9 @@ function DriveHome({ route }) {
     drive.invalidate?.();
     setTurn((n) => n + 1);
   }, [drive]);
-  const quiet = useRef17(false), calm = useRef17(false);
+  const quiet = useRef18(false), calm = useRef18(false);
   calm.current = state.phase === "ready" && !dialog && !uploading;
-  useEffect19(() => {
+  useEffect20(() => {
     const page = fileInput.current?.closest(".wb__scroll") ?? null;
     const look2 = () => {
       if (!calm.current || activeDrag || document.hidden || page?.checkVisibility?.({ visibilityProperty: true }) === false) return;
@@ -12118,7 +12526,7 @@ function DriveHome({ route }) {
       window.removeEventListener("focus", look2);
     };
   }, []);
-  useEffect19(() => {
+  useEffect20(() => {
     let live = true;
     drive.tree().then((out) => {
       if (live && out) setTree({ folders: out.folders ?? [], starred: out.starred ?? [] });
@@ -12128,7 +12536,7 @@ function DriveHome({ route }) {
       live = false;
     };
   }, [drive, turn2]);
-  useEffect19(() => {
+  useEffect20(() => {
     let live = true;
     const quietly = quiet.current;
     quiet.current = false;
@@ -12179,12 +12587,12 @@ function DriveHome({ route }) {
     app.ctx.storage?.set?.("drive.sort", next);
   };
   const currentRoute = buildDriveRoute({ folder: route.folder, view: route.driveView, kind: route.kind, q: route.q });
-  const shown = useMemo11(() => filterByKind(state.items, route.kind), [state.items, route.kind]);
+  const shown = useMemo12(() => filterByKind(state.items, route.kind), [state.items, route.kind]);
   const sitesView = route.kind === SITES_KIND && route.driveView !== "trash";
-  const shelfBooks = useMemo11(() => state.items.filter((item) => item.kind === "book"), [state.items]);
+  const shelfBooks = useMemo12(() => state.items.filter((item) => item.kind === "book"), [state.items]);
   const shelved = layout === "shelf" && route.kind === "book" && route.driveView !== "trash" && shelfBooks.length > 0;
-  const crumbs = useMemo11(() => buildBreadcrumb(tree.folders, route.folder), [tree.folders, route.folder]);
-  const currentFolderNode = useMemo11(() => {
+  const crumbs = useMemo12(() => buildBreadcrumb(tree.folders, route.folder), [tree.folders, route.folder]);
+  const currentFolderNode = useMemo12(() => {
     if (!route.folder) return null;
     const match = state.folder ?? tree.folders.find((f) => f.id === route.folder);
     if (!match) return { id: route.folder, kind: route.folder.startsWith("sp_") ? "space" : "folder", title: "Folder", breadcrumb: crumbs.slice(0, -1) };
@@ -12562,10 +12970,10 @@ function DriveHome({ route }) {
   const top = !route.folder && !route.q;
   const inFolder = Boolean(route.folder) && crumbs.length > 0;
   const loadFolder = (id) => drive.items({ folder: id, kind: "all", view: "all", q: "", sort: "modified" });
-  return h24(
+  return h25(
     "div",
     { className: "wb__inner wb-drive", "data-hero": top ? "" : void 0, "data-folder-page": inFolder ? "" : void 0, "data-drive-view": route.driveView, "data-drop-target": dropZone === "root" ? "over" : void 0, ...dropHandlersFor("root", route.folder) },
-    h24("input", {
+    h25("input", {
       ref: fileInput,
       type: "file",
       multiple: true,
@@ -12580,45 +12988,45 @@ function DriveHome({ route }) {
       }
     }),
     // Breadcrumbs (when inside a folder, each crumb is also an internal drop target)
-    crumbs.length > 0 && h24(
+    crumbs.length > 0 && h25(
       "nav",
       { "aria-label": "Breadcrumb", className: "wb-drive__crumbs" },
-      h24(
+      h25(
         "ol",
         { className: "wb-crumbs" },
-        h24(
+        h25(
           "li",
           { key: "drive-root", "data-drop-target": dropZone === "crumb-root" ? "over" : void 0, ...dropHandlersFor("crumb-root", null) },
-          h24("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Artifacts")
+          h25("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: null, kind: serverKind(route.kind), view: route.driveView, q: "", sort }), onClick: () => app.go(buildDriveRoute({ view: route.driveView, kind: route.kind })) }, "Artifacts")
         ),
-        crumbs.slice(0, -1).map((crumb) => h24(
+        crumbs.slice(0, -1).map((crumb) => h25(
           "li",
           { key: crumb.id, "data-drop-target": dropZone === `crumb-${crumb.id}` ? "over" : void 0, ...dropHandlersFor(`crumb-${crumb.id}`, crumb.id) },
-          h24("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
+          h25("button", { type: "button", onPointerDown: () => drive.prefetchItems?.({ folder: crumb.id, kind: "all", view: "all", q: "", sort }), onClick: () => app.go(buildDriveRoute({ folder: crumb.id })) }, crumb.title)
         )),
-        h24("li", { key: "here", "aria-current": "page" }, h24("span", null, crumbs.at(-1).title))
+        h25("li", { key: "here", "aria-current": "page" }, h25("span", null, crumbs.at(-1).title))
       )
     ),
     // Top title + toolbar row (no redundant top-level tab bar above the pills)
-    top && h24(DriveHero, { name: headingTitle, note: app.home ? h24(HomePick, { home: app.home, fallback: "Private to this profile" }) : "Private to this profile" }),
-    inFolder && h24(FolderHero, { name: headingTitle, note: "Private to this profile" }),
-    h24(
+    top && h25(DriveHero, { name: headingTitle, note: app.home ? h25(HomePick, { home: app.home, fallback: "Private to this profile" }) : "Private to this profile" }),
+    inFolder && h25(FolderHero, { name: headingTitle, note: "Private to this profile" }),
+    h25(
       "div",
       { className: "wb__top wb-drive__top" },
-      !top && !inFolder && h24(
+      !top && !inFolder && h25(
         "div",
         { className: "wb-drive__heading" },
-        h24("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
-        h24("p", { className: "wb__note" }, "Private to this profile")
+        h25("h1", { className: "wb__title", tabIndex: -1, "data-focus-home": "" }, headingTitle),
+        h25("p", { className: "wb__note" }, "Private to this profile")
       ),
-      h24(
+      h25(
         "div",
         { className: "wb__tools wb-drive__tools" },
-        h24(
+        h25(
           "form",
           { role: "search", className: "wb__find", onSubmit: submitSearch },
-          h24("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
-          h24("input", {
+          h25("span", { className: "wb__findicon", "aria-hidden": "true" }, ICONS.search()),
+          h25("input", {
             className: "wb__search",
             type: "search",
             "aria-label": "Search Artifacts",
@@ -12628,38 +13036,38 @@ function DriveHome({ route }) {
             onChange: (event) => setSearchText(event.target.value)
           })
         ),
-        h24(
+        h25(
           "label",
           { className: "wb-drive__sort" },
-          h24("span", { className: "wb-sr" }, "Sort by"),
-          h24(
+          h25("span", { className: "wb-sr" }, "Sort by"),
+          h25(
             "select",
             { className: "wb-drive__select", "aria-label": "Sort by", value: sort, onChange: (event) => pickSort(event.target.value) },
-            h24("button", { type: "button" }, h24("selectedcontent")),
-            sorts.map((opt) => h24("option", { key: opt.id, value: opt.id }, opt.label))
+            h25("button", { type: "button" }, h25("selectedcontent")),
+            sorts.map((opt) => h25("option", { key: opt.id, value: opt.id }, opt.label))
           )
         ),
         // Sites always show as cards with their pages on them, so the list and grid choice is not offered there.
-        !sitesView && h24(
+        !sitesView && h25(
           "div",
           { className: "wb-drive__layout", role: "group", "aria-label": "Layout" },
-          h24(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
-          h24(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
+          h25(IconButton, { icon: "list", label: "List view", "aria-pressed": layout === "list", onClick: () => pickLayout("list") }),
+          h25(IconButton, { icon: "grid", label: "Grid view", "aria-pressed": layout === "grid", onClick: () => pickLayout("grid") }),
           // The bookcase is for books: it is offered on the Books filter, and a saved choice of it shows as a list elsewhere.
-          route.kind === "book" && h24(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
+          route.kind === "book" && h25(IconButton, { icon: "shelf", label: "Bookcase view", "data-shelf-toggle": "", "aria-pressed": layout === "shelf", onClick: () => pickLayout("shelf") })
         ),
-        !app.readOnly && h24(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
-        inFolder && !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
+        !app.readOnly && h25(Menu, { className: "wb-btn wb-btn--go wb-drive__new", label: "+ New", ariaLabel: "New item", align: "end", items: newMenuItems }),
+        inFolder && !app.readOnly && h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${headingTitle}`, align: "end", items: folderActs.items({ id: route.folder, kind: currentFolderNode?.kind }) }, ICONS.more())
       )
     ),
     // Artifacts view + Type filter pills
-    h24(
+    h25(
       "div",
       { className: "wb-pills", role: "toolbar", "aria-label": "Filter Artifacts", "data-drive-pills": "" },
-      !route.folder && h24(
+      !route.folder && h25(
         "div",
         { className: "wb-pills__views", role: "group", "aria-label": "View" },
-        VIEW_TABS.map((t) => h24("button", {
+        VIEW_TABS.map((t) => h25("button", {
           key: t.id,
           type: "button",
           className: "wb-pill",
@@ -12668,11 +13076,11 @@ function DriveHome({ route }) {
           onClick: () => app.go(buildDriveRoute({ view: t.id, kind: route.kind, q: route.q }))
         }, t.label))
       ),
-      !route.folder && route.driveView !== "trash" && h24("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
+      !route.folder && route.driveView !== "trash" && h25("span", { className: "wb-pills__sep", "aria-hidden": "true" }),
       route.driveView !== "trash" && KIND_PILLS.map((pill) => {
         const count2 = countForPill(pill.id);
         if (pill.quiet && !(count2 > 0) && route.kind !== pill.id) return null;
-        return h24(
+        return h25(
           "button",
           {
             key: pill.id,
@@ -12684,13 +13092,13 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: route.folder, kind: serverKind(pill.id), view: route.driveView, q: route.q, sort }),
             onClick: () => app.go(buildDriveRoute({ folder: route.folder, view: route.driveView, kind: pill.id, q: route.q }))
           },
-          h24("span", null, pill.label),
-          count2 !== null && h24("span", { className: "wb-pill__count" }, String(count2))
+          h25("span", null, pill.label),
+          count2 !== null && h25("span", { className: "wb-pill__count" }, String(count2))
         );
       })
     ),
     // Space workspace banner when inside a folder
-    route.folder && h24(SpaceWorkspaceBanner, {
+    route.folder && h25(SpaceWorkspaceBanner, {
       folderId: route.folder,
       title: currentFolderNode?.title ?? headingTitle,
       initialInstructions: state.folder ? state.folder.instructions ?? "" : null,
@@ -12698,36 +13106,36 @@ function DriveHome({ route }) {
       onChanged: reload
     }),
     // Upload / Drop / Notice feedback
-    uploading && h24(
+    uploading && h25(
       "div",
       { className: "wb-banner", role: "status", "data-drive-uploading": "" },
-      h24("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
+      h25("p", { className: "wb-banner__text" }, `Uploading \u201C${uploading.name}\u201D (${uploading.index} of ${uploading.total})\u2026`)
     ),
-    dropZone === "root" && h24(
+    dropZone === "root" && h25(
       "div",
       { className: "wb-banner", role: "status" },
-      h24("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
+      h25("p", { className: "wb-banner__text" }, "Drop files here to upload into this folder (EPUBs import automatically into Books).")
     ),
-    notice && h24("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
+    notice && h25("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-drive-notice": "" }, notice.text),
     // Loading / Error
-    state.phase === "loading" && h24("p", { className: "wb-state", role: "status" }, "Loading Artifacts\u2026"),
-    state.phase === "error" && h24(
+    state.phase === "loading" && h25("p", { className: "wb-state", role: "status" }, "Loading Artifacts\u2026"),
+    state.phase === "error" && h25(
       "p",
       { className: "wb-state", role: "alert" },
-      h24("span", null, state.error?.message || "Couldn't load Artifacts."),
-      h24("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
+      h25("span", null, state.error?.message || "Couldn't load Artifacts."),
+      h25("button", { type: "button", className: "wb-btn", onClick: reload }, "Retry")
     ),
     // Folders section
-    state.phase === "ready" && showFolders && h24(
+    state.phase === "ready" && showFolders && h25(
       "section",
       { className: "wb-sec", "aria-label": "Folders", "data-drive-folders": "" },
-      h24(
+      h25(
         "div",
         { className: "wb-sec__head" },
-        h24("h2", { className: "wb-sec__title" }, "Folders"),
-        h24("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
+        h25("h2", { className: "wb-sec__title" }, "Folders"),
+        h25("span", { className: "wb-sec__meta" }, plural(state.folders.length, "folder"))
       ),
-      h24("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h24(
+      h25("ul", { className: "wb-site-grid wb-folder-grid" }, state.folders.map((f) => h25(
         "li",
         {
           key: f.id,
@@ -12736,7 +13144,7 @@ function DriveHome({ route }) {
           "data-drop-target": dropZone === `folder-${f.id}` ? "over" : void 0,
           ...dropHandlersFor(`folder-${f.id}`, f.id)
         },
-        h24(
+        h25(
           "button",
           {
             type: "button",
@@ -12744,88 +13152,88 @@ function DriveHome({ route }) {
             onPointerDown: () => drive.prefetchItems?.({ folder: f.id, kind: "all", view: "all", q: "", sort }),
             onClick: () => app.go(buildDriveRoute({ folder: f.id }))
           },
-          h24(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
-          h24(
+          h25(FolderThumb, { pool: cardPool, folder: f, load: loadFolder }),
+          h25(
             "span",
             { className: "wb-site-card__text wb-folder-card__body" },
-            h24("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
-            h24(
+            h25("span", { className: "wb-site-card__title wb-folder-card__title" }, f.title),
+            h25(
               "span",
               { className: "wb-site-card__meta wb-folder-card__meta" },
               [plural(f.itemCount ?? 0, "item"), f.hasInstructions ? "Instructions" : null, f.pinnedContextCount ? `${f.pinnedContextCount} pinned` : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        !app.readOnly && h24("div", { className: "wb-site-card__tools" }, h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
+        !app.readOnly && h25("div", { className: "wb-site-card__tools" }, h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${f.title}`, align: "end", items: folderActs.items(f) }, ICONS.more()))
       )))
     ),
     // Items section (List or Grid)
-    state.phase === "ready" && !(searchBooks && route.kind === "book") && h24(
+    state.phase === "ready" && !(searchBooks && route.kind === "book") && h25(
       "section",
       { className: "wb-sec", "aria-label": "Items", "data-drive-items": "" },
-      h24(
+      h25(
         "div",
         { className: "wb-sec__head" },
-        h24("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
-        h24("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
+        h25("h2", { className: "wb-sec__title" }, route.q ? `Results for \u201C${route.q}\u201D` : route.driveView === "trash" ? "Trash" : route.driveView === "starred" ? "Starred" : route.driveView === "recent" ? "Recent" : sitesView ? "Sites" : "Files"),
+        h25("span", { className: "wb-sec__meta" }, plural(shown.length, sitesView ? "site" : "item"))
       ),
-      shown.length === 0 && sitesView && !route.q ? h24("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.") : shown.length === 0 ? h24(
+      shown.length === 0 && sitesView && !route.q ? h25("p", { className: "wb-state", role: "status", "data-drive-empty": "sites" }, "Sites are HTML pages saved to Artifacts, for example by asking a chat to build one.") : shown.length === 0 ? h25(
         "p",
         { className: "wb-state", role: "status", "data-drive-empty": "" },
-        h24("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
-        !app.readOnly && route.driveView !== "trash" && h24("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
-      ) : sitesView ? h24(SiteGrid, { items: shown, when, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h24(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h24("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h24(
+        h25("span", null, route.q ? `Nothing matches \u201C${route.q}\u201D.` : route.driveView === "starred" ? "No starred items yet." : route.driveView === "trash" ? "Trash is empty." : "Nothing here yet. Drag files onto this page or create a new document."),
+        !app.readOnly && route.driveView !== "trash" && h25("button", { type: "button", className: "wb-btn", onClick: () => fileInput.current?.click() }, "Upload file")
+      ) : sitesView ? h25(SiteGrid, { items: shown, when, onOpen: openItem, onPrefetch: prefetchItem, onStar: (item) => void toggleStar(item), menuFor, canStar: !app.readOnly, canMenu: !app.readOnly }) : shelved ? h25(Bookcase, { books: shelfBooks, onOpen: openItem, onStar: (item) => void toggleStar(item), canStar: !app.readOnly && route.driveView !== "trash" }) : layout === "grid" ? h25("ul", { className: "wb-site-grid wb-drive-grid", "data-layout": "grid" }, shown.map((item) => h25(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-site-card wb-drive-card", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h24(
+        h25(
           "button",
           { type: "button", className: "wb-site-card__open wb-drive-card__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) },
-          h24(ItemThumb, { pool: cardPool, item }),
-          h24(
+          h25(ItemThumb, { pool: cardPool, item }),
+          h25(
             "span",
             { className: "wb-site-card__text" },
-            h24("span", { className: "wb-site-card__title" }, item.title),
-            h24("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
+            h25("span", { className: "wb-site-card__title" }, item.title),
+            h25("span", { className: "wb-site-card__meta", title: item.pinnedContext ? "Pinned to Space context" : void 0 }, cardMeta(item))
           )
         ),
-        !app.readOnly && h24(
+        !app.readOnly && h25(
           "div",
           { className: "wb-site-card__tools" },
-          route.driveView !== "trash" && h24(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          route.driveView !== "trash" && h25(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
-      ))) : h24("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h24(
+      ))) : h25("ul", { className: "wb-list", "data-layout": "list" }, shown.map((item) => h25(
         "li",
         { key: `${item.kind}:${item.id}`, className: "wb-row wb-drive-row", "data-drive-item": item.id, "data-item-kind": item.kind, ...dragPropsFor(item) },
-        h24(
+        h25(
           "div",
           { className: "wb-row__main wb-drive-row__main" },
-          h24("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h24(ItemThumb, { pool: cardPool, item })),
-          h24(
+          h25("span", { className: "wb-drive-row__picture", "aria-hidden": "true" }, h25(ItemThumb, { pool: cardPool, item })),
+          h25(
             "div",
             { className: "wb-drive-row__text" },
-            h24("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
-            (item.authors?.length || item.pinnedContext) && h24(
+            h25("button", { type: "button", className: "wb-row__open", onPointerDown: () => prefetchItem(item), onClick: () => openItem(item) }, item.title),
+            (item.authors?.length || item.pinnedContext) && h25(
               "span",
               { className: "wb-row__sub" },
               [Array.isArray(item.authors) ? item.authors.join(", ") : item.authors, item.pinnedContext ? "Pinned to Space context" : null].filter(Boolean).join(" \xB7 ")
             )
           )
         ),
-        h24("span", { className: "wb-row__meta" }, renderItemMeta(item)),
-        h24(
+        h25("span", { className: "wb-row__meta" }, renderItemMeta(item)),
+        h25(
           "span",
           { className: "wb-row__tools" },
-          !app.readOnly && route.driveView !== "trash" && h24(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
-          !app.readOnly && h24(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
+          !app.readOnly && route.driveView !== "trash" && h25(IconButton, { icon: item.starred ? "starred" : "star", label: item.starred ? `Unstar ${item.title}` : `Star ${item.title}`, "aria-pressed": Boolean(item.starred), onClick: () => void toggleStar(item) }),
+          !app.readOnly && h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${item.title}`, align: "end", items: menuFor(item) }, ICONS.more())
         )
       )))
     ),
     // Inside the books: a group for each, with the passages, each opening the book at its place.
-    searchBooks && state.phase === "ready" && h24(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
+    searchBooks && state.phase === "ready" && h25(BookResults, { q: route.q, from: currentRoute, starred: route.driveView === "starred", compact: route.kind !== "book", limit: route.kind === "book" ? 20 : 5, key: `${route.driveView}:${route.kind}:${route.q}` }),
     // Dialogs
     folderActs.element,
-    dialog?.type === "restore" && h24(RestoreDialog, {
+    dialog?.type === "restore" && h25(RestoreDialog, {
       node: dialog.item,
       reason: dialog.reason,
       onClose: () => setDialog(null),
@@ -12835,7 +13243,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "delete-book" && h24(DeleteBookDialog, {
+    dialog?.type === "delete-book" && h25(DeleteBookDialog, {
       book: dialog.item,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -12844,7 +13252,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "create" && h24(CreateDialog, {
+    dialog?.type === "create" && h25(CreateDialog, {
       kind: dialog.kind,
       parent: dialog.kind === "space" ? null : currentFolderNode,
       onClose: () => setDialog(null),
@@ -12857,7 +13265,7 @@ function DriveHome({ route }) {
         }
       }
     }),
-    dialog?.type === "move" && h24(MoveToFolderDialog, {
+    dialog?.type === "move" && h25(MoveToFolderDialog, {
       item: dialog.item,
       folders: tree.folders,
       onClose: () => setDialog(null),
@@ -12867,7 +13275,7 @@ function DriveHome({ route }) {
         reload();
       }
     }),
-    dialog?.type === "trash-node" && h24(TrashDialog, {
+    dialog?.type === "trash-node" && h25(TrashDialog, {
       node: dialog.node,
       onClose: () => setDialog(null),
       onDone: () => {
@@ -13074,7 +13482,7 @@ function createHoverPictures({ api, drive, files, storage }) {
 
 // src/page.mjs
 import { writeClipboardText as writeClipboardText3 } from "@hermes/plugin-sdk";
-import { createElement as h25, forwardRef, useCallback as useCallback11, useEffect as useEffect20, useLayoutEffect as useLayoutEffect10, useMemo as useMemo12, useRef as useRef18, useState as useState22 } from "react";
+import { createElement as h26, forwardRef, useCallback as useCallback11, useEffect as useEffect21, useLayoutEffect as useLayoutEffect11, useMemo as useMemo13, useRef as useRef19, useState as useState23 } from "react";
 
 // src/autosave.mjs
 var same4 = (a, b) => a.title === b.title && a.markdown === b.markdown && JSON.stringify(a.refs) === JSON.stringify(b.refs);
@@ -13257,15 +13665,15 @@ var asText = (revision) => `${revision.title}
 
 ${revision.markdown}`;
 var GrowingText = forwardRef(function GrowingText2(props, outer2) {
-  const inner = useRef18(null);
+  const inner = useRef19(null);
   const fit = () => {
     const box = inner.current;
     if (!box) return;
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
   };
-  useLayoutEffect10(fit, [props.value]);
-  useEffect20(() => {
+  useLayoutEffect11(fit, [props.value]);
+  useEffect21(() => {
     const box = inner.current;
     if (!box || typeof ResizeObserver !== "function") return;
     let width = box.clientWidth;
@@ -13278,16 +13686,16 @@ var GrowingText = forwardRef(function GrowingText2(props, outer2) {
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
-  return h25("textarea", { ...props, rows: 1, ref: (node) => {
+  return h26("textarea", { ...props, rows: 1, ref: (node) => {
     inner.current = node;
     if (typeof outer2 === "function") outer2(node);
     else if (outer2) outer2.current = node;
   } });
 });
 function RefCard({ refRow, label, from }) {
-  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState22("checking"), [turn2, setTurn] = useState22(0);
+  const app = useApp(), number = Number(CANVAS.exec(refRow.revisionId)?.[1] ?? 0), [state, setState] = useState23("checking"), [turn2, setTurn] = useState23(0);
   const name = refRow.displayAlias || label || "Document";
-  useEffect20(() => {
+  useEffect21(() => {
     let live = true;
     setState("checking");
     app.api.canvasRevision(refRow.canvasId, number).then(
@@ -13303,28 +13711,28 @@ function RefCard({ refRow, label, from }) {
     };
   }, [refRow.canvasId, number, turn2]);
   const open2 = () => app.go(`/artifact-view?id=${encodeURIComponent(refRow.canvasId)}&rev=${number}&from=${encodeURIComponent(from)}`);
-  return h25(
+  return h26(
     "span",
     { className: "wb-ref", "data-ref": refRow.refId, "data-ref-state": state },
-    h25("span", { className: "wb-ref__label" }, "Related document:"),
-    h25("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
-    state === "ok" ? h25("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h25("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
-    state === "unknown" && h25("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
+    h26("span", { className: "wb-ref__label" }, "Related document:"),
+    h26("span", { className: "wb-ref__name" }, `${name} \xB7 v${number}`),
+    state === "ok" ? h26("button", { type: "button", className: "wb-btn", "aria-label": `Open document ${name}, version ${number}`, onClick: open2 }, "Open document") : h26("span", { className: "wb-ref__state", role: "status" }, state === "checking" ? "Checking this version\u2026" : state === "missing" ? "This version is unavailable." : "Couldn't check this version."),
+    state === "unknown" && h26("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry")
   );
 }
 function Read({ revision, from }) {
   const app = useApp();
-  const body = useMemo12(() => renderMarkdown(parseMarkdown(revision.markdown), h25, {
+  const body = useMemo13(() => renderMarkdown(parseMarkdown(revision.markdown), h26, {
     refs: revision.refs,
     onExternal: (href) => {
       void app.ctx.os?.openExternal?.(href);
     },
-    renderRef: (refRow, label, key) => h25(RefCard, { key, refRow, label, from })
+    renderRef: (refRow, label, key) => h26(RefCard, { key, refRow, label, from })
   }), [revision.revisionId, revision.markdown, from]);
-  return revision.markdown.trim() ? h25("div", { className: "wb-md", "data-page-text": "" }, body) : h25("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
+  return revision.markdown.trim() ? h26("div", { className: "wb-md", "data-page-text": "" }, body) : h26("p", { className: "wb-state", "data-page-text": "" }, "This doc is empty.");
 }
 function ArtifactPicker({ onClose, onInsert }) {
-  const app = useApp(), { api } = app, [chosen, setChosen] = useState22(null), [number, setNumber] = useState22(1), [busy, setBusy] = useState22(false), [error, setError] = useState22(null);
+  const app = useApp(), { api } = app, [chosen, setChosen] = useState23(null), [number, setNumber] = useState23(1), [busy, setBusy] = useState23(false), [error, setError] = useState23(null);
   const list = useList(async () => api.get("/canvas"), []);
   const item = list.items.find((row) => row.id === chosen) ?? null;
   async function insert() {
@@ -13344,61 +13752,61 @@ function ArtifactPicker({ onClose, onInsert }) {
       setError(problem?.status === 404 ? "That document version is unavailable, so it was not linked." : problem?.message || "Couldn't check that version.");
     }
   }
-  return h25(
+  return h26(
     Dialog,
     { title: "Link a document", onClose },
-    h25("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
-    list.items.length > 0 && h25(
+    h26("p", { className: "wb-dialog__text" }, "A link points at one exact version of a saved document. It never follows later versions."),
+    list.items.length > 0 && h26(
       "fieldset",
       { style: { border: 0, margin: 0, padding: 0 } },
-      h25("legend", { className: "wb-field__label" }, "Saved documents"),
-      h25("ul", { className: "wb-pick" }, list.items.map((row) => h25("li", { key: row.id }, h25(
+      h26("legend", { className: "wb-field__label" }, "Saved documents"),
+      h26("ul", { className: "wb-pick" }, list.items.map((row) => h26("li", { key: row.id }, h26(
         "label",
         { className: "wb-pick__row" },
-        h25("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
+        h26("input", { type: "radio", name: "wb-artifact", checked: chosen === row.id, onChange: () => {
           setChosen(row.id);
           setNumber(row.latest);
           setError(null);
         } }),
-        h25("span", null, row.title),
-        h25("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
+        h26("span", null, row.title),
+        h26("span", { className: "wb-pick__kind" }, `Latest v${row.latest}`)
       ))))
     ),
-    h25(ListState, { list, empty: "No saved documents.", noun: "documents" }),
-    item && h25(
+    h26(ListState, { list, empty: "No saved documents.", noun: "documents" }),
+    item && h26(
       "label",
       { className: "wb-field", style: { marginTop: 16 } },
-      h25("span", { className: "wb-field__label" }, "Version"),
-      h25(
+      h26("span", { className: "wb-field__label" }, "Version"),
+      h26(
         "select",
         { className: "wb-field__input", value: number, onChange: (event) => {
           setNumber(Number(event.target.value));
           setError(null);
         } },
-        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h25("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
+        Array.from({ length: item.latest }, (_, i) => item.latest - i).map((n) => h26("option", { key: n, value: n }, n === item.latest ? `v${n} (latest now)` : `v${n}`))
       )
     ),
-    item && h25("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
-    error && h25("p", { className: "wb-dialog__warn", role: "alert" }, error),
-    h25(
+    item && h26("p", { className: "wb-dialog__warn", role: "status", "data-link-statement": "" }, `This links \u201C${item.title}\u201D at exactly v${number}.${number === item.latest ? "" : ` The latest is v${item.latest}.`}`),
+    error && h26("p", { className: "wb-dialog__warn", role: "alert" }, error),
+    h26(
       "div",
       { className: "wb-dialog__acts" },
-      h25("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
-      h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
+      h26("button", { type: "button", className: "wb-btn", onClick: onClose }, "Cancel"),
+      h26("button", { type: "button", className: "wb-btn wb-btn--go", disabled: !item || busy, onClick: insert }, busy ? "Checking\u2026" : item ? `Insert link to v${number}` : "Insert link")
     )
   );
 }
 function Compare2({ title, mine, theirs, theirsLabel, onClose }) {
-  return h25(
+  return h26(
     Dialog,
     { title, onClose, wide: true },
-    h25(
+    h26(
       "div",
       { className: "wb-compare" },
-      h25("div", null, h25("h3", null, "Your draft"), h25("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
-      h25("div", null, h25("h3", null, theirsLabel), h25("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
+      h26("div", null, h26("h3", null, "Your draft"), h26("pre", { "data-compare": "mine", tabIndex: 0 }, mine)),
+      h26("div", null, h26("h3", null, theirsLabel), h26("pre", { "data-compare": "theirs", tabIndex: 0 }, theirs ?? "Loading\u2026"))
     ),
-    h25("div", { className: "wb-dialog__acts" }, h25("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
+    h26("div", { className: "wb-dialog__acts" }, h26("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: onClose }, "Close"))
   );
 }
 function History({ pageId, viewing, turn: turn2, onClose, lead }) {
@@ -13413,13 +13821,13 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
     const said = row.reason === "proposal" && typeof row.provenance?.instruction === "string" ? row.provenance.instruction.replace(/\s+/g, " ").trim() : "";
     return said.length > 140 ? `${said.slice(0, 139)}\u2026` : said;
   };
-  return h25(
+  return h26(
     "aside",
     { className: "wb-side", "aria-label": "History", "data-side": "history" },
-    h25("div", { className: "wb-side__head" }, h25("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h25(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
-    list.items.length > 0 && h25("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
+    h26("div", { className: "wb-side__head" }, h26("h2", { className: "wb-side__title", tabIndex: -1, ref: lead }, "History"), h26(IconButton, { icon: "close", label: "Close", title: "Close History", onClick: onClose })),
+    list.items.length > 0 && h26("ol", { className: "wb-hist", reversed: true }, list.items.map((row) => {
       const current = row.revisionId === head, shown = viewing ? row.revisionId === viewing : current;
-      return h25("li", { key: row.revisionId }, h25(
+      return h26("li", { key: row.revisionId }, h26(
         "button",
         {
           type: "button",
@@ -13428,33 +13836,33 @@ function History({ pageId, viewing, turn: turn2, onClose, lead }) {
           "data-seq": row.sequence,
           onClick: () => app.go(buildRoute({ page: pageId, rev: current ? null : row.revisionId }))
         },
-        h25("span", null, `Version ${row.sequence}`),
-        current && h25("span", { className: "wb-tag" }, "Current"),
-        shown && !current && h25("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
-        h25("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
-        asked(row) && h25("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
+        h26("span", null, `Version ${row.sequence}`),
+        current && h26("span", { className: "wb-tag" }, "Current"),
+        shown && !current && h26("span", { className: "wb-tag" }, `Viewing v${row.sequence}`),
+        h26("span", { className: "wb-hist__meta" }, `${fmtDate(row.createdAt, true)} \xB7 ${reason(row)}`),
+        asked(row) && h26("span", { className: "wb-hist__meta wb-hist__asked", "data-hist-instruction": "", title: row.provenance.instruction }, `\u201C${asked(row)}\u201D`)
       ));
     })),
-    h25(ListState, { list, empty: "No versions." })
+    h26(ListState, { list, empty: "No versions." })
   );
 }
 var HINT = "Markdown. The title and the text are saved together as one version.";
 var STATUS = { clean: "Editing. Changes save as you type.", dirty: "Unsaved changes", saving: "Saving\u2026", draft_kept: "Draft kept", saved: "Saved", needs_title: "Add a title to save." };
 function PageView({ pageId, rev }) {
   const app = useApp(), { api } = app;
-  const [load, setLoad] = useState22({ phase: "loading" }), [turn2, setTurn] = useState22(0), [old, setOld] = useState22(null);
-  const [side, setSide] = useState22(null), [historyTurn, setHistoryTurn] = useState22(0), [showDiff, setShowDiff] = useState22(false);
-  const [edit, setEdit] = useState22(null), [snap, setSnap] = useState22(null), [form, setForm] = useState22(null);
-  const [drafts, setDrafts] = useState22([]), [railDialog, setRailDialog] = useState22(null), [dialog, setDialog] = useState22(null), [notice, setNotice] = useState22(null), [busy, setBusy] = useState22(false);
-  const askButton = useRef18(null), proposeButton = useRef18(null), proposeMemory = useRef18(null), historyButton = useRef18(null), editButton = useRef18(null), sideLead = useRef18(null), area = useRef18(null), titleField = useRef18(null), select = useRef18(null), opened = useRef18(null), wantTitle = useRef18(false), editRef = useRef18(null), formRef = useRef18(null);
+  const [load, setLoad] = useState23({ phase: "loading" }), [turn2, setTurn] = useState23(0), [old, setOld] = useState23(null);
+  const [side, setSide] = useState23(null), [historyTurn, setHistoryTurn] = useState23(0), [showDiff, setShowDiff] = useState23(false);
+  const [edit, setEdit] = useState23(null), [snap, setSnap] = useState23(null), [form, setForm] = useState23(null);
+  const [drafts, setDrafts] = useState23([]), [railDialog, setRailDialog] = useState23(null), [dialog, setDialog] = useState23(null), [notice, setNotice] = useState23(null), [busy, setBusy] = useState23(false);
+  const askButton = useRef19(null), proposeButton = useRef19(null), proposeMemory = useRef19(null), historyButton = useRef19(null), editButton = useRef19(null), sideLead = useRef19(null), area = useRef19(null), titleField = useRef19(null), select = useRef19(null), opened = useRef19(null), wantTitle = useRef19(false), editRef = useRef19(null), formRef = useRef19(null);
   editRef.current = edit;
   formRef.current = form;
   const here = buildRoute({ page: pageId, rev: rev && rev !== "invalid" ? rev : null });
   const reread = useCallback11(() => setTurn((n) => n + 1), []);
-  useEffect20(() => onNews(() => {
+  useEffect21(() => onNews(() => {
     if (!editRef.current && !document.hidden) reread();
   }), [reread]);
-  useEffect20(() => {
+  useEffect21(() => {
     let live = true;
     api.node(pageId).then(
       (node2) => {
@@ -13470,7 +13878,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, turn2]);
-  useEffect20(() => {
+  useEffect21(() => {
     setShowDiff(false);
     if (!rev) {
       setOld(null);
@@ -13497,7 +13905,7 @@ function PageView({ pageId, rev }) {
     };
   }, [pageId, rev, turn2]);
   const node = load.phase === "ready" ? load.node : null, head = node?.revision ?? null;
-  useEffect20(() => {
+  useEffect21(() => {
     if (!node || node.trashed) return;
     let live = true;
     api.get(`/pages/${pageId}/drafts`).then((out) => {
@@ -13510,7 +13918,7 @@ function PageView({ pageId, rev }) {
       live = false;
     };
   }, [pageId, node?.head]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (!node || node.trashed || rev || app.readOnly || opened.current === pageId) return;
     opened.current = pageId;
     api.post(`/view/${pageId}/opened`).catch(() => {
@@ -13595,7 +14003,7 @@ function PageView({ pageId, rev }) {
     }
     return new Promise((resolve) => setDialog({ type: "leave", resolve }));
   }, [endEdit]);
-  useEffect20(() => () => {
+  useEffect21(() => () => {
     const current = editRef.current;
     app.setLeaveGuard(null);
     if (current) current.machine.flush().then((status2) => {
@@ -13604,31 +14012,31 @@ function PageView({ pageId, rev }) {
       });
     }, () => current.machine.stop());
   }, [pageId]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (node && !rev && app.takeIntent(pageId)) {
       wantTitle.current = true;
       void startEdit();
     }
   }, [node?.id]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (!edit) return;
     const field = wantTitle.current ? titleField.current : area.current;
     wantTitle.current = false;
     field?.focus();
     if (field === titleField.current) field?.select();
   }, [Boolean(edit)]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (snap && node && snap.head !== node.head && snap.status === "saved") api.node(pageId).then((next) => setLoad({ phase: "ready", node: next }), () => {
     });
   }, [snap?.head, snap?.status]);
-  useEffect20(() => {
+  useEffect21(() => {
     if (rev && editRef.current) void leave();
   }, [rev]);
   const change = (next) => {
     setForm(next);
     editRef.current?.machine.edit({ ...next, refs: usedRefs(next.markdown, next.refs) });
   };
-  useLayoutEffect10(() => {
+  useLayoutEffect11(() => {
     if (select.current && area.current) {
       area.current.focus();
       area.current.setSelectionRange(select.current[0], select.current[1]);
@@ -13726,7 +14134,7 @@ ${value.slice(to)}`;
       setSubTurn((n) => n + 1);
     }
   });
-  const [subTurn, setSubTurn] = useState22(0);
+  const [subTurn, setSubTurn] = useState23(0);
   const subpages = useList((cursor) => api.get("/nodes", { parent: pageId, cursor, limit: 30 }), [pageId, subTurn, node?.childCount ?? 0]);
   const closeSide = () => {
     const opener = side === "ask" ? askButton : side === "propose" ? proposeButton : historyButton;
@@ -13737,16 +14145,16 @@ ${value.slice(to)}`;
     setSide((current) => current === which ? null : which);
     if (which === "history") queueMicrotask(() => sideLead.current?.focus());
   };
-  if (load.phase === "loading") return h25("div", { className: "wb__inner" }, h25("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
-  if (!node) return h25(
+  if (load.phase === "loading") return h26("div", { className: "wb__inner" }, h26("p", { className: "wb-state wb-state--big", role: "status" }, "Opening\u2026"));
+  if (!node) return h26(
     "div",
     { className: "wb__inner" },
-    h25(Crumbs, {}),
-    h25(
+    h26(Crumbs, {}),
+    h26(
       "p",
       { className: "wb-state wb-state--big", role: "alert" },
-      h25("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
-      load.phase === "error" && h25("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
+      h26("span", null, load.phase === "missing" ? "This doc is unavailable." : "Couldn't open this doc."),
+      load.phase === "error" && h26("button", { type: "button", className: "wb-btn", onClick: reread }, "Retry")
     )
   );
   const past = rev ? old : null, shown = past?.phase === "ready" ? past.revision : head;
@@ -13761,7 +14169,7 @@ ${row.markdown}` : "" };
   const status = snap?.status, conflict = status === "conflict", failed = status === "failed";
   const mineText = form ? asText(form) : "";
   const canLink = app.caps.has("canvas.exact-read.v1");
-  const tool = (label, kind4, icon, title) => h25(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
+  const tool = (label, kind4, icon, title) => h26(IconButton, { icon, label, title: title ?? label, onClick: () => insert(kind4) });
   const key = (event) => {
     if (event.key === "Escape" && side && !event.defaultPrevented) {
       event.preventDefault();
@@ -13772,98 +14180,98 @@ ${row.markdown}` : "" };
       void edit.machine.flush();
     }
   };
-  const draftBanner = (draft) => h25(
+  const draftBanner = (draft) => h26(
     "div",
     { className: "wb-banner", key: draft.slot, role: "group", "aria-label": "Unsaved draft", "data-draft": draft.slot },
-    h25("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
-    !draft.behind && !app.readOnly && h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
-    h25("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
-    h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
-    draft.behind && !app.readOnly && h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
+    h26("p", { className: "wb-banner__text" }, draft.behind ? `A draft from ${fmtDate(draft.updatedAt, true)} was kept. It was written on an older version, so it can't be saved over this one.` : `A draft from ${fmtDate(draft.updatedAt, true)} was kept but not saved.`),
+    !draft.behind && !app.readOnly && h26("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void startEdit(draft) }, "Resume draft"),
+    h26("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(asText(draft)) }, "Compare"),
+    h26("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(draft.markdown) }, "Copy draft"),
+    draft.behind && !app.readOnly && h26("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(draft, () => api.del(`/pages/${pageId}/drafts/${draft.slot}`).catch(() => {
     })) }, "Save as another doc"),
-    !app.readOnly && h25("button", { type: "button", className: "wb-btn", onClick: () => {
+    !app.readOnly && h26("button", { type: "button", className: "wb-btn", onClick: () => {
       api.del(`/pages/${pageId}/drafts/${draft.slot}`).then(() => setDrafts((rows) => rows.filter((row) => row.slot !== draft.slot)), () => {
       });
     } }, "Discard draft")
   );
   let body;
   if (edit && form) {
-    body = h25(
+    body = h26(
       "div",
       { className: "wb-edit", "data-editor": "" },
-      h25("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
-      h25("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
-      h25(
+      h26("label", { className: "wb-sr", htmlFor: "wb-title" }, "Title"),
+      h26("input", { id: "wb-title", ref: titleField, className: "wb-edit__title", value: form.title, maxLength: 100, placeholder: "Title", onChange: (event) => change({ ...form, title: event.target.value }) }),
+      h26(
         "div",
         { className: "wb-edit__bar", role: "toolbar", "aria-label": "Insert" },
         tool("Heading", "heading", "heading", "Heading: start this line with ##"),
         tool("List", "list", "list", "List: a bullet before each selected line"),
         tool("Link", "link", "link"),
         tool("Code", "code", "code", "Code block"),
-        canLink && h25(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
-        h25("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
+        canLink && h26(IconButton, { icon: "docLink", label: "Document link", title: "Document link: link one exact version of a saved document", onClick: () => setDialog({ type: "artifact" }) }),
+        h26("span", { className: "wb-edit__info", role: "img", "aria-label": HINT, title: HINT }, ICONS.info())
       ),
-      h25("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
-      h25(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
-      h25("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
+      h26("label", { className: "wb-sr", htmlFor: "wb-text" }, "Doc text, in Markdown"),
+      h26(GrowingText, { id: "wb-text", ref: area, className: "wb-edit__text", value: form.markdown, spellCheck: true, "aria-describedby": "wb-text-hint", onChange: (event) => change({ ...form, markdown: event.target.value }) }),
+      h26("p", { id: "wb-text-hint", className: "wb-sr" }, HINT)
     );
   } else if (rev && past?.phase !== "ready") {
-    body = h25(
+    body = h26(
       "p",
       { className: "wb-state wb-state--big", role: past?.phase === "missing" ? "alert" : "status" },
-      h25("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
-      past?.phase === "missing" && h25("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
+      h26("span", null, past?.phase === "missing" ? "This version is unavailable." : "Opening this version\u2026"),
+      past?.phase === "missing" && h26("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Open latest")
     );
   } else if (rev && showDiff) {
     const rows = diffLines(asText(shown), asText(head)), sum = diffSummary(rows);
-    body = h25(
+    body = h26(
       "div",
       null,
-      h25("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
-      h25("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h25(
+      h26("p", { className: "wb-state", style: { margin: "0 0 10px" } }, `From version ${shown.sequence} to the current version ${head.sequence}: ${plural(sum.added, "line")} added, ${plural(sum.removed, "line")} removed.`),
+      h26("div", { className: "wb-diff", role: "group", "aria-label": "Changes", tabIndex: 0 }, rows.map((row, i) => h26(
         "div",
         { key: i, className: "wb-diff__line", "data-op": row.op },
-        h25("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
-        h25("span", null, row.op === "same" ? null : h25("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
+        h26("span", { className: "wb-diff__mark", "aria-hidden": "true" }, row.op === "added" ? "+" : row.op === "removed" ? "\u2212" : ""),
+        h26("span", null, row.op === "same" ? null : h26("span", { className: "wb-sr" }, row.op === "added" ? "Added: " : "Removed: "), row.text)
       )))
     );
-  } else body = h25(Read, { revision: shown, from: here });
-  return h25(
+  } else body = h26(Read, { revision: shown, from: here });
+  return h26(
     "div",
     { className: "wb__inner wb__inner--page", onKeyDown: key },
-    h25(Crumbs, { trail: node.breadcrumb, current: node.title }),
-    h25(
+    h26(Crumbs, { trail: node.breadcrumb, current: node.title }),
+    h26(
       "div",
       { className: "wb-page", "data-side": side ?? void 0 },
-      h25(
+      h26(
         "div",
         { className: "wb-page__main" },
-        h25(
+        h26(
           "div",
           { className: "wb-head" },
-          h25(
+          h26(
             "div",
             { className: "wb-head__text" },
             // While editing, the title field below is the visible title; the heading stays for structure.
-            h25("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
-            h25(
+            h26("h1", { className: edit ? "wb-sr" : "wb-head__title", tabIndex: -1, "data-focus-home": "", "data-page-title": "" }, edit ? `Editing ${form?.title.trim() || "Untitled"}` : shown.title),
+            h26(
               "div",
               { className: "wb-status", style: edit ? { marginTop: 0 } : void 0, role: "status", "aria-live": "polite", "data-save-status": status ?? "read" },
               edit ? [
-                h25("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
-                failed && h25("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
-                failed && h25("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
+                h26("span", { key: "s" }, conflict ? "Draft kept. Not saved." : failed ? `Couldn't save. Your text is still here.${snap.draftKept ? " Draft kept." : ""}` : STATUS[status] ?? ""),
+                failed && h26("button", { key: "r", type: "button", className: "wb-btn", onClick: () => void edit.machine.retry() }, "Retry"),
+                failed && h26("button", { key: "c", type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft")
               ] : rev ? `Version ${shown.sequence} \xB7 Read only` : `Private \xB7 Edited ${fmtDate(node.modifiedAt, true)} \xB7 Version ${head.sequence}`
             )
           ),
-          h25(
+          h26(
             "div",
             { className: "wb-head__acts" },
-            !node.trashed && !rev && !app.readOnly && h25(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave({ stay: true }) : void startEdit() }),
-            app.caps.has("context.ask.v1") && !node.trashed && h25(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
-            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h25(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
-            h25(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
-            !node.trashed && !app.readOnly && h25(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
+            !node.trashed && !rev && !app.readOnly && h26(IconButton, { icon: edit ? "done" : "edit", label: edit ? "Done" : "Edit", title: edit ? "Done editing" : "Edit", ref: editButton, disabled: busy, onClick: () => edit ? void leave({ stay: true }) : void startEdit() }),
+            app.caps.has("context.ask.v1") && !node.trashed && h26(IconButton, { icon: "ask", label: "Ask", title: "Ask about this doc", ref: askButton, "aria-pressed": side === "ask", onClick: () => openSide("ask") }),
+            app.caps.has("context.ask.v1") && app.can("pages.v1") && !node.trashed && h26(IconButton, { icon: "propose", label: "Propose change", ref: proposeButton, "aria-pressed": side === "propose", onClick: () => openSide("propose") }),
+            h26(IconButton, { icon: "history", label: "History", ref: historyButton, "aria-pressed": side === "history", onClick: () => openSide("history") }),
+            !node.trashed && !app.readOnly && h26(Menu, { className: "bk-icon", ariaLabel: `More actions for ${node.title}`, align: "end", items: [
               ...acts.items(node),
               { label: "New subpage", icon: "add", onSelect: () => acts.create("page", node) },
               app.can("drive.v1") && { label: "Star in Artifacts", icon: "star", onSelect: () => {
@@ -13880,41 +14288,41 @@ ${row.markdown}` : "" };
             ].filter(Boolean) }, ICONS.more())
           )
         ),
-        notice && h25("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
-        node.trashed && h25("div", { className: "wb-banner", role: "status" }, h25("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h25("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
-        conflict && h25(
+        notice && h26("p", { className: "wb-state", role: notice.tone === "alert" ? "alert" : "status", "data-page-notice": "" }, notice.text),
+        node.trashed && h26("div", { className: "wb-banner", role: "status" }, h26("p", { className: "wb-banner__text" }, "This doc is in the Trash."), h26("button", { type: "button", className: "wb-btn", onClick: () => app.go("/drive?view=trash") }, "Open Trash")),
+        conflict && h26(
           "div",
           { className: "wb-banner", role: "alert", "data-conflict": "" },
-          h25("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
-          h25("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
-          h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-          h25("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
-          h25("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
+          h26("p", { className: "wb-banner__text" }, "A newer version was saved. Your draft is still here."),
+          h26("button", { type: "button", className: "wb-btn", onClick: () => void compareWith(mineText) }, "Compare"),
+          h26("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+          h26("button", { type: "button", className: "wb-btn", disabled: busy, onClick: () => void saveAsAnother(form, () => endEdit()) }, "Save as another doc"),
+          h26("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "discard" }) }, "Discard my draft")
         ),
         !edit && !rev && drafts.map(draftBanner),
-        rev && past?.phase === "ready" && h25(
+        rev && past?.phase === "ready" && h26(
           "div",
           { className: "wb-banner", role: "group", "aria-label": "Older version", "data-viewing": shown.sequence },
-          h25("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
-          !past.revision.current && h25("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
-          h25("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
-          !past.revision.current && !node.trashed && !app.readOnly && h25("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
+          h26("p", { className: "wb-banner__text" }, past.revision.current ? `Viewing version ${shown.sequence}, the current version.` : `Viewing version ${shown.sequence}, saved ${fmtDate(shown.createdAt, true)}. The current version is ${head.sequence}.`),
+          !past.revision.current && h26("button", { type: "button", className: "wb-btn", "aria-pressed": showDiff, onClick: () => setShowDiff((value) => !value) }, "Show changes"),
+          h26("button", { type: "button", className: "wb-btn", onClick: () => app.go(buildRoute({ page: pageId })) }, "Back to latest"),
+          !past.revision.current && !node.trashed && !app.readOnly && h26("button", { type: "button", className: "wb-btn", onClick: () => setDialog({ type: "restore", operationId: newOperationId() }) }, "Restore this version")
         ),
-        h25("div", { className: "wb-page__body" }, body),
-        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h25(
+        h26("div", { className: "wb-page__body" }, body),
+        !edit && !rev && (node.childCount > 0 || subpages.items.length > 0) && h26(
           "section",
           { className: "wb-sec", "aria-label": "Subpages" },
-          h25("div", { className: "wb-sec__head" }, h25("h2", { className: "wb-sec__title" }, "Subpages")),
-          subpages.items.length > 0 && h25("ul", { className: "wb-list" }, subpages.items.map((child) => h25(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
-          h25(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
+          h26("div", { className: "wb-sec__head" }, h26("h2", { className: "wb-sec__title" }, "Subpages")),
+          subpages.items.length > 0 && h26("ul", { className: "wb-list" }, subpages.items.map((child) => h26(Row, { key: child.id, node: child, meta: `Edited ${fmtDate(child.modifiedAt)}`, actions: app.readOnly ? null : acts.items }))),
+          h26(ListState, { list: subpages, empty: "No subpages.", noun: "subpages" })
         )
       ),
-      side === "history" && h25(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
-      side === "ask" && h25("aside", { className: "wb-side", "data-side": "ask" }, h25(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
+      side === "history" && h26(History, { pageId, viewing: rev && rev !== "invalid" ? rev : null, turn: historyTurn, onClose: closeSide, lead: sideLead }),
+      side === "ask" && h26("aside", { className: "wb-side", "data-side": "ask" }, h26(AskRail, { subject, getText, caps: app.caps, api: app.api, onClose: closeSide, openExternal: (href) => {
         void app.ctx.os?.openExternal?.(href);
       } })),
       // One side rail at a time: Ask, Propose change and History share this slot and are never mounted together.
-      side === "propose" && !node.trashed && h25("aside", { className: "wb-side", "data-side": "propose" }, h25(ProposeRail, {
+      side === "propose" && !node.trashed && h26("aside", { className: "wb-side", "data-side": "propose" }, h26(ProposeRail, {
         api,
         pageId,
         head,
@@ -13938,68 +14346,68 @@ ${row.markdown}` : "" };
     ),
     acts.element,
     side === "propose" && railDialog,
-    dialog?.type === "artifact" && h25(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
+    dialog?.type === "artifact" && h26(ArtifactPicker, { onClose: () => setDialog(null), onInsert: (refRow) => {
       setDialog(null);
       insert("ref", refRow);
     } }),
-    dialog?.type === "compare" && h25(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
-    dialog?.type === "discard" && h25(
+    dialog?.type === "compare" && h26(Compare2, { title: "Compare your draft with the saved version", mine: dialog.mine, theirs: dialog.theirs, theirsLabel: dialog.label ?? "Saved version", onClose: () => setDialog(null) }),
+    dialog?.type === "discard" && h26(
       Dialog,
       { title: "Discard your draft?", onClose: () => setDialog(null) },
-      h25("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
-      h25(
+      h26("p", { className: "wb-dialog__text" }, "Your unsaved text will be removed and the latest saved version will open. Copy the draft first if you may want it."),
+      h26(
         "div",
         { className: "wb-dialog__acts" },
-        h25("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
-        h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h25("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
+        h26("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Keep editing"),
+        h26("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h26("button", { type: "button", className: "wb-btn wb-btn--go", onClick: () => {
           setDialog(null);
           void endEdit();
         } }, "Discard draft")
       )
     ),
-    dialog?.type === "leave" && h25(
+    dialog?.type === "leave" && h26(
       Dialog,
       { title: "Your changes are not saved", onClose: () => {
         dialog.resolve(false);
         setDialog(null);
       } },
-      h25("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
-      h25(
+      h26("p", { className: "wb-dialog__text" }, conflict ? "A newer version was saved, so this draft was not. Stay to compare or copy it." : "The save did not go through. Stay to retry or copy your text. The last draft the server acknowledged is kept and offered when the doc is next opened."),
+      h26(
         "div",
         { className: "wb-dialog__acts" },
-        h25("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
+        h26("button", { type: "button", className: "wb-btn wb-btn--go", "data-autofocus": "", onClick: () => {
           dialog.resolve(false);
           setDialog(null);
         } }, "Stay"),
-        h25("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
-        h25("button", { type: "button", className: "wb-btn", onClick: () => {
+        h26("button", { type: "button", className: "wb-btn", onClick: () => void copyDraft(form.markdown) }, "Copy draft"),
+        h26("button", { type: "button", className: "wb-btn", onClick: () => {
           const done = dialog.resolve;
           setDialog(null);
           void endEdit(false).then(() => done(true));
         } }, "Leave without saving")
       )
     ),
-    dialog?.type === "restore" && past?.phase === "ready" && h25(
+    dialog?.type === "restore" && past?.phase === "ready" && h26(
       Dialog,
       { title: `Restore version ${shown.sequence}?`, onClose: () => setDialog(null) },
-      h25("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
-      h25(
+      h26("p", { className: "wb-dialog__text" }, `This saves the text of version ${shown.sequence} (${fmtDate(shown.createdAt, true)}) as a new version ${head.sequence + 1}. The current version ${head.sequence} stays in History.`),
+      h26(
         "div",
         { className: "wb-dialog__acts" },
-        h25("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
-        h25("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
+        h26("button", { type: "button", className: "wb-btn", "data-autofocus": "", onClick: () => setDialog(null) }, "Cancel"),
+        h26("button", { type: "button", className: "wb-btn wb-btn--go", disabled: busy, onClick: () => void restore() }, busy ? "Restoring\u2026" : "Restore this version")
       )
     )
   );
 }
 
 // src/panel-tab.mjs
-import { createElement as h26, useMemo as useMemo13, useState as useState23 } from "react";
-var panelLead = (tab) => h26("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h26("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
+import { createElement as h27, useMemo as useMemo14, useState as useState24 } from "react";
+var panelLead = (tab) => h27("span", { className: "preview-tab-lead", "data-preview-lead": "file" }, h27("span", { style: { display: "grid", width: 13, height: 13 }, "data-panel-lead": tab.kind }, ICONS[tab.kind === "page" ? "doc" : "site"]()));
 function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
-  const [place, setPlace] = useState23({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState23(null);
-  const extra = useMemo13(() => ({ guard }) => ({
+  const [place, setPlace] = useState24({ page: tab.pageId ?? null, rev: null }), [edit, setEdit] = useState24(null);
+  const extra = useMemo14(() => ({ guard }) => ({
     place: "panel",
     panel,
     showBook,
@@ -14030,14 +14438,14 @@ function PanelTab({ ctx, api, host: host5, tab, panel, siteTabs, showBook }) {
       panel.close(tab.kind, tab.fileId);
     }
   }), [edit]);
-  return h26(SiteTab, {
+  return h27(SiteTab, {
     ctx,
     api,
     host: host5,
     tab,
     extra,
     label: tab.kind === "page" ? "Doc" : "File",
-    view: () => tab.kind === "page" ? h26(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h26(DriveFileView, { fileId: tab.fileId })
+    view: () => tab.kind === "page" ? h27(PageView, { key: place.page, pageId: place.page, rev: place.rev }) : h27(DriveFileView, { fileId: tab.fileId })
   });
 }
 
@@ -14111,7 +14519,7 @@ function createSiteTabs({ host: host5, owner, render, onFront = null }) {
 }
 
 // src/site-card.mjs
-import { createElement as h28, useEffect as useEffect22, useState as useState25 } from "react";
+import { createElement as h29, useEffect as useEffect23, useState as useState26 } from "react";
 
 // src/site-card-state.mjs
 var LINE = /^::(site|video)\{id="(fl_[A-Za-z0-9_-]{4,64})" version="([1-9][0-9]{0,5})"(?: title="[^"\n{}]{0,200}")?\}$/;
@@ -14129,7 +14537,7 @@ function siteCardView(card, file, elsewhere = false) {
 }
 
 // ../../_shared/reply-picture.mjs
-import { createElement as h27, useEffect as useEffect21, useLayoutEffect as useLayoutEffect11, useRef as useRef19, useState as useState24 } from "react";
+import { createElement as h28, useEffect as useEffect22, useLayoutEffect as useLayoutEffect12, useRef as useRef20, useState as useState25 } from "react";
 var READY = "hermes:catalogue-ready";
 var mounter = () => typeof globalThis.hermesCatalogue?.mountCardPicture === "function" ? globalThis.hermesCatalogue.mountCardPicture : null;
 var pictureCss = (card) => `
@@ -14143,16 +14551,16 @@ button:hover>.pm-reply-picture{--frame:color-mix(in srgb,var(--ui-text-primary,C
 .pm-reply-picture__page{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .pm-reply-picture__page[data-painted]{background:#000}`;
 function useReplyPicture(mark, waiting2 = false) {
-  const holder = useRef19(null), [mount, setMount] = useState24(() => mounter()), [none, setNone] = useState24(null);
+  const holder = useRef20(null), [mount, setMount] = useState25(() => mounter()), [none, setNone] = useState25(null);
   const name = mark ? `${mark.kind}:${mark.id}@${mark.version ?? ""}|${mark.now ?? ""}` : null;
-  useEffect21(() => {
+  useEffect22(() => {
     const again = () => setMount(() => mounter());
     again();
     globalThis.addEventListener?.(READY, again);
     return () => globalThis.removeEventListener?.(READY, again);
   }, []);
   const pictured = Boolean(mount && (waiting2 || name && none !== name));
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     if (!pictured || !name || !holder.current) return void 0;
     let stop = null;
     try {
@@ -14166,7 +14574,7 @@ function useReplyPicture(mark, waiting2 = false) {
       }
     };
   }, [mount, pictured, name]);
-  return { pictured, frame: (glyph2) => h27("span", { key: "picture", className: "pm-reply-picture", "aria-hidden": "true" }, glyph2, h27("span", { ref: holder, className: "pm-reply-picture__page", inert: true })) };
+  return { pictured, frame: (glyph2) => h28("span", { key: "picture", className: "pm-reply-picture", "aria-hidden": "true" }, glyph2, h28("span", { ref: holder, className: "pm-reply-picture__page", inert: true })) };
 }
 
 // src/site-card.mjs
@@ -14183,17 +14591,17 @@ button.wb-reply-site:focus-visible{outline:1.5px solid var(--ui-accent,var(--ink
 .wb-reply-site__meta{font-size:.875em;line-height:1.35;opacity:.6}
 div.wb-reply-site{border-color:transparent;min-width:0;padding-inline:0}${pictureCss("wb-reply-site")}`;
 function SiteCard({ link: link2, deps, source }) {
-  const [, moved] = useState25(0), { api, drive, siteTabs, panel, host: host5 } = deps();
-  useEffect22(() => link2?.listen(() => {
+  const [, moved] = useState26(0), { api, drive, siteTabs, panel, host: host5 } = deps();
+  useEffect23(() => link2?.listen(() => {
     setFile(void 0);
     moved((n) => n + 1);
   }), [link2]);
-  const card = parseSiteCard(source), [file, setFile] = useState25(void 0), [turn2, setTurn] = useState25(0);
-  useEffect22(() => api.onOwnerChange(() => {
+  const card = parseSiteCard(source), [file, setFile] = useState26(void 0), [turn2, setTurn] = useState26(0);
+  useEffect23(() => api.onOwnerChange(() => {
     setFile(void 0);
     setTurn((n) => n + 1);
   }), [api]);
-  useEffect22(() => {
+  useEffect23(() => {
     if (!card || !api.ownerOk()) return;
     let live = true;
     drive.getFile(card.id).then((out) => {
@@ -14207,23 +14615,23 @@ function SiteCard({ link: link2, deps, source }) {
   }, [card?.id, turn2, drive]);
   const view = siteCardView(card, file, !api.ownerOk());
   const art = useReplyPicture(view.open ? { kind: "file", id: card.id, now: file.headVersion } : null, Boolean(card) && api.ownerOk() && file === void 0);
-  const icon = h28("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h28("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" }));
+  const icon = h29("svg", { key: "i", viewBox: "0 0 24 24", "aria-hidden": true }, h29("path", { d: card?.film ? "M3.5 5.5h17v13h-17zM10.2 9v6l4.8-3z" : "M3.5 5.5h17v13h-17zM3.5 9.5h17M6.3 7.5h.01M8.8 7.5h.01" }));
   const pictured = art.pictured ? "" : void 0, body = [
     art.pictured ? art.frame(icon) : icon,
-    h28("span", { key: "t", className: "wb-reply-site__text" }, view.title && h28("span", { className: "wb-reply-site__title" }, view.title), h28("span", { className: "wb-reply-site__meta" }, view.line))
+    h29("span", { key: "t", className: "wb-reply-site__text" }, view.title && h29("span", { className: "wb-reply-site__title" }, view.title), h29("span", { className: "wb-reply-site__meta" }, view.line))
   ];
-  if (!view.open) return h28("div", { className: "wb-reply-site", "data-site-card": "plain", "data-pictured": pictured }, body);
+  if (!view.open) return h29("div", { className: "wb-reply-site", "data-site-card": "plain", "data-pictured": pictured }, body);
   const open2 = () => {
     if (panel?.open?.({ kind: "file", id: card.id, title: view.title })) return;
     if (!card.film && siteTabs?.supported?.()) siteTabs.open({ file: card.id, title: view.title });
     else host5.navigate(buildDriveRoute({ file: card.id }));
   };
-  return h28("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "data-pictured": pictured, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
+  return h29("button", { type: "button", className: "wb-reply-site", "data-site-card": card.id, "data-pictured": pictured, "aria-label": `Open ${view.title}`, onClick: open2 }, body);
 }
 function registerSiteCard(ctx, deps) {
   try {
-    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h28(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
-    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h28(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "video-card", area: DIRECTIVES_AREA, data: { name: "video", render: (props) => h29(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
+    ctx.register({ id: "site-card", area: DIRECTIVES_AREA, data: { name: "site", render: (props) => h29(SiteCard, { ...deps, source: props?.source, key: props?.source }) } });
   } catch {
     return false;
   }
@@ -14302,13 +14710,13 @@ function offerNavRow(ctx, { path, win = globalThis.window, wait = WAIT2, doc = g
 }
 
 // src/browser-library.mjs
-import { createElement as h29, useEffect as useEffect23, useRef as useRef20 } from "react";
+import { createElement as h30, useEffect as useEffect24, useRef as useRef21 } from "react";
 var BROWSER_LIBRARY_AREA = "browser.library";
 var SHOWN = 60;
 var FRESH = 4e3;
 function LibraryPicture({ item, pictures, from = () => null, look: look2 = () => "" }) {
-  const box = useRef20(null);
-  useEffect23(() => {
+  const box = useRef21(null);
+  useEffect24(() => {
     const holder = box.current;
     let turn2 = 0, on = false, stop = null, watch = null;
     const size = () => ({ width: holder.clientWidth, stage: holder.clientHeight });
@@ -14399,11 +14807,11 @@ function LibraryPicture({ item, pictures, from = () => null, look: look2 = () =>
       delete holder.dataset.painted;
     };
   }, [item.id, item.headVersion, item.updatedAt]);
-  return h29(
+  return h30(
     "span",
     { "data-library-picture": item.id, style: { position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" } },
-    h29("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h29("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
-    h29("span", { ref: box, style: { position: "absolute", inset: 0 } })
+    h30("span", { style: { position: "absolute", inset: 0, display: "grid", placeItems: "center", opacity: 0.45 } }, h30("span", { style: { display: "block", width: 28, height: 28, fill: "none", stroke: "currentColor", strokeWidth: 1.3 } }, ICONS[itemIconName(item)]())),
+    h30("span", { ref: box, style: { position: "absolute", inset: 0 } })
   );
 }
 var ms = (seconds3) => typeof seconds3 === "number" && seconds3 > 0 ? Math.round(seconds3 * 1e3) : void 0;
@@ -14451,7 +14859,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
         said = key;
         const kept = new Map(items.slice(0, SHOWN).map((item) => {
           const id = `${item.kind}:${item.id}:${item.headVersion ?? ""}:${item.updatedAt ?? ""}`;
-          return [id, drawn.get(id) ?? (() => h29(LibraryPicture, { item, pictures, from, look: look2 }))];
+          return [id, drawn.get(id) ?? (() => h30(LibraryPicture, { item, pictures, from, look: look2 }))];
         }));
         drawn = kept;
         const faces = [...kept.values()];
@@ -14497,7 +14905,7 @@ function offerToBrowser(ctx, { api, drive, pictures, host: host5, title, openBes
 }
 
 // src/books/reader.mjs
-import { createElement as h36, memo as memo4, useCallback as useCallback12, useEffect as useEffect28, useLayoutEffect as useLayoutEffect15, useMemo as useMemo18, useRef as useRef26, useState as useState29, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { createElement as h37, memo as memo4, useCallback as useCallback12, useEffect as useEffect29, useLayoutEffect as useLayoutEffect16, useMemo as useMemo19, useRef as useRef27, useState as useState30, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { writeClipboardText as writeClipboardText4 } from "@hermes/plugin-sdk";
 
 // src/books/sharing.mjs
@@ -14708,14 +15116,14 @@ async function continueBookInChat(host5, spec, { attempts = 25, wait = 120, slee
 }
 
 // src/books/send.mjs
-import { createElement as h30, useEffect as useEffect24, useMemo as useMemo14, useRef as useRef21, useState as useState26 } from "react";
+import { createElement as h31, useEffect as useEffect25, useMemo as useMemo15, useRef as useRef22, useState as useState27 } from "react";
 var RECENT = 30;
 var SHOWN2 = 8;
 var count = (groups) => groups.reduce((n, group) => n + group.items.length, 0);
 function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
-  const [pages, setPages] = useState26({ phase: "loading", items: [] }), [q, setQ] = useState26(""), [busy, setBusy] = useState26(false), [problem, setProblem] = useState26(null);
-  const box = useRef21(null), field = useRef21(null), ops = useRef21({}), total = count(groups);
-  useEffect24(() => {
+  const [pages, setPages] = useState27({ phase: "loading", items: [] }), [q, setQ] = useState27(""), [busy, setBusy] = useState27(false), [problem, setProblem] = useState27(null);
+  const box = useRef22(null), field = useRef22(null), ops = useRef22({}), total = count(groups);
+  useEffect25(() => {
     let live = true;
     api.get("/pages", { order: "edited", limit: RECENT }).then(
       (out) => {
@@ -14730,7 +15138,7 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
       live = false;
     };
   }, []);
-  const shown = useMemo14(() => {
+  const shown = useMemo15(() => {
     const words3 = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return pages.items.filter((page) => words3.every((word) => String(page.title ?? "").toLowerCase().includes(word))).slice(0, SHOWN2);
   }, [pages, q]);
@@ -14761,19 +15169,19 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
       close();
     }
   };
-  return h30(
+  return h31(
     "div",
     { className: "bk-pick", role: "dialog", "aria-label": "Send to a doc", "data-page-picker": "", ref: box, onKeyDown: keys },
-    h30(
+    h31(
       "div",
       { className: "bk-pick__head" },
-      h30("h2", { className: "bk-pick__title" }, "Send to a doc"),
-      h30(IconButton, { icon: "close", label: "Close", onClick: close })
+      h31("h2", { className: "bk-pick__title" }, "Send to a doc"),
+      h31(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    h30("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
-    h30("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
-    h30("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
-    h30("input", {
+    h31("p", { className: "bk-pick__what", "data-pick-what": "" }, `${total === 1 ? "1 highlight" : `${total.toLocaleString()} highlights`}${scope ? ` from ${scope}` : ""}, with notes and answered questions.`),
+    h31("button", { type: "button", className: "bk-pick__new", "data-pick-new": "", disabled: busy, onClick: () => void send("new") }, "New Doc"),
+    h31("label", { className: "bk-pick__label", htmlFor: "bk-pick-q" }, "Or add to a doc"),
+    h31("input", {
       id: "bk-pick-q",
       ref: field,
       className: "bk-pick__field",
@@ -14790,26 +15198,26 @@ function PagePicker({ api, book, groups, scope, from, onClose, onSent }) {
         }
       }
     }),
-    pages.phase === "loading" ? h30("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h30("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h30("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h30("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h30(
+    pages.phase === "loading" ? h31("p", { className: "bk-pick__line", role: "status" }, "Reading your docs\u2026") : pages.phase === "error" ? h31("p", { className: "bk-pick__line", role: "alert" }, "Couldn\u2019t read your docs. New Doc still works.") : !shown.length ? h31("p", { className: "bk-pick__line", role: "status" }, pages.items.length ? "No recent doc has that in its title." : "No docs yet.") : h31("ul", { className: "bk-pick__list", "aria-label": "Recent Docs" }, ...shown.map((page) => h31(
       "li",
       { key: page.id },
-      h30("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h30("span", { dir: "auto" }, page.title || "Untitled"))
+      h31("button", { type: "button", className: "bk-pick__row", "data-pick-page": page.id, disabled: busy, onClick: () => void send(page.id) }, h31("span", { dir: "auto" }, page.title || "Untitled"))
     ))),
-    busy && h30("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
-    problem && h30("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
+    busy && h31("p", { className: "bk-pick__line", role: "status" }, "Sending\u2026"),
+    problem && h31("p", { className: "bk-pick__line", role: "alert", "data-pick-problem": "" }, problem)
   );
 }
 
 // src/books/marks.mjs
-import { createElement as h32, useEffect as useEffect25, useLayoutEffect as useLayoutEffect12, useMemo as useMemo15, useRef as useRef22, useState as useState27 } from "react";
+import { createElement as h33, useEffect as useEffect26, useLayoutEffect as useLayoutEffect13, useMemo as useMemo16, useRef as useRef23, useState as useState28 } from "react";
 
 // src/books/palette.mjs
-import { createElement as h31 } from "react";
+import { createElement as h32 } from "react";
 function ColorDots({ value = null, onPick, name = (color) => color.label, label = "Highlight colour", className = "", disabled = false, ids = null }) {
-  return h31(
+  return h32(
     "div",
     { className: `bk-dots ${className}`.trim(), role: "group", "aria-label": label, "data-dots": "" },
-    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h31("button", {
+    ...COLORS.filter((color) => !ids || ids.has(color.id)).map((color) => h32("button", {
       key: color.id,
       type: "button",
       className: "bk-dot",
@@ -14819,42 +15227,42 @@ function ColorDots({ value = null, onPick, name = (color) => color.label, label 
       "aria-pressed": value === color.id,
       disabled,
       onClick: (event) => onPick(color.id, event)
-    }, h31("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
+    }, h32("span", { className: "bk-dot__ink", "aria-hidden": "true" })))
   );
 }
-var ColorMark = ({ color }) => h31("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
+var ColorMark = ({ color }) => h32("span", { className: "bk-dot__ink bk-dot__ink--mark", "data-color": color, role: "img", "aria-label": `${COLORS.find((row) => row.id === color)?.label ?? "Amber"} highlight` });
 
 // src/books/marks.mjs
 var askedLine = (ask) => ask.status === "failed" ? `No answer: ${ask.error || "couldn't get an answer."}` : ask.status === "stopped" ? "Stopped before an answer came back." : "No answer was saved.";
 function AskedItem({ ask, fold }) {
-  const [open2, setOpen] = useState27(false), [long, setLong] = useState27(false), body = useRef22(null);
-  const answer = useMemo15(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h32, {}) : null, [ask.answer, ask.status]);
-  useLayoutEffect12(() => {
+  const [open2, setOpen] = useState28(false), [long, setLong] = useState28(false), body = useRef23(null);
+  const answer = useMemo16(() => ask.status === "done" && ask.answer ? renderMarkdown(parseMarkdown(ask.answer), h33, {}) : null, [ask.answer, ask.status]);
+  useLayoutEffect13(() => {
     const node = body.current;
     if (node && fold && !open2) setLong(node.scrollHeight > node.clientHeight + 1);
   }, [answer, open2]);
-  return h32(
+  return h33(
     "li",
     { className: "bk-asked__item", "data-asked": ask.id, "data-status": ask.status },
-    h32("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
-    answer ? h32("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h32("p", { className: "bk-asked__none" }, askedLine(ask)),
-    fold && answer && (long || open2) ? h32("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
+    h33("p", { className: "bk-asked__q", dir: "auto" }, ask.question),
+    answer ? h33("div", { className: "bk-asked__a wb-md", ref: body, dir: "auto", "data-folded": !open2 ? "" : void 0, "data-fold": fold ? "card" : "list" }, answer) : h33("p", { className: "bk-asked__none" }, askedLine(ask)),
+    fold && answer && (long || open2) ? h33("button", { type: "button", className: "bk-asked__more", "aria-expanded": open2, onClick: () => setOpen((on) => !on) }, open2 ? "Show less" : "Show more") : null
   );
 }
 function AskedList({ asks, fold = false }) {
   const rows = Array.isArray(asks) ? asks : [];
-  return rows.length ? h32("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h32(AskedItem, { key: ask.id, ask, fold }))) : null;
+  return rows.length ? h33("ol", { className: "bk-asked", "aria-label": "Questions about this passage", "data-asked-list": "" }, ...rows.map((ask) => h33(AskedItem, { key: ask.id, ask, fold }))) : null;
 }
 function Marks({ article, page, ranges, items, version, onOpen, dir, frame = null, geometry = null }) {
-  const [spots, setSpots] = useState27([]), [tick, setTick] = useState27(0);
-  useEffect25(() => {
+  const [spots, setSpots] = useState28([]), [tick, setTick] = useState28(0);
+  useEffect26(() => {
     if (!article || typeof ResizeObserver !== "function") return;
     const watch = new ResizeObserver(() => setTick((n) => n + 1));
     watch.observe(article);
     if (page) watch.observe(page);
     return () => watch.disconnect();
   }, [article, page]);
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     if (!article || !page) {
       setSpots([]);
       return;
@@ -14879,7 +15287,7 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
     const side = dir === "rtl" ? Math.max(0, column.left - box.left - 30) : Math.min(box.width - 26, column.right - box.left + 8);
     setSpots(out.map((spot) => ({ ...spot, left: Math.round(spot.left ?? side) })));
   }, [article, page, ranges, version, tick, frame, geometry]);
-  return h32("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h32(IconButton, {
+  return h33("div", { className: "bk-marks", "data-marks": "" }, ...spots.map((spot) => h33(IconButton, {
     key: spot.id,
     icon: "note",
     className: `bk-mark${spot.note ? "" : " bk-mark--quiet"}`,
@@ -14890,8 +15298,8 @@ function Marks({ article, page, ranges, items, version, onOpen, dir, frame = nul
   })));
 }
 function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy, onDelete, onClose, onAsk, onSend = null, onChat = null, reveal = null, onColor = null }) {
-  const [text, setText] = useState27(item.note ?? ""), [state, setState] = useState27("idle");
-  const box = useRef22(null), field = useRef22(null), timer2 = useRef22(null), last2 = useRef22(item.note ?? ""), latest = useRef22(text);
+  const [text, setText] = useState28(item.note ?? ""), [state, setState] = useState28("idle");
+  const box = useRef23(null), field = useRef23(null), timer2 = useRef23(null), last2 = useRef23(item.note ?? ""), latest = useRef23(text);
   latest.current = text;
   const over = cps(text) > NOTE_LIMIT;
   async function save() {
@@ -14908,7 +15316,7 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       setState("error");
     }
   }
-  useEffect25(() => {
+  useEffect26(() => {
     if (focusNote && write) field.current?.focus({ preventScroll: true });
     else box.current?.focus({ preventScroll: true });
     if (reveal) reveal(box.current);
@@ -14936,9 +15344,9 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       field2.style.height = `${field2.scrollHeight}px`;
     }
   };
-  useLayoutEffect12(() => size(field.current), [text]);
+  useLayoutEffect13(() => size(field.current), [text]);
   const status = over ? `${cps(text).toLocaleString()} / ${NOTE_LIMIT.toLocaleString()} characters. A note can be at most ${NOTE_LIMIT.toLocaleString()}.` : state === "saving" ? "Saving\u2026" : state === "saved" ? "Saved." : state === "error" ? "The note wasn't saved. It will be tried again when you type." : "";
-  return h32(
+  return h33(
     "aside",
     {
       className: "bk-hlcard",
@@ -14956,11 +15364,11 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
         }
       }
     },
-    h32(
+    h33(
       "div",
       { className: "bk-hlcard__acts" },
       // Its colour (books.colors.v1): a dot changes it.
-      write && onColor ? h32(ColorDots, {
+      write && onColor ? h33(ColorDots, {
         value: cleanColor(item.color),
         label: "Colour",
         className: "bk-hlcard__dots",
@@ -14969,24 +15377,24 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
           if (color !== cleanColor(item.color)) onColor(item, color);
         }
       }) : null,
-      canAsk && h32(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
-      onChat && h32(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
+      canAsk && h33(IconButton, { icon: "ask", label: "Ask about this passage", "data-card-ask": "", onClick: (event) => onAsk?.(item, event.currentTarget) }),
+      onChat && h33(IconButton, { icon: "toChat", label: "Continue in chat", title: "Continue in chat: put this passage in a new chat. Nothing is sent until you send it there.", "data-card-chat": "", onClick: () => {
         void save();
         onChat(item);
       } }),
-      onSend && h32(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
+      onSend && h33(IconButton, { icon: "toPage", label: "Send to a doc", "data-card-send": "", onClick: (event) => {
         void save();
         onSend(item, event.currentTarget);
       } }),
-      h32(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
-      write && h32(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
+      h33(IconButton, { icon: "copy", label: "Copy the passage", onClick: () => onCopy(item) }),
+      write && h33(IconButton, { icon: "trash", label: "Delete highlight", onClick: () => {
         clearTimeout(timer2.current);
         timer2.current = null;
         onDelete(item);
       } }),
-      h32(IconButton, { icon: "close", label: "Close", onClick: close })
+      h33(IconButton, { icon: "close", label: "Close", onClick: close })
     ),
-    write ? h32("textarea", {
+    write ? h33("textarea", {
       ref: field,
       className: "bk-hlcard__note",
       rows: 1,
@@ -14997,14 +15405,14 @@ function HighlightCard({ item, write, canAsk = false, focusNote, onSave, onCopy,
       "aria-invalid": over || void 0,
       onChange: (event) => change(event.target.value),
       onBlur: () => void save()
-    }) : item.note ? h32("p", { className: "bk-hlcard__text" }, item.note) : h32("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
-    h32("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
-    h32(AskedList, { asks: item.asks, fold: true })
+    }) : item.note ? h33("p", { className: "bk-hlcard__text" }, item.note) : h33("p", { className: "bk-hlcard__text bk-hlcard__text--none" }, "No note."),
+    h33("p", { className: "bk-hlcard__status", role: "status", "data-note-status": state }, status),
+    h33(AskedList, { asks: item.asks, fold: true })
   );
 }
 function NotesList({ api, bookId, version, write, canAsk = false, where = null, onJump, onAsk, onDelete, onItems = null, onSend = null, colors = false, quoteOf = null }) {
-  const [state, setState] = useState27({ phase: "loading", items: [] }), [turn2, setTurn] = useState27(0), [only, setOnly] = useState27(null);
-  useEffect25(() => {
+  const [state, setState] = useState28({ phase: "loading", items: [] }), [turn2, setTurn] = useState28(0), [only, setOnly] = useState28(null);
+  useEffect26(() => {
     let live = true;
     api.get(`/books/${bookId}/highlights`).then(
       (out) => {
@@ -15018,47 +15426,47 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
       live = false;
     };
   }, [bookId, version, turn2]);
-  useEffect25(() => {
+  useEffect26(() => {
     onItems?.(state.items);
   }, [state.items]);
-  if (state.phase === "loading" && !state.items.length) return h32("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
-  if (state.phase === "error" && !state.items.length) return h32("p", { className: "bk-state", role: "alert" }, h32("span", null, "Couldn't open the highlights."), h32("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
-  if (!state.items.length) return h32("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
+  if (state.phase === "loading" && !state.items.length) return h33("p", { className: "bk-state", role: "status" }, "Opening the notes\u2026");
+  if (state.phase === "error" && !state.items.length) return h33("p", { className: "bk-state", role: "alert" }, h33("span", null, "Couldn't open the highlights."), h33("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry"));
+  if (!state.items.length) return h33("p", { className: "bk-state bk-notes__empty", role: "status", "data-notes-empty": "" }, "No highlights yet. Select a passage to keep it here.");
   const used = colors ? new Set(state.items.map((item) => cleanColor(item.color))) : /* @__PURE__ */ new Set();
   const shown = only && used.has(only) ? state.items.filter((item) => cleanColor(item.color) === only) : state.items;
   const { chapters, lost } = groupNotes(shown);
-  const row = (item, jump) => h32(
+  const row = (item, jump) => h33(
     "li",
     { key: item.id, className: "bk-notes__item", "data-note-row": item.id },
-    h32(
+    h33(
       "div",
       { className: "bk-notes__main" },
-      jump ? h32(
+      jump ? h33(
         "button",
         { type: "button", className: "bk-notes__open", onClick: () => onJump(item) },
-        h32("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
-        item.note ? h32("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h32("span", { className: "bk-notes__date" }, colors ? h32(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
-      ) : h32(
+        h33("span", { className: "bk-notes__quote", dir: "auto" }, quoteOf ? quoteOf(item) : item.quote),
+        item.note ? h33("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h33("span", { className: "bk-notes__date" }, colors ? h33(ColorMark, { color: cleanColor(item.color) }) : null, [where?.(item), noteDate(item.createdAt)].filter(Boolean).join(" \xB7 "))
+      ) : h33(
         "div",
         { className: "bk-notes__open bk-notes__open--lost" },
-        h32("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
-        item.note ? h32("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
-        h32("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
+        h33("span", { className: "bk-notes__quote", dir: "auto" }, item.quote),
+        item.note ? h33("span", { className: "bk-notes__note", dir: "auto" }, item.note) : null,
+        h33("span", { className: "bk-notes__date" }, `${noteDate(item.createdAt)} \xB7 Not found in this edition`)
       ),
-      h32(AskedList, { asks: item.asks })
+      h33(AskedList, { asks: item.asks })
     ),
-    jump && canAsk ? h32(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
-    !jump && write ? h32(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
+    jump && canAsk ? h33(IconButton, { icon: "ask", label: `Ask about \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__ask", onClick: () => onAsk?.(item) }) : null,
+    !jump && write ? h33(IconButton, { icon: "trash", label: `Delete highlight \u201C${clip(item.quote, 40)}\u201D`, className: "bk-notes__del", onClick: () => onDelete(item) }) : null
   );
-  return h32(
+  return h33(
     "div",
     { className: "bk-notes", "data-notes": "" },
-    used.size > 1 ? h32(
+    used.size > 1 ? h33(
       "div",
       { className: "bk-notes__filter", "data-notes-filter": "" },
-      h32("span", { className: "bk-notes__filterlabel" }, "Show"),
-      h32(ColorDots, {
+      h33("span", { className: "bk-notes__filterlabel" }, "Show"),
+      h33(ColorDots, {
         value: only && used.has(only) ? only : null,
         label: "Show highlights of one colour",
         ids: used,
@@ -15066,14 +15474,14 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
         onPick: (color) => setOnly((old) => old === color ? null : color)
       })
     ) : null,
-    ...chapters.map((group) => h32(
+    ...chapters.map((group) => h33(
       "section",
       { key: `c${group.spineIdx}`, className: "bk-notes__group", "aria-label": group.title },
-      h32(
+      h33(
         "div",
         { className: "bk-notes__chead" },
-        h32("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
-        onSend ? h32(IconButton, {
+        h33("h3", { className: "bk-notes__chapter", dir: "auto" }, group.title),
+        onSend ? h33(IconButton, {
           icon: "toPage",
           label: `Send highlights from ${group.title} to a doc`,
           className: "bk-notes__send",
@@ -15081,20 +15489,20 @@ function NotesList({ api, bookId, version, write, canAsk = false, where = null, 
           onClick: (event) => onSend(group.items, group.title, event.currentTarget)
         }) : null
       ),
-      h32("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
+      h33("ol", { className: "bk-notes__list" }, ...group.items.map((item) => row(item, true)))
     )),
-    lost.length ? h32(
+    lost.length ? h33(
       "section",
       { key: "lost", className: "bk-notes__group bk-notes__group--lost", "aria-label": "Not found in this edition", "data-notes-lost": "" },
-      h32("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
-      h32("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
-      h32("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
+      h33("h3", { className: "bk-notes__chapter" }, "Not found in this edition"),
+      h33("p", { className: "bk-notes__why" }, "The text of this edition no longer has these passages. They are kept here with their notes."),
+      h33("ol", { className: "bk-notes__list" }, ...lost.map((item) => row(item, false)))
     ) : null
   );
 }
 
 // src/books/asking.mjs
-import { createElement as h33, useMemo as useMemo16, useRef as useRef23 } from "react";
+import { createElement as h34, useMemo as useMemo17, useRef as useRef24 } from "react";
 var CAN_ASK = "books.ask.v1";
 var CONTEXT_BEFORE = 12e3;
 var CONTEXT_AFTER = 6e3;
@@ -15112,8 +15520,8 @@ var passageOfItem = (book, item, chapterTitle2) => Object.freeze({
   suffix: item.suffix ?? ""
 });
 function AskSide({ api, book, asking, top, onClose, onSaved, openExternal, onChat = null }) {
-  const passage = asking.passage, made = useRef23(asking.highlightId ?? null);
-  const thread = useMemo16(() => ({
+  const passage = asking.passage, made = useRef24(asking.highlightId ?? null);
+  const thread = useMemo17(() => ({
     turns: asking.turns ?? [],
     capability: CAN_ASK,
     toChat: onChat,
@@ -15142,19 +15550,19 @@ function AskSide({ api, book, asking, top, onClose, onSaved, openExternal, onCha
       onSaved({});
     }
   }), []);
-  const subject = useMemo16(() => ({
+  const subject = useMemo17(() => ({
     kind: "passage",
     id: asking.highlightId ?? `${passage.spineHref}#${passage.start}-${passage.end}`,
     revision: passage.digest ?? "",
     title: book.title,
     label: passage.chapterTitle || "this chapter"
   }), []);
-  const shown = useMemo16(() => ({ quote: typeof asking.shown === "string" && asking.shown.trim() ? asking.shown : passage.quote, note: passageNote(cps(passage.quote)) }), []);
-  const capabilities = useMemo16(() => () => api.get("/capabilities").then((out) => negotiate(out).caps), [api]);
-  return h33(
+  const shown = useMemo17(() => ({ quote: typeof asking.shown === "string" && asking.shown.trim() ? asking.shown : passage.quote, note: passageNote(cps(passage.quote)) }), []);
+  const capabilities = useMemo17(() => () => api.get("/capabilities").then((out) => negotiate(out).caps), [api]);
+  return h34(
     "aside",
     { className: "bk-drawer bk-askside", id: "bk-ask", "aria-label": "Ask about this passage", "data-ask-side": "", style: { top: `${top}px` } },
-    h33(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
+    h34(AskRail, { subject, onClose, thread, passage: shown, capabilities, openExternal, api })
   );
 }
 
@@ -15313,11 +15721,11 @@ function progressWords(fraction) {
 }
 
 // src/books/foot.mjs
-import { createElement as h34 } from "react";
+import { createElement as h35 } from "react";
 function ProgressLine({ fraction }) {
   if (typeof fraction !== "number" || !Number.isFinite(fraction)) return null;
   const words3 = progressWords(fraction), share = Math.min(1, Math.max(0, fraction));
-  return h34(
+  return h35(
     "div",
     {
       className: "bk-bookline",
@@ -15330,21 +15738,21 @@ function ProgressLine({ fraction }) {
       title: words3,
       "data-book-progress": bookPercent(fraction)
     },
-    h34("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
+    h35("span", { className: "bk-bookline__read", style: { width: `${(share * 100).toFixed(2)}%` } })
   );
 }
 function PageFoot({ style, dir, pages, fraction, running = null }) {
-  return h34(
+  return h35(
     "div",
     { className: "bk-pagefoot", style, "data-page-foot": "", dir },
-    h34("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
-    h34("span", { className: "bk-pagefoot__where" }, pages),
-    h34(ProgressLine, { fraction })
+    h35("span", { className: "bk-pagefoot__running", dir: "auto", "data-running-head": "" }, running || null),
+    h35("span", { className: "bk-pagefoot__where" }, pages),
+    h35(ProgressLine, { fraction })
   );
 }
 
 // src/books/selection.mjs
-import { createElement as h35, useEffect as useEffect26, useLayoutEffect as useLayoutEffect13, useRef as useRef24, useState as useState28 } from "react";
+import { createElement as h36, useEffect as useEffect27, useLayoutEffect as useLayoutEffect14, useRef as useRef25, useState as useState29 } from "react";
 
 // src/books/toolbar.mjs
 var CLEAR = 8;
@@ -15439,10 +15847,10 @@ var keysSaid = (actions) => {
   return said.length ? `Press ${said.length > 1 ? `${said.slice(0, -1).join(", ")}${said.length > 2 ? "," : ""} or ${said.at(-1)}` : said[0]}.` : "";
 };
 function SelectionBar({ article, page, view, head, write, actions, onAction, announce, paged = false, spread = 0, colors = null }) {
-  const [state, setState] = useState28(null), bar = useRef24(null), latest = useRef24(null), [left, setLeft] = useState28(null), handlers = useRef24(null);
+  const [state, setState] = useState29(null), bar = useRef25(null), latest = useRef25(null), [left, setLeft] = useState29(null), handlers = useRef25(null);
   latest.current = state;
   handlers.current = { ...handlers.current, actions, onAction, announce, colors };
-  useEffect26(() => {
+  useEffect27(() => {
     if (!article) return;
     const doc = article.ownerDocument;
     let frame = 0, down = false, shown = false;
@@ -15520,10 +15928,10 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       doc.removeEventListener("keydown", keys, true);
     };
   }, [article, page, view, head, write, paged]);
-  useEffect26(() => {
+  useEffect27(() => {
     if (paged) handlers.current.later?.();
   }, [spread]);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     if (!state || !bar.current || !page) {
       setLeft(null);
       return;
@@ -15531,8 +15939,8 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
     const width = bar.current.offsetWidth, room = page.clientWidth;
     setLeft(Math.round(Math.max(8, Math.min(room - width - 8, state.place.x - width / 2))));
   }, [state]);
-  const glides = useRef24(false);
-  useEffect26(() => {
+  const glides = useRef25(false);
+  useEffect27(() => {
     if (left === null) {
       glides.current = false;
       return void 0;
@@ -15544,12 +15952,12 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
   }, [left === null]);
   if (!state) return null;
   const style = { top: `${Math.round(state.place.top)}px`, left: left === null ? `${Math.round(state.place.x)}px` : `${left}px`, visibility: left === null ? "hidden" : "visible" };
-  if (state.kind !== "passage") return h35(
+  if (state.kind !== "passage") return h36(
     "div",
     { ref: bar, className: "bk-selbar bk-selbar--note", style, "data-selbar": state.kind, "data-place": state.place.where },
-    h35("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
+    h36("p", { className: "bk-selbar__line" }, state.kind === "cross" ? "Highlights stay within one chapter." : "That's longer than a highlight can be.")
   );
-  return h35(
+  return h36(
     "div",
     {
       ref: bar,
@@ -15564,8 +15972,8 @@ function SelectionBar({ article, page, view, head, write, actions, onAction, ann
       onPointerDown: (event) => event.preventDefault()
     },
     // keep the selection when a button is pressed
-    colors && write ? h35(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
-    ...shownActions(actions, colors && write).map((action) => h35("button", {
+    colors && write ? h36(ColorDots, { value: colors.value, label: "Highlight colour", name: (color) => `Highlight in ${color.label.toLowerCase()}`, onPick: (color) => colors.onPick(color, state) }) : null,
+    ...shownActions(actions, colors && write).map((action) => h36("button", {
       key: action.id,
       type: "button",
       className: "bk-icon",
@@ -16054,7 +16462,7 @@ function landing(index2, go, fromBlock = null) {
 }
 
 // src/books/versing.mjs
-import { useEffect as useEffect27, useLayoutEffect as useLayoutEffect14, useMemo as useMemo17, useRef as useRef25 } from "react";
+import { useEffect as useEffect28, useLayoutEffect as useLayoutEffect15, useMemo as useMemo18, useRef as useRef26 } from "react";
 
 // src/books/chapters.mjs
 var cache2 = /* @__PURE__ */ new Map();
@@ -16281,9 +16689,9 @@ var verseSpan = (v) => ({ start: v.start, end: Math.max(v.end, v.numEnd) });
 // src/books/versing.mjs
 var EMPTY = Object.freeze({ verses: [], chapters: [], length: 0, text: "" });
 function useVerses(book, idx, blocks) {
-  const index2 = useMemo17(() => Array.isArray(blocks) && blocks.length ? verseIndex(blocks) : EMPTY, [blocks]);
-  const name = useMemo17(() => namer(book, idx), [book, idx]);
-  return useMemo17(() => {
+  const index2 = useMemo18(() => Array.isArray(blocks) && blocks.length ? verseIndex(blocks) : EMPTY, [blocks]);
+  const name = useMemo18(() => namer(book, idx), [book, idx]);
+  return useMemo18(() => {
     const has2 = hasVerses(index2);
     return {
       index: index2,
@@ -16362,9 +16770,9 @@ function firstVisibleVerse(all, box, paged, rtl = false) {
   return all[0];
 }
 function useVerseNumbers({ article, verses, view, paged, spread, scroller, reveal }) {
-  const latest = useRef25(null);
+  const latest = useRef26(null);
   latest.current = { verses, view, paged, reveal };
-  useLayoutEffect14(() => {
+  useLayoutEffect15(() => {
     if (!article || !verses.has) return;
     const byStart = new Map(verses.index.verses.map((v) => [v.start, v]));
     let fresh = false;
@@ -16392,10 +16800,10 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
     for (const el of article.querySelectorAll('[data-verse][tabindex="0"]')) if (el !== first) el.tabIndex = -1;
     if (first && first.tabIndex !== 0) first.tabIndex = 0;
   };
-  useEffect27(() => {
+  useEffect28(() => {
     roving();
   }, [spread, paged, verses]);
-  useEffect27(() => {
+  useEffect28(() => {
     const box = scroller?.current;
     if (paged || !box || !verses.has) return;
     let frame = 0;
@@ -16411,7 +16819,7 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
       box.removeEventListener("scroll", later);
     };
   }, [paged, verses, scroller?.current]);
-  useEffect27(() => {
+  useEffect28(() => {
     if (!article || !verses.has) return;
     const select = (el) => {
       const { verses: verses2 } = latest.current, at = Number(el.dataset.verseAt);
@@ -16459,14 +16867,14 @@ function useVerseNumbers({ article, verses, view, paged, spread, scroller, revea
   }, [article, verses.has]);
 }
 function useVerseHead({ article, verses, paged, geometry, spread, spreads, placed, scroller, head, onHead }) {
-  const said = useRef25(void 0);
+  const said = useRef26(void 0);
   const tell = (label) => {
     if (said.current !== label) {
       said.current = label;
       onHead?.(label);
     }
   };
-  useLayoutEffect14(() => {
+  useLayoutEffect15(() => {
     if (!paged || !article || !geometry || !placed) return;
     if (!verses.has) {
       tell(null);
@@ -16476,7 +16884,7 @@ function useVerseHead({ article, verses, paged, geometry, spread, spreads, place
     const end = spread + 1 < spreads ? firstOffsetIn(article, spread + 1, geometry).offset : verses.index.length;
     tell(verses.reference(start, Math.max(end, start + 1)));
   }, [paged, article, geometry, spread, spreads, placed, verses]);
-  useEffect27(() => {
+  useEffect28(() => {
     const box = scroller?.current;
     if (paged || !box || !article) return;
     if (!verses.has) {
@@ -16521,8 +16929,8 @@ var DRAWERS = { contents: "Contents", text: "Text", notes: "Highlights and notes
 var CLOSE = { contents: "Close contents", text: "Close text settings", notes: "Close highlights and notes" };
 var OWN_KEYS = ".bk-drawer, .bk-find, .bk-askside, .bk-hlcard, .bk-noteopen, .bk-selbar, [role=toolbar], [role=listbox]";
 var useHash = () => {
-  const [hash, setHash] = useState29(() => window.location.hash);
-  useEffect28(() => {
+  const [hash, setHash] = useState30(() => window.location.hash);
+  useEffect29(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
@@ -16532,12 +16940,12 @@ var useHash = () => {
 };
 function useHashLocation(tabs, epoch) {
   const hash = useHash();
-  const route = useMemo18(() => parseBooksRoute(hash), [hash]);
-  const back = useMemo18(() => tabs?.routeBack(route.book) ?? DRIVE_BOOKS, [tabs, route, epoch]);
-  useLayoutEffect15(() => {
+  const route = useMemo19(() => parseBooksRoute(hash), [hash]);
+  const back = useMemo19(() => tabs?.routeBack(route.book) ?? DRIVE_BOOKS, [tabs, route, epoch]);
+  useLayoutEffect16(() => {
     tabs?.clearRoute();
   }, [tabs, route]);
-  return useMemo18(() => ({ route, token: hash, back: () => back, write: (bookId, at) => {
+  return useMemo19(() => ({ route, token: hash, back: () => back, write: (bookId, at) => {
     const next = "#" + buildBooksRoute({ book: bookId, at });
     if (window.location.hash !== next) window.history.replaceState(window.history.state, "", next);
     return next;
@@ -16545,10 +16953,10 @@ function useHashLocation(tabs, epoch) {
 }
 function useTabLocation(tab) {
   const state = useSyncExternalStore2(tab.location.subscribe, tab.location.get);
-  return useMemo18(() => ({ route: state, token: state.n, write: (bookId, at) => tab.location.write(at), back: tab.back, reveal: tab.front, named: tab.named }), [state, tab]);
+  return useMemo19(() => ({ route: state, token: state.n, write: (bookId, at) => tab.location.write(at), back: tab.back, reveal: tab.front, named: tab.named }), [state, tab]);
 }
 function usePaneShown(host5, paneId) {
-  const store = useMemo18(() => {
+  const store = useMemo19(() => {
     try {
       return typeof host5.paneVisibility === "function" ? host5.paneVisibility(paneId) : null;
     } catch {
@@ -16559,7 +16967,7 @@ function usePaneShown(host5, paneId) {
   }, [store]);
   return useSyncExternalStore2(subscribe2, () => store ? store.get() !== false : true);
 }
-var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h36("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h36("span", null, text), children);
+var stateLine = (text, { alert = false, children = null, ...rest } = {}) => h37("p", { className: "bk-state", role: alert ? "alert" : "status", ...rest }, h37("span", null, text), children);
 var reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 async function copyText(text) {
   try {
@@ -16569,8 +16977,8 @@ async function copyText(text) {
   }
 }
 function useSharedStyle(ref) {
-  const [inline, setInline] = useState29(false);
-  useLayoutEffect15(() => {
+  const [inline, setInline] = useState30(false);
+  useLayoutEffect16(() => {
     const node = ref.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
       setInline(true);
@@ -16578,24 +16986,24 @@ function useSharedStyle(ref) {
     }
     return retainStyle(doc);
   }, []);
-  return inline ? h36("style", null, css) : null;
+  return inline ? h37("style", null, css) : null;
 }
 function BooksRoute({ ctx, api, host: host5, tabs = null }) {
-  const [epoch, setEpoch] = useState29(() => api.epoch()), rootRef = useRef26(null);
+  const [epoch, setEpoch] = useState30(() => api.epoch()), rootRef = useRef27(null);
   const location2 = useHashLocation(tabs, epoch);
   const styleEl = useSharedStyle(rootRef);
-  useEffect28(() => api.onOwnerChange(setEpoch), [api]);
-  return h36(
+  useEffect29(() => api.onOwnerChange(setEpoch), [api]);
+  return h37(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5) },
     styleEl,
-    tabs?.supported() ? h36(RouteToTab, { host: host5, tabs, route: location2.route }) : h36(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
+    tabs?.supported() ? h37(RouteToTab, { host: host5, tabs, route: location2.route }) : h37(Gate, { key: epoch, ctx, api, host: host5, location: location2 })
   );
 }
 function RouteToTab({ host: host5, tabs, route }) {
   const spec = route.view === "book" ? { book: route.book, at: route.at, mark: route.mark, q: route.q } : null;
   const leaving = route.view === "book" || route.view === "library";
-  useEffect28(() => {
+  useEffect29(() => {
     if (!leaving) return;
     let done = false;
     const run2 = () => {
@@ -16615,28 +17023,28 @@ function RouteToTab({ host: host5, tabs, route }) {
       if (!done) setTimeout(run2, 0);
     };
   }, [spec ? JSON.stringify(spec) : route.view]);
-  if (leaving) return h36("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  return h36("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (leaving) return h37("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  return h37("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h36("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h37("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
 }
 function BookTab({ ctx, api, host: host5, tab }) {
-  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState29(() => api.epoch()), rootRef = useRef26(null);
+  const location2 = useTabLocation(tab), shown = usePaneShown(host5, tab.paneId), [epoch, setEpoch] = useState30(() => api.epoch()), rootRef = useRef27(null);
   const styleEl = useSharedStyle(rootRef);
-  useEffect28(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect29(() => api.onOwnerChange(setEpoch), [api]);
   const elsewhere = api.ownerOk() && ownerKey(api.owner()) !== tab.owner;
-  return h36(
+  return h37(
     "section",
     { ref: rootRef, className: "wb bk", "aria-label": "Book", "data-owner-ok": ownerOk(host5), "data-book-tab": tab.bookId },
     styleEl,
-    elsewhere ? h36("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h36(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
+    elsewhere ? h37("div", { className: "bk-page" }, stateLine("This book is in the library of another connection.", { "data-book-elsewhere": "" })) : h37(Gate, { key: epoch, ctx, api, host: host5, location: location2, shown })
   );
 }
 function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
   const route = location2.route;
-  const [state, setState] = useState29({ phase: "checking" }), [attempt, setAttempt] = useState29(0);
-  useEffect28(() => {
+  const [state, setState] = useState30({ phase: "checking" }), [attempt, setAttempt] = useState30(0);
+  useEffect29(() => {
     let live = true;
     setState({ phase: "checking" });
     if (!api.ownerOk()) {
@@ -16653,36 +17061,36 @@ function Gate({ ctx, api, host: host5, location: location2, shown = true }) {
       live = false;
     };
   }, [attempt]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (route.view === "library") host5.navigate(DRIVE_BOOKS);
   }, [route.view]);
-  if (state.phase === "checking") return h36("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
-  if (state.phase === "down") return h36("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
+  if (state.phase === "checking") return h37("div", { className: "bk-page" }, stateLine("Opening the book\u2026"));
+  if (state.phase === "down") return h37("div", { className: "bk-page" }, stateLine("Books aren't available on this connection.", {
     alert: true,
     "data-unavailable": "",
-    children: h36("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
+    children: h37("button", { type: "button", className: "wb-btn", onClick: () => setAttempt((n) => n + 1) }, "Retry")
   }));
-  if (route.view !== "book") return h36("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
+  if (route.view !== "book") return h37("div", { className: "bk-page" }, stateLine("This link is unavailable.", {
     alert: true,
-    children: h36("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
+    children: h37("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate(DRIVE_BOOKS) }, "Open Books")
   }));
-  return h36(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
+  return h37(Reader, { key: route.book, ctx, api, host: host5, bookId: route.book, at: route.at, mark: route.mark ?? null, q: route.q ?? "", location: location2, shown, write: state.write, canAsk: state.ask, colors: state.colors, down: () => setState({ phase: "down" }) });
 }
 function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location2, shown = true, write, canAsk, colors = false, down }) {
-  const token = location2.token, address = useRef26(location2), seen = useRef26(shown), firstToken = useRef26(token), root = useRef26(null);
+  const token = location2.token, address = useRef27(location2), seen = useRef27(shown), firstToken = useRef27(token), root = useRef27(null);
   address.current = location2;
   seen.current = shown;
   const onShow = () => seen.current && onScreen(root.current);
-  const [book, setBook] = useState29({ phase: "loading" }), [turn2, setTurn] = useState29(0);
-  const [prefs, setPrefs] = useState29(() => readPrefs(ctx.storage));
-  const [drawer, setDrawer] = useState29(null), [view, setView] = useState29(null), [note] = useState29(() => takeNote(api, bookId));
-  const [finding, setFinding] = useState29(() => Boolean(q)), [findKey, setFindKey] = useState29(0), [place, setPlace] = useState29(null), [version, setVersion] = useState29(0);
-  const [toast, setToast] = useState29(null), [said, setSaid] = useState29(""), [asking, setAsking] = useState29(null), [sending, setSending] = useState29(null), [notesItems, setNotesItems] = useState29([]);
-  const [verseHead, setVerseHead] = useState29(null), [refLabels, setRefLabels] = useState29(() => /* @__PURE__ */ new Map()), [color, setColor] = useState29(() => readColor(ctx.storage));
-  const scroller = useRef26(null), head = useRef26(null), openers = useRef26({}), written = useRef26(null), reading = useRef26(null), toastTimer = useRef26(null), pager = useRef26(null), lastArea = useRef26(null);
+  const [book, setBook] = useState30({ phase: "loading" }), [turn2, setTurn] = useState30(0);
+  const [prefs, setPrefs] = useState30(() => readPrefs(ctx.storage));
+  const [drawer, setDrawer] = useState30(null), [view, setView] = useState30(null), [note] = useState30(() => takeNote(api, bookId));
+  const [finding, setFinding] = useState30(() => Boolean(q)), [findKey, setFindKey] = useState30(0), [place, setPlace] = useState30(null), [version, setVersion] = useState30(0);
+  const [toast, setToast] = useState30(null), [said, setSaid] = useState30(""), [asking, setAsking] = useState30(null), [sending, setSending] = useState30(null), [notesItems, setNotesItems] = useState30([]);
+  const [verseHead, setVerseHead] = useState30(null), [refLabels, setRefLabels] = useState30(() => /* @__PURE__ */ new Map()), [color, setColor] = useState30(() => readColor(ctx.storage));
+  const scroller = useRef27(null), head = useRef27(null), openers = useRef27({}), written = useRef27(null), reading = useRef27(null), toastTimer = useRef27(null), pager = useRef27(null), lastArea = useRef27(null);
   const paged = prefs.layout === "pages";
-  const room = useMemo18(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState29(false);
-  useLayoutEffect15(() => {
+  const room = useMemo19(() => readingRoom(ctx.storage), []), [entering, setEntering] = useState30(false);
+  useLayoutEffect16(() => {
     if (!shown) return void 0;
     if (!room.enter(bookId)) return () => room.leave(bookId);
     setEntering(true);
@@ -16693,10 +17101,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       room.leave(bookId);
     };
   }, [shown, bookId]);
-  useEffect28(() => () => room.leave(bookId, { closed: true }), [bookId]);
-  const stashOwner = useMemo18(() => ownerKey(api.owner()), []);
-  const saver = useMemo18(() => createPositionSaver({ bookId, storage: ctx.storage, owner: stashOwner, send: (spot) => !write ? Promise.resolve() : ownerKey(api.owner()) !== stashOwner ? Promise.reject(Object.assign(new Error("owner changed"), { code: "owner_changed" })) : api.put(`/books/${bookId}/position`, spot) }), [bookId, write]);
-  useEffect28(() => {
+  useEffect29(() => () => room.leave(bookId, { closed: true }), [bookId]);
+  const stashOwner = useMemo19(() => ownerKey(api.owner()), []);
+  const saver = useMemo19(() => createPositionSaver({ bookId, storage: ctx.storage, owner: stashOwner, send: (spot) => !write ? Promise.resolve() : ownerKey(api.owner()) !== stashOwner ? Promise.reject(Object.assign(new Error("owner changed"), { code: "owner_changed" })) : api.put(`/books/${bookId}/position`, spot) }), [bookId, write]);
+  useEffect29(() => {
     let live = true;
     setBook({ phase: "loading" });
     api.get(`/books/${bookId}`).then((data2) => {
@@ -16711,14 +17119,14 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     };
   }, [bookId, turn2]);
   const data = book.data;
-  useEffect28(() => {
+  useEffect29(() => {
     if (data && write && !data.trashed) api.post(`/books/${bookId}/opened`).catch(() => {
     });
   }, [data]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (data?.title) address.current.named?.(data.title);
   }, [data]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!data || data.trashed) return;
     if (written.current !== null && written.current === token) return;
     const spine = data.spine, start = { spineIdx: firstReadable(spine), offset: 0 };
@@ -16733,7 +17141,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       if (stash) saver.flush(stash);
     }
   }, [data, token]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (token !== firstToken.current && q) {
       setFinding(true);
       setFindKey((n) => n + 1);
@@ -16759,7 +17167,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     saver.later(settle);
   }, [saver, settle]);
   const now = () => reading.current?.() ?? null;
-  useEffect28(() => {
+  useEffect29(() => {
     const hidden = () => {
       if (document.visibilityState === "hidden") saver.flush(now());
     };
@@ -16776,15 +17184,15 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       window.removeEventListener("beforeunload", unload);
     };
   }, [saver]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!shown) saver.flush(now());
   }, [shown, saver]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!shown) return;
     const focused = document.activeElement;
     if (!focused || focused === document.body || !onScreen(focused)) root.current?.querySelector("article.bk-text")?.focus({ preventScroll: true });
   }, [shown]);
-  useLayoutEffect15(() => () => {
+  useLayoutEffect16(() => () => {
     saver.flush(now());
     saver.dispose();
   }, [saver]);
@@ -16829,8 +17237,8 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     setToast(next);
     if (next) toastTimer.current = setTimeout(() => setToast(null), next.undo || next.open ? 8e3 : 5e3);
   }, []);
-  useEffect28(() => () => clearTimeout(toastTimer.current), []);
-  const sendRef = useRef26(null), chatRef = useRef26(null);
+  useEffect29(() => () => clearTimeout(toastTimer.current), []);
+  const sendRef = useRef27(null), chatRef = useRef27(null);
   const onPickColor = useCallback12((next) => setColor(writeColor(ctx.storage, next)), [ctx.storage]);
   const onVerseHead = useCallback12((at2, words3) => setVerseHead((old) => old?.idx === at2 && old.label === words3 ? old : { idx: at2, label: words3 }), []);
   const onSendOne = useCallback12((item, from) => sendRef.current?.([item], null, from), []);
@@ -16871,7 +17279,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       setFinding(true);
     }
   };
-  useEffect28(() => {
+  useEffect29(() => {
     if (!paged) return;
     const loose = (event) => {
       if (event.target !== document.body && event.target !== document.documentElement) return;
@@ -16886,7 +17294,7 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     return () => window.removeEventListener("keydown", loose);
   }, [paged, rtl]);
   const versed = Boolean(verseHead?.label);
-  useEffect28(() => {
+  useEffect29(() => {
     if (drawer !== "notes" || !versed || !data) return;
     let live = true;
     verseLabels(api, data, notesItems, true).then((map) => {
@@ -16897,18 +17305,18 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
       live = false;
     };
   }, [drawer, notesItems, versed]);
-  const back = h36(IconButton, { icon: "back", label: "Back to Artifacts", onClick: () => host5.navigate(location2.back()) });
-  if (book.phase !== "ready") return h36(
+  const back = h37(IconButton, { icon: "back", label: "Back to Artifacts", onClick: () => host5.navigate(location2.back()) });
+  if (book.phase !== "ready") return h37(
     "div",
     { className: "bk-page" },
-    h36("div", { className: "bk-head bk-head--bare" }, back),
-    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h36("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
+    h37("div", { className: "bk-head bk-head--bare" }, back),
+    book.phase === "loading" ? stateLine("Opening the book\u2026") : book.phase === "missing" ? stateLine("This book is unavailable.", { alert: true }) : stateLine("Couldn't open this book.", { alert: true, children: h37("button", { type: "button", className: "wb-btn", onClick: () => setTurn((n) => n + 1) }, "Retry") })
   );
-  if (data.trashed) return h36(
+  if (data.trashed) return h37(
     "div",
     { className: "bk-page" },
-    h36("div", { className: "bk-head bk-head--bare" }, back),
-    stateLine("This book is in the Trash.", { children: h36("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
+    h37("div", { className: "bk-head bk-head--bare" }, back),
+    stateLine("This book is in the Trash.", { children: h37("button", { type: "button", className: "wb-btn", onClick: () => host5.navigate("/drive?view=trash") }, "Open Trash") })
   );
   const idx = view?.idx ?? null, author = authorsText(data.authors);
   const lang = typeof data.language === "string" && LANG2.test(data.language) ? data.language : void 0;
@@ -16969,12 +17377,12 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
     } else offer({ text: words3 });
   };
   chatRef.current = toChat;
-  const drawerButton = (which, icon, label2) => h36(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
+  const drawerButton = (which, icon, label2) => h37(IconButton, { icon, label: label2, ref: opener(which), "aria-expanded": drawer === which, "aria-controls": "bk-drawer", onClick: () => toggle(which) });
   const narrowed = Boolean(drawer || asking);
-  return h36(
+  return h37(
     "div",
     { className: "bk-reader", ref: root, onKeyDown: keys, "data-drawer": drawer ?? (asking ? "ask" : void 0), "data-layout": paged ? "pages" : "scroll", "data-entering": entering ? "" : void 0 },
-    h36(
+    h37(
       "div",
       { className: "bk__scroll", ref: scroller, onScroll: (event) => {
         if (paged) {
@@ -16987,25 +17395,25 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         head.current?.toggleAttribute("data-scrolled", event.currentTarget.scrollTop > 4);
         saver.later(settle);
       } },
-      h36(
+      h37(
         "header",
         { className: "bk-head", ref: head },
         back,
-        h36(
+        h37(
           "div",
           { className: "bk-head__text" },
-          h36("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h36("bdi", null, data.title)),
-          h36("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h36("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h36("bdi", null, where) : null)
+          h37("h1", { className: "bk-head__title", "data-focus-home": "", tabIndex: -1 }, h37("bdi", null, data.title)),
+          h37("p", { className: "bk-head__meta", "data-reader-where": "" }, author ? h37("bdi", null, author) : null, author && where ? " \xB7 " : null, where ? h37("bdi", null, where) : null)
         ),
-        h36(
+        h37(
           "div",
           { className: "bk-head__acts" },
-          h36(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
+          h37(IconButton, { icon: "search", label: "Search this book", "aria-expanded": finding, onClick: () => setFinding((open2) => !open2) }),
           drawerButton("notes", "notebook", "Highlights and notes"),
           drawerButton("contents", "contents", "Contents"),
           drawerButton("text", "text", "Text settings")
         ),
-        finding && h36(FindRow, {
+        finding && h37(FindRow, {
           key: findKey,
           api,
           bookId,
@@ -17020,8 +17428,8 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onJump: (hit) => go(hit.spineIdx, { offset: hit.start, mark: { start: hit.matchStart, end: hit.matchEnd }, keepFocus: true })
         })
       ),
-      note && h36("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
-      idx !== null && h36(Chapter, {
+      note && h37("p", { className: "bk-note-line", role: "status", "data-reader-note": "" }, note),
+      idx !== null && h37(Chapter, {
         key: idx,
         api,
         ctx,
@@ -17060,13 +17468,13 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         lastArea
       })
     ),
-    drawer && h36(
+    drawer && h37(
       Drawer,
       {
         which: drawer,
         onClose: closeDrawer,
         top: head.current?.offsetHeight ?? 0,
-        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h36(IconButton, {
+        acts: drawer === "notes" && write && notesItems.some((item) => item.anchorState !== "orphaned") ? h37(IconButton, {
           icon: "toPage",
           label: "Send all highlights to a doc",
           "data-send-all": "",
@@ -17074,10 +17482,10 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           onClick: (event) => sendHighlights(notesItems, null, event.currentTarget)
         }) : null
       },
-      drawer === "contents" ? h36(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
+      drawer === "contents" ? h37(Contents, { book: data, idx, block: place?.spineIdx === idx ? place.block ?? null : null, choose: (spineIdx, blockIdx) => {
         setDrawer(null);
         go(spineIdx, blockIdx === null || blockIdx === void 0 ? { top: true } : { block: blockIdx });
-      } }) : drawer === "notes" ? h36(NotesList, {
+      } }) : drawer === "notes" ? h37(NotesList, {
         api,
         bookId,
         version,
@@ -17097,9 +17505,9 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
           go(item.spineIdx, { offset: item.start, ask: item.id });
         },
         onDelete: (item) => void deleteHighlight(api, bookId, item, { changed, offer, announce })
-      }) : h36(TextSettings, { prefs, setPref })
+      }) : h37(TextSettings, { prefs, setPref })
     ),
-    asking && h36(AskSide, {
+    asking && h37(AskSide, {
       key: asking.n,
       api,
       book: data,
@@ -17112,23 +17520,23 @@ function Reader({ ctx, api, host: host5, bookId, at, mark, q, location: location
         void ctx.os?.openExternal?.(url);
       }
     }),
-    sending && h36(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
-    toast && h36(
+    sending && h37(PagePicker, { key: sending.n, api, book: data, groups: sending.groups, scope: sending.scope, from: sending.from, onClose: () => setSending(null), onSent: sent }),
+    toast && h37(
       "div",
       { className: "bk-toast", role: "status", "data-toast": "" },
-      h36("span", null, toast.text),
-      toast.undo && h36("button", { type: "button", className: "wb-btn", onClick: () => {
+      h37("span", null, toast.text),
+      toast.undo && h37("button", { type: "button", className: "wb-btn", onClick: () => {
         const run2 = toast.undo;
         offer(null);
         void run2();
       } }, "Undo"),
-      toast.open && h36("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
+      toast.open && h37("button", { type: "button", className: "wb-btn", "data-toast-open": "", onClick: () => {
         const run2 = toast.open;
         offer(null);
         run2();
       } }, "Open Doc")
     ),
-    h36("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
+    h37("p", { className: "wb-sr", role: "status", "aria-live": "polite", "data-reader-said": "" }, said)
   );
 }
 async function deleteHighlight(api, bookId, item, { changed, offer, announce, after }) {
@@ -17152,30 +17560,30 @@ async function deleteHighlight(api, bookId, item, { changed, offer, announce, af
   return true;
 }
 function Drawer({ which, onClose, top, acts = null, children }) {
-  const heading = useRef26(null), title = DRAWERS[which];
-  useEffect28(() => {
+  const heading = useRef27(null), title = DRAWERS[which];
+  useEffect29(() => {
     heading.current?.focus({ preventScroll: true });
   }, [which]);
-  return h36(
+  return h37(
     "aside",
     { className: "bk-drawer", id: "bk-drawer", "aria-label": title, "data-drawer-panel": title, style: { top: `${top}px` } },
-    h36("div", { className: "bk-drawer__head" }, h36("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h36(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
-    h36("div", { className: "bk-drawer__body" }, children)
+    h37("div", { className: "bk-drawer__head" }, h37("h2", { className: "bk-drawer__title", tabIndex: -1, ref: heading }, title), acts, h37(IconButton, { icon: "close", label: CLOSE[which], onClick: onClose })),
+    h37("div", { className: "bk-drawer__body" }, children)
   );
 }
 function Contents({ book, idx, block, choose }) {
   const toc = book.toc ?? [];
-  const items = useMemo18(() => outline(book), [book]);
-  const current = useMemo18(() => entryAt(items, idx, block), [items, idx, block]);
-  const tree = useMemo18(() => nestToc(items), [items]);
-  const [open2, setOpen] = useState29(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
-  const nav = useRef26(null);
-  useEffect28(() => {
+  const items = useMemo19(() => outline(book), [book]);
+  const current = useMemo19(() => entryAt(items, idx, block), [items, idx, block]);
+  const tree = useMemo19(() => nestToc(items), [items]);
+  const [open2, setOpen] = useState30(() => /* @__PURE__ */ new Set([...ancestorsOf(items, current).map((entry) => entry.ord), ...current ? [current.ord] : []]));
+  const nav = useRef27(null);
+  useEffect29(() => {
     if (!current) return;
     const want = ancestorsOf(items, current).map((entry) => entry.ord);
     setOpen((old) => want.every((ord) => old.has(ord)) ? old : /* @__PURE__ */ new Set([...old, ...want]));
   }, [current?.ord]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     const item = nav.current?.querySelector("[aria-current]"), body = nav.current?.closest(".bk-drawer__body");
     if (!item || !body) return;
     const a = item.getBoundingClientRect(), b = body.getBoundingClientRect();
@@ -17190,88 +17598,88 @@ function Contents({ book, idx, block, choose }) {
     return next;
   });
   const numbers = (nodes) => nodes.length > 1 && nodes.every((node) => !node.children.length && BARE4.test(node.entry.label) && typeof node.entry.spineIdx === "number");
-  const list = (nodes, top) => !top && numbers(nodes) ? h36("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h36(
+  const list = (nodes, top) => !top && numbers(nodes) ? h37("ol", { className: "bk-toc bk-toc--nums", role: "group" }, ...nodes.map(({ entry }) => h37(
     "li",
     { key: entry.ord },
-    h36("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
-  ))) : h36("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
+    h37("button", { type: "button", className: "bk-toc__item", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label.trim())
+  ))) : h37("ol", { className: "bk-toc", role: top ? void 0 : "group" }, ...nodes.map((node) => {
     const entry = node.entry, folded = node.children.length > 0 && !open2.has(entry.ord);
-    return h36(
+    return h37(
       "li",
       { key: entry.ord, className: node.children.length ? "bk-toc__branch" : void 0 },
-      h36(
+      h37(
         "div",
         { className: "bk-toc__row" },
-        node.children.length ? h36(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
-        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h36("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h36("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
+        node.children.length ? h37(IconButton, { icon: "next", className: "bk-toc__fold", label: `${folded ? "Show" : "Hide"} the sections of ${entry.label}`, "aria-expanded": !folded, onClick: () => flip(entry.ord) }) : null,
+        typeof entry.spineIdx === "number" && entry.spineIdx < book.spine.length ? h37("button", { type: "button", className: "bk-toc__item", dir: "auto", "aria-current": entry === current ? "location" : void 0, onClick: () => choose(entry.spineIdx, entry.blockIdx) }, entry.label) : h37("span", { className: "bk-toc__item bk-toc__item--plain", dir: "auto" }, entry.label)
       ),
       node.children.length && !folded ? list(node.children, false) : null
     );
   }));
-  return h36("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h36("p", { className: "bk-state" }, "This book has no contents list."));
+  return h37("nav", { "aria-label": "Contents", className: "bk-contents", ref: nav, "data-toc-entries": toc.length, "data-nested": tree.some((node) => node.children.length) ? "" : void 0 }, toc.length ? list(tree, true) : h37("p", { className: "bk-state" }, "This book has no contents list."));
 }
 function TextSettings({ prefs, setPref }) {
-  const choices = (key, label, items) => h36(
+  const choices = (key, label, items) => h37(
     "div",
     { className: "bk-set", role: "group", "aria-label": label },
-    h36("p", { className: "bk-set__label" }, label),
-    h36("div", { className: "bk-set__row" }, ...items.map((item) => h36("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
+    h37("p", { className: "bk-set__label" }, label),
+    h37("div", { className: "bk-set__row" }, ...items.map((item) => h37("button", { key: item.id, type: "button", className: "bk-choice", "aria-pressed": prefs[key] === item.id, onClick: () => setPref(key, item.id) }, item.label)))
   );
-  return h36(
+  return h37(
     "div",
     { className: "bk-settings" },
     choices("layout", "Layout", LAYOUTS),
     prefs.layout === "pages" ? choices("spread", "Pages", SPREADS) : null,
-    prefs.layout === "pages" ? h36(
+    prefs.layout === "pages" ? h37(
       "label",
       { className: "bk-check bk-set" },
-      h36("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
-      h36(
+      h37("input", { type: "checkbox", checked: prefs.breaks, onChange: (event) => setPref("breaks", event.target.checked) }),
+      h37(
         "span",
         null,
-        h36("span", { className: "bk-check__label" }, "Start sections on a new page"),
-        h36("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
+        h37("span", { className: "bk-check__label" }, "Start sections on a new page"),
+        h37("span", { className: "bk-check__hint" }, prefs.breaks ? "A chapter or section the book\u2019s contents opens starts a new page when it is long enough." : "Off: sections run on from the page before.")
       )
     ) : null,
     choices("size", "Text size", SIZES),
     choices("width", "Line width", WIDTHS),
-    h36(
+    h37(
       "label",
       { className: "bk-check bk-set" },
-      h36("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
-      h36(
+      h37("input", { type: "checkbox", checked: prefs.justify, onChange: (event) => setPref("justify", event.target.checked) }),
+      h37(
         "span",
         null,
-        h36("span", { className: "bk-check__label" }, "Justify"),
-        h36("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
+        h37("span", { className: "bk-check__label" }, "Justify"),
+        h37("span", { className: "bk-check__hint" }, prefs.justify ? "Lines run to both edges, hyphenated as in a printed book; a short line stays ragged." : "Off: lines end where their words do, without hyphens.")
       )
     ),
-    h36(
+    h37(
       "label",
       { className: "bk-check bk-set" },
-      h36("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
-      h36(
+      h37("input", { type: "checkbox", checked: prefs.dropcaps, onChange: (event) => setPref("dropcaps", event.target.checked) }),
+      h37(
         "span",
         null,
-        h36("span", { className: "bk-check__label" }, "Drop capitals"),
-        h36("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
+        h37("span", { className: "bk-check__label" }, "Drop capitals"),
+        h37("span", { className: "bk-check__hint" }, prefs.dropcaps ? "A chapter\u2019s first paragraph opens with a large capital." : "Off: chapters open with their first line as it is.")
       )
     ),
-    h36(
+    h37(
       "label",
       { className: "bk-check" },
-      h36("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
-      h36(
+      h37("input", { type: "checkbox", checked: prefs.italics, onChange: (event) => setPref("italics", event.target.checked) }),
+      h37(
         "span",
         null,
-        h36("span", { className: "bk-check__label" }, "Show the author's italics"),
-        h36("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Artifacts.")
+        h37("span", { className: "bk-check__label" }, "Show the author's italics"),
+        h37("span", { className: "bk-check__hint" }, prefs.italics ? "Emphasis in the text is set in italic, as the author marked it." : "Off: emphasis in the text is set in bold, as everywhere in Artifacts.")
       )
     )
   );
 }
 var Part = memo4(function Part2({ blocks, options, start, end }) {
-  return h36("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h36, options));
+  return h37("div", { className: "bk-part", "data-start": start ?? void 0, "data-end": end ?? void 0 }, ...renderBlocks(blocks, h37, options));
 }, (a, b) => a.blocks === b.blocks && a.options.hidden === b.options.hidden && a.openNote === b.openNote && a.openCard === b.openCard && a.options.Image === b.options.Image && a.options.openings === b.options.openings);
 var clipFrom = (g) => Math.max(0, g.left - Math.floor(g.gap / 2) + 1);
 var clipTo = (g) => Math.min(g.width, g.left + g.articleWidth + Math.floor(g.gap / 2) - 1);
@@ -17325,21 +17733,21 @@ var Chapter = memo4(function Chapter2({
   onHead = null
 }) {
   const spine = book.spine[idx], meta = spine.parts ?? [];
-  const [first] = useState29(() => cachedParts(api, book, idx));
-  const [parts, setParts] = useState29(first.parts), [phase, setPhase] = useState29(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState29(null);
+  const [first] = useState30(() => cachedParts(api, book, idx));
+  const [parts, setParts] = useState30(first.parts), [phase, setPhase] = useState30(spine.available ? first.parts.length ? "ready" : "loading" : "unavailable"), [problem, setProblem] = useState30(null);
   const partsTotal = Math.max(1, meta.length);
-  const [want, setWant] = useState29(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
-  const [open2, setOpen] = useState29(null), [retry, setRetry] = useState29(0);
-  const [items, setItems] = useState29([]), [active, setActive] = useState29(null), [ranges, setRanges] = useState29(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState29(0);
-  const [article, setArticle] = useState29(null), [page, setPage] = useState29(null);
-  const sentinel = useRef26(null), placedFor = useRef26(null), markers = useRef26(null), digest = useRef26(first.digest), stopMark2 = useRef26(null);
-  const [painter] = useState29(() => ({}));
-  const [box, setBox] = useState29(null), [clip2, setClip] = useState29(null), [area, setArea] = useState29(() => lastArea.current);
-  const [spread, setSpread] = useState29(0), [columns, setColumns] = useState29(1), [reflow, setReflow] = useState29(0);
-  const keptFor = useRef26(null);
-  const anchor = useRef26(null), arrived = useRef26(Boolean(target.turned)), shown = useRef26(0), waiting2 = useRef26(0), [ready, setReady] = useState29(null);
+  const [want, setWant] = useState30(() => paged || target.end ? partsTotal : target.offset !== void 0 || target.block !== void 0 ? partFor(meta, target) + 1 : 1);
+  const [open2, setOpen] = useState30(null), [retry, setRetry] = useState30(0);
+  const [items, setItems] = useState30([]), [active, setActive] = useState30(null), [ranges, setRanges] = useState30(() => /* @__PURE__ */ new Map()), [painted, setPainted] = useState30(0);
+  const [article, setArticle] = useState30(null), [page, setPage] = useState30(null);
+  const sentinel = useRef27(null), placedFor = useRef27(null), markers = useRef27(null), digest = useRef27(first.digest), stopMark2 = useRef27(null);
+  const [painter] = useState30(() => ({}));
+  const [box, setBox] = useState30(null), [clip2, setClip] = useState30(null), [area, setArea] = useState30(() => lastArea.current);
+  const [spread, setSpread] = useState30(0), [columns, setColumns] = useState30(1), [reflow, setReflow] = useState30(0);
+  const keptFor = useRef27(null);
+  const anchor = useRef27(null), arrived = useRef27(Boolean(target.turned)), shown = useRef27(0), waiting2 = useRef27(0), [ready, setReady] = useState30(null);
   shown.current = spread;
-  const geometry = useMemo18(
+  const geometry = useMemo19(
     () => paged && area ? pageGeometry({ ...area, size: sizePx(prefs), em: widthEm(prefs), spread: prefs.spread, narrowed }) : null,
     [paged, area?.width, area?.height, prefs.size, prefs.width, prefs.spread, narrowed]
   );
@@ -17349,19 +17757,19 @@ var Chapter = memo4(function Chapter2({
     const mine = now?.closest?.(".bk-reader");
     if (!now || now === document.body || !onScreen(now) || mine && mine === article?.closest(".bk-reader") && !now.closest(".bk-drawer") && !now.closest(".bk-find") && !now.closest(".bk-turn")) article?.focus({ preventScroll: true });
   };
-  const Image = useMemo18(() => makeBookImage(api, book.id), [api, book.id]);
+  const Image = useMemo19(() => makeBookImage(api, book.id), [api, book.id]);
   const fetchPart = useCallback12((spineIdx, k) => partOf(api, book.id, spineIdx, k), [api, book.id]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
   }, []);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (article && !target.keepFocus) focusText();
   }, [article]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (paged || target.end) setWant(partsTotal);
     else if (target.offset !== void 0 || target.block !== void 0) setWant((k) => Math.max(k, partFor(meta, target) + 1));
   }, [n, paged]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!spine.available || parts.length >= Math.min(want, Math.max(1, meta.length))) {
       if (spine.available && parts.length) setPhase("ready");
       return;
@@ -17382,7 +17790,7 @@ var Chapter = memo4(function Chapter2({
       live = false;
     };
   }, [want, parts.length, retry]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (phase !== "ready") return;
     const later = setTimeout(() => {
       for (const step of [1, -1]) {
@@ -17392,7 +17800,7 @@ var Chapter = memo4(function Chapter2({
     }, 120);
     return () => clearTimeout(later);
   }, [phase]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!spine.available) return;
     let live = true;
     api.get(`/books/${book.id}/highlights`, { spine: idx }).then((out) => {
@@ -17404,23 +17812,23 @@ var Chapter = memo4(function Chapter2({
     };
   }, [version]);
   const anchors = parts[0]?.anchors ?? {};
-  useEffect28(() => {
+  useEffect29(() => {
     if (target.anchor === void 0 || !parts.length) return;
     const block = Object.prototype.hasOwnProperty.call(anchors, target.anchor) ? anchors[target.anchor] : null;
     if (typeof block === "number") setWant((k) => Math.max(k, partFor(meta, { block }) + 1));
   }, [parts.length, n]);
-  const all = useMemo18(() => parts.flatMap((part) => part.blocks), [parts]);
+  const all = useMemo19(() => parts.flatMap((part) => part.blocks), [parts]);
   const verses = useVerses(book, idx, all);
-  const hidden = useMemo18(() => noteTargets(all, spine.href, anchors), [all]);
-  const openingsKept = useRef26(null);
-  const openings2 = useMemo18(() => {
+  const hidden = useMemo19(() => noteTargets(all, spine.href, anchors), [all]);
+  const openingsKept = useRef27(null);
+  const openings2 = useMemo19(() => {
     const next2 = prefs.dropcaps ? openings(all) : /* @__PURE__ */ new Map();
     if (!sameOpenings(openingsKept.current, next2)) openingsKept.current = next2;
     return openingsKept.current;
   }, [all, prefs.dropcaps]);
-  const latest = useRef26(null);
+  const latest = useRef27(null);
   latest.current = { open: open2, all, anchors, items };
-  const revealRef = useRef26(null);
+  const revealRef = useRef27(null);
   revealRef.current = (node) => {
     if (!paged || !geometry || !article || !node?.isConnected) return false;
     const column2 = columnOfNode(article, node, geometry);
@@ -17484,7 +17892,7 @@ var Chapter = memo4(function Chapter2({
     queueMicrotask(() => markers.current?.isConnected && markers.current.focus());
   }, []);
   const activeItem = active ? items.find((item) => item.id === active.id) ?? null : null;
-  const cardLeaf = useMemo18(() => {
+  const cardLeaf = useMemo19(() => {
     if (!activeItem || !article) return null;
     const leaf = leafAtOffset(article, Math.max(activeItem.start, activeItem.end - 1));
     return leaf ? Number(leaf.dataset.i) : null;
@@ -17522,7 +17930,7 @@ var Chapter = memo4(function Chapter2({
     article?.focus({ preventScroll: true });
   } }), [article]);
   const contextOf = (start, end) => article ? { before: chapterSlice(article, Math.max(0, start - CONTEXT_BEFORE), start), after: chapterSlice(article, end, end + CONTEXT_AFTER) } : { before: "", after: "" };
-  const askAbout = useRef26(null);
+  const askAbout = useRef27(null);
   askAbout.current = (raw, item = null, from = null) => {
     const leaf = article ? leafAtOffset(article, raw.start) : null;
     const where = verses.reference(raw.start, raw.end) ?? placeLabel(book, idx, leaf ? Number(leaf.dataset.i) : null);
@@ -17531,7 +17939,7 @@ var Chapter = memo4(function Chapter2({
     onAsk({ passage, highlightId: saved2?.id ?? null, turns: saved2?.asks ?? [], context: contextOf(passage.start, passage.end), from, shown: verses.words(passage.quote, passage.start) });
   };
   const askItem = useCallback12((item, from) => askAbout.current(passageOfItem(book, item, chapterTitle(book, idx)), item, from), []);
-  const card = activeItem && cardLeaf !== null ? h36(HighlightCard, {
+  const card = activeItem && cardLeaf !== null ? h37(HighlightCard, {
     key: `hl-${activeItem.id}`,
     item: activeItem,
     write,
@@ -17547,7 +17955,7 @@ var Chapter = memo4(function Chapter2({
     reveal: paged ? reveal : null,
     onColor: colors ? recolor : null
   }) : null;
-  const options = useMemo18(() => ({
+  const options = useMemo19(() => ({
     Image,
     hidden,
     openings: openings2,
@@ -17556,12 +17964,12 @@ var Chapter = memo4(function Chapter2({
     onExternal,
     noteOpen: (leaf, to) => Boolean(open2 && open2.leaf === leaf && open2.to.spine === to.spine && open2.to.id === to.id),
     after: (leaf) => [
-      open2 && open2.leaf === leaf ? h36(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
+      open2 && open2.leaf === leaf ? h37(NoteOpen, { key: `note-${leaf}`, note: open2, options: { Image, onInternal, onExternal }, onClose: close }) : null,
       card && cardLeaf === leaf ? card : null
     ]
   }), [Image, hidden, openings2, onNote, onInternal, onExternal, open2, card, cardLeaf]);
   const asked = asking ? items.find((item) => item.id === asking.highlightId || item.spineHref === asking.passage.spineHref && item.start === asking.passage.start && item.end === asking.passage.end) ?? null : null;
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!article) return;
     const shownItems = asking && !asked ? [...items, { id: "bk-asking", start: asking.passage.start, end: asking.passage.end }] : items;
     const ranges2 = paint(article, shownItems, active?.id ?? (asking ? asked?.id ?? "bk-asking" : null), painter);
@@ -17569,7 +17977,7 @@ var Chapter = memo4(function Chapter2({
     setRanges(ranges2);
     setPainted((k) => k + 1);
   }, [article, parts, items, active?.id, open2, cardLeaf, asking?.n, asked?.id]);
-  useEffect28(() => () => {
+  useEffect29(() => () => {
     unpaint(painter);
     stopMark2.current?.();
   }, []);
@@ -17602,7 +18010,7 @@ var Chapter = memo4(function Chapter2({
     if (parts.length < partFor(meta, { block }) + 1) return void 0;
     return article.querySelector(`[data-i="${block}"]`) ?? [...article.querySelectorAll("[data-leaf]")].filter((node) => Number(node.dataset.i) <= block).at(-1) ?? null;
   };
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (paged || placedFor.current === n || !parts.length || !article) return;
     if (target.top || target.end) {
       placedFor.current = n;
@@ -17637,7 +18045,7 @@ var Chapter = memo4(function Chapter2({
     if (target.quiet) turned(spot);
     else placed(spot);
   }, [paged, parts.length, n, article]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!box) return;
     const read = () => setArea((old) => {
       const width = box.clientWidth, height = box.clientHeight;
@@ -17659,7 +18067,7 @@ var Chapter = memo4(function Chapter2({
       watch.disconnect();
     };
   }, [box]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!paged || !article || typeof MutationObserver !== "function") return;
     let frame = 0;
     const watch = new MutationObserver(() => {
@@ -17675,7 +18083,7 @@ var Chapter = memo4(function Chapter2({
     };
   }, [paged, article]);
   const complete = parts.length >= Math.max(1, meta.length) || phase === "more-error";
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!paged || placedFor.current === n || !article || !geometry || !parts.length || !complete) return;
     const count2 = columnCount(article, sentinel.current, geometry), last2 = Math.max(0, Math.ceil(count2 / geometry.pages) - 1);
     setColumns(count2);
@@ -17718,7 +18126,7 @@ var Chapter = memo4(function Chapter2({
       });
     }
   }, [paged, parts.length, n, article, geometry, complete]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!paged || placedFor.current !== n || !article || !geometry || !anchor.current) return;
     if (asking && keptFor.current !== asking.n) {
       keptFor.current = asking.n;
@@ -17728,11 +18136,11 @@ var Chapter = memo4(function Chapter2({
     setColumns(count2);
     setSpread(Math.min(last2, spreadOfColumn(columnOfOffset(article, anchor.current.offset, geometry), geometry)));
   }, [paged, geometry, reflow, parts.length, open2?.phase, cardLeaf]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!paged || !article) return;
     if (open2?.phase === "ready" || open2?.phase === "failed") reveal(article.querySelector(".bk-noteopen"));
   }, [paged, open2?.phase]);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (paged && article && cardLeaf !== null) reveal(article.querySelector(".bk-hlcard"));
   }, [paged, cardLeaf, active?.id]);
   const turnTo = (step) => {
@@ -17752,9 +18160,9 @@ var Chapter = memo4(function Chapter2({
     if (document.getSelection()?.isCollapsed !== false) focusText();
     turned({ spineIdx: idx, ...anchor.current });
   };
-  const turnRef = useRef26(turnTo);
+  const turnRef = useRef27(turnTo);
   turnRef.current = turnTo;
-  useEffect28(() => {
+  useEffect29(() => {
     if (!paged) return;
     const mine = { turn: (step) => turnRef.current(step) };
     pager.current = mine;
@@ -17762,7 +18170,7 @@ var Chapter = memo4(function Chapter2({
       if (pager.current === mine) pager.current = null;
     };
   }, [paged]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (!paged || !box) return;
     const turner = createWheelTurner();
     const wheel = (event) => {
@@ -17782,7 +18190,7 @@ var Chapter = memo4(function Chapter2({
     const focused = document.activeElement;
     if (article?.contains(focused)) reveal(focused);
   };
-  useEffect28(() => {
+  useEffect29(() => {
     const node = sentinel.current;
     if (paged || !node || phase !== "ready" || parts.length >= meta.length || typeof IntersectionObserver !== "function") return;
     const watch = new IntersectionObserver((entries) => {
@@ -17791,11 +18199,11 @@ var Chapter = memo4(function Chapter2({
     watch.observe(node);
     return () => watch.disconnect();
   }, [paged, phase, parts.length]);
-  useEffect28(() => {
+  useEffect29(() => {
     if (target.open && items.some((item) => item.id === target.open) && placedFor.current === n) setActive({ id: target.open, focusNote: false });
   }, [items, n, parts.length, spread]);
-  const askedFor = useRef26(null);
-  useEffect28(() => {
+  const askedFor = useRef27(null);
+  useEffect29(() => {
     if (!target.ask || askedFor.current === n || placedFor.current !== n) return;
     const item = items.find((row) => row.id === target.ask);
     if (item) {
@@ -17803,7 +18211,7 @@ var Chapter = memo4(function Chapter2({
       askItem(item, null);
     }
   }, [items, n, parts.length, spread]);
-  const actions = useMemo18(() => selectionActions(canAsk ? [{
+  const actions = useMemo19(() => selectionActions(canAsk ? [{
     id: "ask",
     icon: "ask",
     label: "Ask about this passage",
@@ -17856,8 +18264,8 @@ var Chapter = memo4(function Chapter2({
   const holds = (k) => Boolean(cardLeaf !== null && (inPart(meta[k], cardLeaf) || meta.length < 2));
   const rtl = dir === "rtl";
   const g = geometry;
-  const [column, setColumn] = useState29(0);
-  useLayoutEffect15(() => {
+  const [column, setColumn] = useState30(0);
+  useLayoutEffect16(() => {
     if (paged || !article) return;
     const read = () => setColumn(article.clientWidth);
     read();
@@ -17879,7 +18287,7 @@ var Chapter = memo4(function Chapter2({
       transform: `translateX(${(rtl ? 1 : -1) * spread * g.spreadPitch}px)`
     } : {}
   };
-  const text = h36(
+  const text = h37(
     "article",
     {
       className: `bk-text${prefs.italics ? " bk--italics" : ""}${prefs.breaks ? "" : " bk--runon"} ${typesetClasses(prefs, g ? g.measure : column, sizePx(prefs))}`,
@@ -17898,10 +18306,10 @@ var Chapter = memo4(function Chapter2({
       "data-placed": paged && ready === n ? "" : void 0
     },
     phase === "loading" && !parts.length && stateLine("Opening the chapter\u2026"),
-    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h36("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    phase === "error" && stateLine("Couldn't open this chapter.", { alert: true, children: h37("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
     phase === "unavailable" && stateLine(warning || problem?.code === "chapter_unavailable" && problem.message || "This chapter couldn't be read when the book was imported.", { "data-chapter-unavailable": "" }),
     empty && stateLine("This chapter has no text.", { "data-chapter-empty": "" }),
-    ...parts.map((part, k) => h36(Part, {
+    ...parts.map((part, k) => h37(Part, {
       key: k,
       blocks: part.blocks,
       options,
@@ -17911,10 +18319,10 @@ var Chapter = memo4(function Chapter2({
       openCard: holds(k) ? card : null
     })),
     phase === "more" && stateLine("Loading the rest of the chapter\u2026"),
-    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h36("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
-    h36("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
+    phase === "more-error" && stateLine("The rest of this chapter didn't load.", { alert: true, children: h37("button", { type: "button", className: "wb-btn", onClick: () => setRetry((k) => k + 1) }, "Retry") }),
+    h37("div", { ref: sentinel, className: "bk-sentinel", "aria-hidden": "true" })
   );
-  const marks = h36(Marks, {
+  const marks = h37(Marks, {
     article,
     page,
     ranges,
@@ -17925,7 +18333,7 @@ var Chapter = memo4(function Chapter2({
     geometry: g,
     onOpen: (id, from) => setActive((old) => old?.id === id ? null : { id, focusNote: false, from })
   });
-  const selection = h36(SelectionBar, {
+  const selection = h37(SelectionBar, {
     article,
     page,
     view: paged ? clip2 : scroller.current,
@@ -17940,22 +18348,22 @@ var Chapter = memo4(function Chapter2({
   });
   useVerseNumbers({ article, verses, view: paged ? clip2 : scroller.current, paged, spread, scroller, reveal });
   useVerseHead({ article, verses, paged, geometry: g, spread, spreads, placed: !paged || ready === n, scroller, head, onHead: (words3) => onHead?.(idx, words3) });
-  if (!paged) return h36(
+  if (!paged) return h37(
     "div",
     { className: "bk-page", ref: setPage },
     text,
     marks,
     selection,
-    h36(
+    h37(
       "nav",
       { className: "bk-foot", "aria-label": "Chapters", dir },
-      prev !== null ? h36("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h36("span", { dir: "auto" }, chapterTitle(book, prev))) : h36("span", null),
-      next !== null ? h36("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h36("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h36("span", { className: "bk-foot__end" }, "The end of the book.")
+      prev !== null ? h37("button", { type: "button", className: "bk-step bk-step--prev", "aria-label": `Previous chapter: ${chapterTitle(book, prev)}`, title: "Previous chapter ( [ )", onClick: () => go(prev) }, ICONS.previous(), h37("span", { dir: "auto" }, chapterTitle(book, prev))) : h37("span", null),
+      next !== null ? h37("button", { type: "button", className: "bk-step bk-step--next", "aria-label": `Next chapter: ${chapterTitle(book, next)}`, title: "Next chapter ( ] )", onClick: () => go(next) }, h37("span", { dir: "auto" }, chapterTitle(book, next)), ICONS.next()) : h37("span", { className: "bk-foot__end" }, "The end of the book.")
     )
   );
   const atStart = spread === 0 && nextTurnable(book.spine, idx, -1) === null, atLast = spread >= spreads - 1 && nextTurnable(book.spine, idx, 1) === null;
   const clipBox = g ? { top: `${g.padTop}px`, height: `${g.columnHeight}px`, left: `${clipFrom(g)}px`, width: `${clipTo(g) - clipFrom(g)}px` } : { visibility: "hidden" };
-  const chevron2 = (step, side) => h36(IconButton, {
+  const chevron2 = (step, side) => h37(IconButton, {
     icon: step < 0 ? "previous" : "next",
     className: "bk-turn",
     label: step < 0 ? "Previous page" : "Next page",
@@ -17965,28 +18373,28 @@ var Chapter = memo4(function Chapter2({
     onClick: () => turnTo(step)
   });
   const foot = g ? { marginInlineStart: `${g.left}px`, width: `${g.articleWidth}px` } : void 0;
-  return h36(
+  return h37(
     "div",
     { className: "bk-page bk-page--pages", ref: setPage },
-    h36(
+    h37(
       "div",
       { className: "bk-pages", ref: setBox, "data-pages-area": "" },
-      h36("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
+      h37("div", { className: "bk-clip", ref: setClip, style: clipBox, onScroll: unscroll }, text),
       chevron2(rtl ? 1 : -1, "left"),
       chevron2(rtl ? -1 : 1, "right")
     ),
     marks,
     selection,
     // The page count and the book's progress hairline (foot.mjs); the place is named once, in the header.
-    h36(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
+    h37(PageFoot, { style: foot, dir, pages: g ? pagesLabel(spread, columns, g.pages) : "", fraction })
   );
 });
 function NoteOpen({ note, options, onClose }) {
-  const box = useRef26(null);
-  useEffect28(() => {
+  const box = useRef27(null);
+  useEffect29(() => {
     if (note.phase === "ready") box.current?.focus({ preventScroll: true });
   }, [note.phase]);
-  return h36(
+  return h37(
     "aside",
     {
       className: "bk-noteopen",
@@ -18004,8 +18412,8 @@ function NoteOpen({ note, options, onClose }) {
         }
       }
     },
-    h36(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
-    note.phase === "loading" ? h36("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h36("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h36, options)
+    h37(IconButton, { icon: "close", label: "Close footnote", className: "bk-noteopen__x", onClick: onClose }),
+    note.phase === "loading" ? h37("p", { className: "bk-state" }, "Opening the footnote\u2026") : note.phase === "failed" ? h37("p", { className: "bk-state" }, "This footnote couldn't be found in the book.") : renderBlocks(note.blocks.flatMap((block) => block?.t === "note" && Array.isArray(block.c) ? block.c : [block]), h37, options)
   );
 }
 
@@ -18210,17 +18618,17 @@ var link = createHomeLink();
 var host4 = homeHost(appHost, link);
 var intent = { current: null };
 function useHashRoute() {
-  const [hash, setHash] = useState30(() => window.location.hash);
-  useEffect29(() => {
+  const [hash, setHash] = useState31(() => window.location.hash);
+  useEffect30(() => {
     const sync = () => setHash(window.location.hash);
     window.addEventListener("hashchange", sync);
     sync();
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  return useMemo19(() => parseRoute(hash), [hash]);
+  return useMemo20(() => parseRoute(hash), [hash]);
 }
 function ReadOnly({ api, reason }) {
-  const [state, setState] = useState30(null);
+  const [state, setState] = useState31(null);
   const run2 = async () => {
     setState("busy");
     try {
@@ -18230,33 +18638,33 @@ function ReadOnly({ api, reason }) {
       setState("failed");
     }
   };
-  return h37("div", { className: "wb__inner" }, h37(
+  return h38("div", { className: "wb__inner" }, h38(
     "div",
     { className: "wb-banner", role: "status", "data-read-only": reason ?? "" },
-    h37("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
-    h37("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
+    h38("p", { className: "wb-banner__text" }, readOnlyText(reason), state === "done" ? " The export was saved." : state === "failed" ? " The export didn't finish. Try again." : ""),
+    h38("button", { type: "button", className: "wb-btn", disabled: state === "busy", onClick: () => void run2() }, state === "busy" ? "Exporting\u2026" : "Export docs")
   ));
 }
 function Unavailable({ onRetry, checking, problem }) {
   const home = link.get();
-  return h37(
+  return h38(
     "div",
     { className: "wb__inner" },
-    h37("h1", { className: "wb__title" }, "Artifacts"),
-    h37(
+    h38("h1", { className: "wb__title" }, "Artifacts"),
+    h38(
       "p",
       { className: "wb-state wb-state--big", role: "alert", "data-unavailable": "" },
-      h37("span", null, home ? awayText(home, problem) : `${UNAVAILABLE}.`),
-      h37("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry"),
-      home && h37("button", { type: "button", className: "wb-btn", onClick: () => link.set(null) }, "Use this Mac\u2019s")
+      h38("span", null, home ? awayText(home, problem) : `${UNAVAILABLE}.`),
+      h38("button", { type: "button", className: "wb-btn", disabled: checking, onClick: onRetry }, checking ? "Checking\u2026" : "Retry"),
+      home && h38("button", { type: "button", className: "wb-btn", onClick: () => link.set(null) }, "Use this Mac\u2019s")
     )
   );
 }
 function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
-  const [offer, setOffer] = useState30(null), [down, setDown] = useState30(null), [attempt, setAttempt] = useState30(0), [checking, setChecking] = useState30(true);
+  const [offer, setOffer] = useState31(null), [down, setDown] = useState31(null), [attempt, setAttempt] = useState31(0), [checking, setChecking] = useState31(true);
   const caps = offer?.caps ?? null;
-  const guard = useRef27(null);
-  useEffect29(() => {
+  const guard = useRef28(null);
+  useEffect30(() => {
     let live = true;
     setChecking(true);
     if (!api.ownerOk()) {
@@ -18283,7 +18691,7 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
       live = false;
     };
   }, [attempt]);
-  const app = useMemo19(() => ({
+  const app = useMemo20(() => ({
     ctx,
     host: host4,
     api,
@@ -18327,25 +18735,25 @@ function Workbench({ ctx, api, route, tabs, siteTabs, panel }) {
     }
   }), [ctx, api, offer, tabs, siteTabs, panel]);
   let view = null;
-  if (down) view = h37(Unavailable, { checking, problem: down, onRetry: () => {
+  if (down) view = h38(Unavailable, { checking, problem: down, onRetry: () => {
     setOffer(null);
     setAttempt((n) => n + 1);
   } });
-  else if (!caps) view = h37("div", { className: "wb__inner" }, h37("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Artifacts\u2026"));
-  else if (route.view === "drive") view = h37(DriveHome, { route });
-  else if (route.view === "drive-file") view = h37(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
-  else if (route.view === "page") view = h37(PageView, { pageId: route.page, rev: route.rev, key: route.page });
-  else if (route.view === "unavailable") view = h37(
+  else if (!caps) view = h38("div", { className: "wb__inner" }, h38("p", { className: "wb-state wb-state--big", role: "status" }, "Opening Artifacts\u2026"));
+  else if (route.view === "drive") view = h38(DriveHome, { route });
+  else if (route.view === "drive-file") view = h38(DriveFileView, { fileId: route.file, rev: route.rev, key: route.file });
+  else if (route.view === "page") view = h38(PageView, { pageId: route.page, rev: route.rev, key: route.page });
+  else if (route.view === "unavailable") view = h38(
     "div",
     { className: "wb__inner" },
-    h37("h1", { className: "wb__title" }, "Artifacts"),
-    h37("p", { className: "wb-state wb-state--big", role: "alert" }, h37("span", null, "This link is unavailable."), h37("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Artifacts"))
+    h38("h1", { className: "wb__title" }, "Artifacts"),
+    h38("p", { className: "wb-state wb-state--big", role: "alert" }, h38("span", null, "This link is unavailable."), h38("button", { type: "button", className: "wb-btn", onClick: () => host4.navigate(DRIVE_ROUTE) }, "Open Artifacts"))
   );
-  return h37(App.Provider, { value: app }, h37("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h37(ReadOnly, { api, reason: offer.reason }), view));
+  return h38(App.Provider, { value: app }, h38("div", { className: "wb__scroll" }, !down && offer?.mode === "read" && h38(ReadOnly, { api, reason: offer.reason }), view));
 }
 function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
-  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState30(() => api.epoch()), rootRef = useRef27(null), [inlineStyle, setInlineStyle] = useState30(false);
-  useLayoutEffect16(() => {
+  const route = useHashRoute(), moved = movedTo(route), [epoch, setEpoch] = useState31(() => api.epoch()), rootRef = useRef28(null), [inlineStyle, setInlineStyle] = useState31(false);
+  useLayoutEffect17(() => {
     const node = rootRef.current, doc = node?.ownerDocument;
     if (!node || !doc?.head || node.getRootNode?.() !== doc) {
       setInlineStyle(true);
@@ -18353,8 +18761,8 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
     }
     return retainStyle(doc);
   }, []);
-  useEffect29(() => api.onOwnerChange(setEpoch), [api]);
-  useEffect29(() => {
+  useEffect30(() => api.onOwnerChange(setEpoch), [api]);
+  useEffect30(() => {
     if (moved) {
       try {
         window.location.replace("#" + moved);
@@ -18363,7 +18771,7 @@ function DriveRoute({ ctx, api, tabs, siteTabs, panel, label = "Artifacts" }) {
       }
     }
   }, [moved]);
-  return h37("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h37("style", null, css), !moved && h37(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
+  return h38("section", { ref: rootRef, className: "wb", "aria-label": label, "data-owner-ok": ownerOk(host4) }, inlineStyle && h38("style", null, css), !moved && h38(Workbench, { key: epoch, ctx, api, route, tabs, siteTabs, panel }));
 }
 var index_default = {
   id: "workbench",
@@ -18376,12 +18784,12 @@ var index_default = {
       host: host4,
       storage: ctx.storage,
       owner: () => ownerKey(api.owner()),
-      render: (tab) => h37(BookTab, { ctx, api, host: host4, tab }),
+      render: (tab) => h38(BookTab, { ctx, api, host: host4, tab }),
       title: async (bookId) => (await api.get(`/books/${bookId}`))?.title ?? null
     });
     const onFront = (item) => void driveApi.opened(item);
-    const siteTabs = createSiteTabs({ host: host4, onFront, owner: () => ownerKey(api.owner()), render: (tab) => h37(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
-    const panel = createDrivePanel({ host: host4, onFront, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h37(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
+    const siteTabs = createSiteTabs({ host: host4, onFront, owner: () => ownerKey(api.owner()), render: (tab) => h38(SiteTab, { ctx, api, host: host4, tab, extra: tab.extra ??= () => ({ place: "tab", panel, closeTab: () => siteTabs.close(tab.fileId) }) }) });
+    const panel = createDrivePanel({ host: host4, onFront, owner: () => ownerKey(api.owner()), lead: panelLead, render: (tab) => h38(PanelTab, { ctx, api, host: host4, tab, panel, siteTabs, showBook: (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));
     } }) });
@@ -18390,8 +18798,8 @@ var index_default = {
     const chatSide = () => {
       if (chatSet) return chatSet;
       const api2 = createApi(ctx, appHost), drive = createDriveApi(api2), owner = () => ownerKey(api2.owner());
-      const siteTabs2 = createSiteTabs({ host: appHost, owner, render: (tab) => h37(SiteTab, { ctx, api: api2, host: appHost, tab, extra: tab.extra ??= () => ({ place: "tab", panel: panel2, closeTab: () => siteTabs2.close(tab.fileId) }) }) });
-      const panel2 = createDrivePanel({ host: appHost, owner, lead: panelLead, render: (tab) => h37(PanelTab, { ctx, api: api2, host: appHost, tab, panel: panel2, siteTabs: siteTabs2, showBook: () => {
+      const siteTabs2 = createSiteTabs({ host: appHost, owner, render: (tab) => h38(SiteTab, { ctx, api: api2, host: appHost, tab, extra: tab.extra ??= () => ({ place: "tab", panel: panel2, closeTab: () => siteTabs2.close(tab.fileId) }) }) });
+      const panel2 = createDrivePanel({ host: appHost, owner, lead: panelLead, render: (tab) => h38(PanelTab, { ctx, api: api2, host: appHost, tab, panel: panel2, siteTabs: siteTabs2, showBook: () => {
       } }) });
       return chatSet = { api: api2, drive, siteTabs: siteTabs2, panel: panel2, host: appHost };
     };
@@ -18402,9 +18810,9 @@ var index_default = {
       chatSet?.api.dispose();
     });
     registerSiteCard(ctx, { link, deps: () => link.get() ? chatSide() : { api, drive: driveApi, siteTabs, panel, host: host4 } });
-    ctx.register({ id: "drive", area: "routes", title: "Artifacts", data: { path: DRIVE_ROUTE }, render: () => h37(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Artifacts" }) });
-    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h37(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
-    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h37(BooksRoute, { ctx, api, host: host4, tabs }) });
+    ctx.register({ id: "drive", area: "routes", title: "Artifacts", data: { path: DRIVE_ROUTE }, render: () => h38(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Artifacts" }) });
+    ctx.register({ id: "spaces", area: "routes", title: "Doc", data: { path: ROUTE }, render: () => h38(DriveRoute, { ctx, api, tabs, siteTabs, panel, label: "Doc" }) });
+    ctx.register({ id: "books", area: "routes", title: "Books", data: { path: BOOKS_ROUTE }, render: () => h38(BooksRoute, { ctx, api, host: host4, tabs }) });
     const command = (id, label, path, keywords) => ctx.register({ id, area: PALETTE_AREA, data: { id, label, keywords, run: () => host4.navigate(path) } });
     command("open-drive", "Open Artifacts", DRIVE_ROUTE, ["arcadia", "meadows", "drive", "files", "documents", "spaces", "library"]);
     command("new-drive-folder", "New folder in Artifacts", buildDriveRoute({ new: true }), ["drive", "folder", "space", "new"]);
@@ -18459,7 +18867,7 @@ var index_default = {
       const actions = chatActions ? chatSaveActions(api, caps) : [];
       if (!actions.length) return;
       try {
-        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h37(SaveHost, { api }) })];
+        saves = [...actions.map((item) => ctx.register(item)), ctx.register({ id: "chat-save-host", area: "composer.underside", render: () => h38(SaveHost, { api }) })];
       } catch {
         dropSaves();
       }
@@ -18475,8 +18883,8 @@ var index_default = {
         return /* @__PURE__ */ new Set();
       }
     };
-    const SharedAskRail = (props) => h37(AskRail, { ...props, capabilities: offered, api });
-    const SharedUniversalProposeRail = (props) => h37(UniversalProposeRail, { ...props, capabilities: offered, api });
+    const SharedAskRail = (props) => h38(AskRail, { ...props, capabilities: offered, api });
+    const SharedUniversalProposeRail = (props) => h38(UniversalProposeRail, { ...props, capabilities: offered, api });
     const showBook = (spec) => {
       if (tabs.supported()) void tabs.open(spec);
       else host4.navigate(buildBooksRoute(spec));

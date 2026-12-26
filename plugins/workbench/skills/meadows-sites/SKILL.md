@@ -1,6 +1,6 @@
 ---
 name: arcadia-sites
-description: Use to make, change, refresh, list or undo a site (web page, dashboard, tracker, small app) in Hermes Artifacts (called Arcadia, and before that Meadows, until December 23, 2026; not Google Drive).
+description: Trackers, dashboards, pages, small apps kept in Artifacts. Use to make, change, refresh, list or undo such a site in Hermes Artifacts (called Arcadia, and before that Meadows, until December 23, 2026; not Google Drive).
 version: 1.4.0
 platforms: [macos]
 ---

@@ -115,17 +115,27 @@ textarea.pj-field{min-height:76px;max-height:50vh;resize:none;field-sizing:conte
 .pj-make__stage{position:relative;isolation:isolate}
 .pj .pj-make__name{position:absolute;display:block;width:calc(100% + .035em);margin:0;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;resize:none;overflow:hidden;white-space:pre;font-family:var(--pj-read)!important;font-weight:400!important;line-height:.9!important;letter-spacing:-.032em!important;color:#f5f5f5!important;caret-color:#f5f5f5;opacity:1!important}
 .pj .pj-make__name::placeholder{color:#3d3d3d!important;opacity:1}
+/* The painting wheel (wheel.mjs): mostly outside the page, at its right. Each picture is moved from the page's corner. */
+.pj-wheel{position:absolute;inset:0;z-index:1;overflow:clip;pointer-events:none}
+.pj-wheel>:is(img,i){opacity:0}.pj-wheel[data-shown]>:is(img,i){opacity:1}
+.pj-wheel__one{position:absolute;top:0;left:0;display:block;max-width:none;user-select:none;will-change:transform}
+.pj-wheel__one[data-hangs]{mask:linear-gradient(transparent,#000 17%)}
+.pj-wheel__rim{position:absolute;border:1px solid rgb(138 124 102);border-radius:50%;mask:linear-gradient(transparent 4%,rgb(0 0 0 / 60%) 30% 70%,transparent 96%)}
+.pj-wheel__grip{position:absolute;right:0;pointer-events:auto;touch-action:none;cursor:grab;-webkit-app-region:no-drag}.pj-wheel__grip:active{cursor:grabbing}
+.pj .pj-wheel__grip:focus-visible{outline:0}.pj-wheel:has(.pj-wheel__grip:focus-visible) .pj-wheel__rim{border-color:#f5f5f5}
 .pj-make__under{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 44px;margin-top:34px}
 @container (min-width:720px){.pj-make__under{grid-template-columns:minmax(0,1fr) minmax(230px,290px)}}
 .pj-make .pj-box{min-height:124px}.pj-make .pj-box textarea{flex:1;max-height:min(200px,24vh)}
 .pj-make .pj-box__row{justify-content:flex-start}.pj-make .pj-box__row .pj-icon{margin:0 0 -2px -5px}
 .pj-make .pj-side{display:flex;flex-direction:column}.pj-make .pj-alert{margin:-6px 0 18px}
-.pj-make .pj-head{min-height:40px;align-items:flex-start}.pj-make .pj-head h2{display:flex;align-items:baseline;gap:14px;color:var(--pj-soft)}.pj-make .pj-head h2 b{font-weight:400}.pj-make .pj-head .pj-icon{margin-top:-4.5px}.pj-make .pj-side>section{margin-bottom:22px}
+.pj-make .pj-head{min-height:40px;align-items:flex-start}.pj-make .pj-head h2{display:flex;align-items:baseline;gap:14px;color:var(--pj-soft)}.pj-make .pj-head h2 b{font-weight:400}.pj-make .pj-head .pj-icon{margin-top:-4.5px}.pj-make .pj-side>section{margin-bottom:22px}.pj-make .pj-side>section:has(+section){margin-bottom:12px}
 .pj-make .pj-side ul{list-style:none;max-height:92px;margin:0;padding:0 0 10px;overflow:auto;scrollbar-width:thin}
 .pj-make .pj-item .pj-icon{margin:0 -5px 0 auto}.pj-make .pj-item .pj-icon svg{translate:0 -2.5px}
 .pj .pj-go{align-self:flex-end;display:grid;place-items:center;height:36px;padding:0 19px;border-radius:calc(12px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);background:#f5f5f5;color:#000;font:400 15px/1 var(--pj-read);transition:background-color var(--motion-fast,120ms) ease-out,color var(--motion-fast,120ms) ease-out}
 .pj .pj-go span{text-box:trim-both cap alphabetic}.pj .pj-go:not(:disabled):hover{background:#fff}.pj .pj-go:disabled{opacity:1;background:#2a2a2b;color:#8f8f8f}
 @container (min-width:720px){.pj .pj-go{margin-top:auto}}
+@media(prefers-reduced-motion:no-preference){.pj-wheel>:is(img,i){transition:opacity .5s ease-out}
+.pj .pj-make__name[data-eases]{transition:font-size .42s cubic-bezier(.2,.7,.2,1),top .42s cubic-bezier(.2,.7,.2,1),left .42s cubic-bezier(.2,.7,.2,1),height .42s cubic-bezier(.2,.7,.2,1),padding .42s cubic-bezier(.2,.7,.2,1),clip-path .42s cubic-bezier(.2,.7,.2,1)!important}}
 @media(prefers-reduced-motion:no-preference){.pj-make [data-busy] svg{animation:pj-think 1.4s ease-in-out infinite}@keyframes pj-think{50%{opacity:.25}}}
 @media(prefers-reduced-motion:no-preference){.pj-in{animation:pj-in var(--motion-base,180ms) var(--motion-ease,ease-out)}@keyframes pj-in{from{opacity:0}}}
 /* The app and the theme set a face and a ring on every field; these are written on the page itself, so they take the page's. */

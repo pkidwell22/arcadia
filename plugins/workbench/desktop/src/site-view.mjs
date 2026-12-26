@@ -14,6 +14,8 @@ import { ICONS, IconButton } from './icons.mjs';
 import { buildDriveRoute, routeForNode } from './route.mjs';
 import { createSiteAudio } from './site-audio.mjs';
 import { SITE_HOME, ownPlace, pageColor, serveSite } from './site-broker.mjs';
+import { DraftLayers, useDrafts } from './site-draft.mjs';
+import { NOT_SAVED, readAddress } from './site-draft-state.mjs';
 import { LivePanel, NOTHING } from './site-live.mjs';
 import { loadIndex } from './books/covers.mjs';
 import { SiteFrame } from './site-frame.mjs';
@@ -222,7 +224,7 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
   const at = trail.at(-1) ?? null;
   const goTo = useRef(null);
   goTo.current = async page => {
-    if (page.path === SITE_HOME) { setTrail([]); setFrameKey(n => n + 1); return }
+    if (page.path === SITE_HOME) { Object.assign(place.current,{y:0, hash:''}); setTrail([]); setFrameKey(n => n + 1); return }
     try {
       const out = await drive.siteRead(fileId,page.path);
       setNotice(null);
@@ -232,6 +234,9 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
       setNotice({tone:'alert', text:`Couldn't open ${page.path}.`});
     }
   };
+  // Where the page is scrolled to, and the tab it shows. A new version of it opens there; another page of the site opens at its top.
+  const place = useRef(null), placeOf = `${trail.length}:${pastVersion}`;
+  if (place.current?.at !== placeOf) place.current = {at:placeOf, y:0, hash:''};
   // One broker for each document shown: the frame's key (below) changes with everything that remounts it.
   const frameId = `${mode === 'code' ? 'code' : 'view'}:${frameKey}:${trail.length}:${mode === 'code' ? previewText : past?.version ?? `head${headVersion}`}`;
   const broker = useRef(null);
@@ -261,12 +266,38 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
 
   const refreshed = useRefresh(drive,fileId,folder,broker,frameId);
 
+  // The draft Hermes is working on (site-draft.mjs), over the published page. That page is not covered while it is in use.
+  const follows = Boolean(folder && app.caps?.has(CAP.driveSitesDraft)), isPointing = useRef(false), release = useRef(null);
+  const typed = useRef(false), looks = useRef(0), [held,setHeld] = useState(false);     // typed: words typed in the published page still stand there
+  const drafts = useDrafts({drive, fileId, start:() => ({path:at?.path ?? SITE_HOME, search:at?.search ?? '', hash:place.current.hash || at?.hash || '', y:place.current.y}),
+    inUse:() => isPointing.current || typed.current || Boolean(frameRef.current) && document.activeElement === frameRef.current});
+  const onPage = mode === 'preview' && pastVersion === null, drafting = onPage && Boolean(drafts.now.shown), beforeNow = drafting && drafts.now.before;
+  useEffect(() => {
+    release.current = null; drafts.forget();
+    if (!follows) return;
+    let live = true;
+    drive.siteDraft(fileId).then(out => { if (live && release.current === null) { release.current = out.release; drafts.take(out) } },() => {});
+    return () => { live = false };
+  },[drafts,follows]);
+  // Covered, the published page is out of the keyboard's reach. Set on the element: the web view's frame takes no such prop back.
+  useLayoutEffect(() => { if (frameRef.current) frameRef.current.inert = drafting && !beforeNow });
+  useLayoutEffect(() => { typed.current = false; setHeld(false) },[frameId]);
+  // Back from Code or an older version: what Hermes did meanwhile is looked at now.
+  const wasOnPage = useRef(onPage);
+  useEffect(() => { if (onPage && !wasOnPage.current) void look.current?.(); wasOnPage.current = onPage },[onPage]);
+  const hold = on => {
+    if (on && drafts.now.shown) frameRef.current?.contentWindow?.postMessage({hermesPlaceTo:drafts.now.shown.y},'*');
+    drafts.hold(on);
+  };
+  const holdKey = on => event => { if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) hold(on) } };
+
   // Point (site-point.mjs): only at the current version as it is shown, and not at a site that reads accounts, whose
   // frame lets nothing in or out and whose words may be someone's mail.
-  const [pointing,setPointing] = useState(false), canPoint = mode === 'preview' && pastVersion === null && live.asks.length === 0 && canDraftInChat(app.host);
+  const [pointing,setPointing] = useState(false), canPoint = mode === 'preview' && pastVersion === null && live.asks.length === 0 && canDraftInChat(app.host) && !drafting;
   const stopPoint = () => { setPointing(false); queueMicrotask(() => pointButton.current?.focus()) };
   const pointed = usePoint({on:pointing && canPoint, frame:() => frameRef.current, frameId, stop:stopPoint});
   useEffect(() => { if (!canPoint) setPointing(false) },[canPoint]);
+  isPointing.current = pointing;
   async function addPoint(point, note) {
     const draft = inPanel ? await Promise.resolve(app.host.composer.getDraft?.(null)).catch(() => null) : null;
     const words = pointWords({lead:editRequest(title,folder?.name ?? fileId), point, note, draft, where:{page:folder ? at?.path ?? SITE_HOME : null, width:frameRef.current?.clientWidth}});
@@ -275,29 +306,45 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
     return true;
   }
 
-  // Where the page is scrolled to. A new version of it opens there; another page of the site opens at its top.
-  const place = useRef({at:`${trail.length}:${pastVersion}`, y:0});
-  if (place.current.at !== `${trail.length}:${pastVersion}`) place.current = {at:`${trail.length}:${pastVersion}`, y:0};
-  const startAt = useMemo(() => place.current.y,[frameId]);
+  const startAt = useMemo(() => ({...place.current}),[frameId]);
   useEffect(() => {
-    const hear = event => { if (event.source && event.source === frameRef.current?.contentWindow && Number.isFinite(event.data?.hermesPlace)) place.current.y = event.data.hermesPlace };
+    const hear = event => {
+      if (!event.source || event.source !== frameRef.current?.contentWindow) return;
+      if (Number.isFinite(event.data?.hermesPlace)) place.current.y = event.data.hermesPlace;
+      if (typeof event.data?.hermesTyped === 'boolean') typed.current = event.data.hermesTyped;
+      if (event.data?.hermesAddress !== undefined) place.current.hash = readAddress(event.data.hermesAddress);
+    };
     window.addEventListener('message',hear);
     return () => window.removeEventListener('message',hear);
   },[]);
 
-  // Hermes may have saved a new version: it takes the place of the one on screen, never of unsaved typing.
+  // Hermes may have saved a new version: it takes the place of the one on screen, never of unsaved typing. A release can also
+  // change only the files beside the page: its version is the same then, and the page is loaded again. Words typed in the page are not
+  // reloaded away: then the new version is offered (anyway: it was asked for). Else there may be a draft. Only the newest look counts.
   const look = useRef(null), root = useRef(null);
-  look.current = async () => {
+  look.current = async (anyway = false) => {
     if (!file || saving || document.hidden || !root.current?.checkVisibility?.({visibilityProperty:true})) return;
-    const out = await drive.getFile(fileId).catch(() => null), next = out?.file?.headVersion;
-    if (!(next > headVersion) || typeof out.text !== 'string') return;
+    const mine = looks.current += 1;
+    const [out,work] = await Promise.all([drive.getFile(fileId).catch(() => null),follows ? drive.siteDraft(fileId).catch(() => null) : null]);
+    if (mine !== looks.current) return;
+    const next = out?.file?.headVersion, newer = next > headVersion && typeof out.text === 'string';
+    const released = Boolean(work) && release.current !== null && work.release !== release.current;
+    if (!newer && !released) { if (work) { release.current = work.release; if (onPage) drafts.take(work) } return }
+    if (!newer && dirtyRef.current) return;      // the page's own text is the same, so what is typed can still be saved
     if (dirtyRef.current) { setNotice({tone:'alert', text:`Version ${next} was saved while you were typing. Your text is still here: copy it, reload, and save again.`}); return }
     let pages = null;
     if (at) { const page = await drive.siteRead(fileId,at.path).catch(() => null); pages = page ? list => [...list.slice(0,-1),{...at, text:page.text ?? ''}] : () => [] }
-    if (dirtyRef.current) return;
+    if (dirtyRef.current || mine !== looks.current) return;
+    if (typed.current && onPage && !anyway) { drafts.drop(); setHeld(true); return }
+    // It opens where the draft of it was.
+    const drawn = drafts.now.shown;
+    if (drawn && drawn.path === (at?.path ?? SITE_HOME)) Object.assign(place.current,{y:drawn.y, hash:drawn.hash});
+    if (work) release.current = work.release;
+    drafts.published(work);
     if (pages) setTrail(pages);
-    setLoad({phase:'ready', file:out.file, text:out.text, revisions:Array.isArray(out.revisions) ? out.revisions : []});
-    setSaid(`Updated to version ${next}.`);
+    if (newer) setLoad({phase:'ready', file:out.file, text:out.text, revisions:Array.isArray(out.revisions) ? out.revisions : []});
+    else setFrameKey(n => n + 1);
+    setSaid(newer ? `Updated to version ${next}.` : 'Updated.');
   };
   useEffect(() => {
     const now = () => look.current(), back = () => { if (!document.hidden) void look.current() };
@@ -307,6 +354,7 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
     window.addEventListener('focus',back);
     return () => { stop(); seen?.disconnect(); window.removeEventListener('focus',back) };
   },[drive,fileId,Boolean(file) && folder !== undefined]);
+  useEffect(() => { if (drafting) setSaid('Showing the draft Hermes is working on.') },[drafting]);
 
   // The saved text came back as the draft: nothing is unsaved any more.
   useEffect(() => { setDraft(value => (value !== null && value === headText ? null : value)) },[headText]);
@@ -429,7 +477,7 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
   const frameStyle = width ? {width:`${width}px`} : undefined;
   // A folder site is remounted for each document, so each gets its own port; a page alone keeps its frame.
   const frame = (text, which, frameTitle) => (String(text ?? '').trim()
-    ? h(SiteFrame,{...siteFrameProps(text,frameTitle,folder ? {path:at?.path ?? SITE_HOME, search:at?.search ?? '', hash:at?.hash ?? '', readOnly:false, ...(live.asks.length ? {nonce:nonces.current.nonce} : {})} : null,which === 'view' ? startAt : null), frameRef,
+    ? h(SiteFrame,{...siteFrameProps(text,frameTitle,folder ? {path:at?.path ?? SITE_HOME, search:at?.search ?? '', ...(which === 'view' && startAt.hash ? {hash:startAt.hash, kept:true} : {hash:at?.hash ?? ''}), readOnly:false, ...(live.asks.length ? {nonce:nonces.current.nonce} : {})} : null,which === 'view' ? startAt.y : null), frameRef,
         key:folder ? frameId : `${which}:${frameKey}:${which === 'view' ? (past?.version ?? 'head') : ''}`, className:'wb-site__frame',
         style:pageColor(text) ? {...frameStyle, background:pageColor(text)} : frameStyle, 'data-site-frame':which})
     : h('p',{className:'wb-site__state'},'This site is empty.'));
@@ -449,7 +497,9 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
         'data-site-editor':'', onChange:event => setDraft(event.target.value)}),
       stage(frame(previewText ?? codeText,'code',`Preview of ${title}`),'code'));
   } else {
-    body = stage(frame(at ? at.text : showing,'view',title),'view');
+    body = stage([frame(at ? at.text : showing,'view',title),
+      pastVersion === null && h(DraftLayers,{key:'drafts', drafts, drive, fileId, title, frameStyle, viewport,
+        actions:{ask:text => say(app.host,text), open:url => void app.ctx?.os?.openExternal?.(url)}})],'view');
   }
 
   return h('div',{ref:root, className:'wb-site', 'data-site-view':fileId, 'data-head':headVersion, 'data-mode':mode, 'data-viewport':viewport, 'data-in-tab':inTab ? '' : undefined, onKeyDown:key},
@@ -458,21 +508,27 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
       h('div',{className:'wb-site__lead'},
         !inTab && h(IconButton,{icon:'back', label:'Back to Sites', 'data-site-back':'', onClick:back}),
         h(SiteTitle,{key:title, title, canRename:canWrite && !dirty, onRename:next => void rename(next)}),
-        h('span',{className:'wb-site__meta', 'data-site-status':'', 'data-current':refreshed && !dirty && !saving && past?.phase !== 'ready' ? '' : undefined,
+        drafting ? h('span',{className:'wb-site__draft', 'data-site-draft':'', title:'Hermes is still working on it. Nothing done here is saved until it is published.'},beforeNow ? 'Before' : 'Draft')
+        : h('span',{className:'wb-site__meta', 'data-site-status':'', 'data-current':refreshed && !dirty && !saving && past?.phase !== 'ready' ? '' : undefined,
           title:refreshed?.title},refreshed && !dirty && !saving && past?.phase !== 'ready' ? h('span',{'data-site-refreshed':refreshed.bad ? 'bad' : 'ok'},refreshed.text) : status),
-        refreshed?.newer && h('button',{type:'button', className:'wb-btn wb-site__newer', 'data-site-newer':'', onClick:() => setFrameKey(n => n + 1)},'Show new data')),
+        onPage && held && h('button',{type:'button', className:'wb-btn wb-site__offer', 'data-site-show-new':'', title:'It takes the place of this page, and of what is typed in it', onClick:() => void look.current(true)},'Show new version'),
+        onPage && !held && drafts.now.waiting && h('button',{type:'button', className:'wb-btn wb-site__offer', 'data-site-show-draft':'', onClick:() => drafts.show()},'Show draft'),
+        !drafting && refreshed?.newer && h('button',{type:'button', className:'wb-btn wb-site__newer', 'data-site-newer':'', onClick:() => setFrameKey(n => n + 1)},'Show new data')),
       h('div',{className:'wb-site__mid'},
         h(Segmented,{label:'Show', data:'data-site-mode', value:mode, onPick:pickMode, options:[{id:'preview', label:'Preview'},{id:'code', label:'Code'}]}),
         h(Segmented,{label:'Width', data:'data-site-width', value:viewport, onPick:pickViewport,
           options:VIEWPORTS.map(row => ({id:row.id, label:row.label, title:row.width ? `${row.label}, ${row.width} px wide` : 'Full width'}))})),
       h('div',{className:'wb-site__acts'},
-        at && h(IconButton,{icon:'back', label:'Previous page', title:'Previous page of this site', 'data-site-page-back':'', onClick:() => setTrail(list => list.slice(0,-1))}),
+        (drafting ? drafts.now.shown.trail.length > 0 : at) && h(IconButton,{icon:'back', label:'Previous page', title:'Previous page of this site', 'data-site-page-back':'', onClick:() => (drafting ? drafts.back() : setTrail(list => list.slice(0,-1)))}),
         dirty && canWrite && h('button',{type:'button', className:'wb-btn wb-site__discard', disabled:saving, onClick:() => setDraft(null)},'Discard'),
         dirty && canWrite && h('button',{type:'button', className:'wb-btn wb-btn--go wb-site__save', disabled:saving, 'data-site-save':'', onClick:() => void save()},saving ? 'Saving…' : 'Save'),
         !dirty && canDraftInChat(app.host) && h('button',{type:'button', className:'wb-btn wb-site__edit', title:inPanel ? 'Say what to change, in this chat (nothing is sent)' : 'Say what to change in a new chat (nothing is sent)', 'data-site-edit':'', 'aria-label':'Edit with Hermes', onClick:() => void editWithHermes()},'Edit',h('span',{className:'wb-site__edit-who'},' with Hermes')),
+        drafting && h(IconButton,{icon:'before', label:'Hold to see it before', 'data-site-before':'', 'aria-pressed':beforeNow,
+          onPointerDown:event => { event.currentTarget.setPointerCapture(event.pointerId); hold(true) }, onPointerUp:() => hold(false), onPointerCancel:() => hold(false), onBlur:() => hold(false),
+          onKeyDown:holdKey(true), onKeyUp:holdKey(false), onContextMenu:event => event.preventDefault()}),
         canPoint && h(IconButton,{icon:'point', label:'Point', title:'Point at what should change', ref:pointButton, 'aria-pressed':pointing, 'data-site-point':'', onClick:() => setPointing(on => !on)}),
         live.asks.length > 0 && h(IconButton,{icon:'link', label:live.allowed ? 'What this site can read' : 'This site asks to read your accounts', 'aria-pressed':liveOpen, 'data-site-live-toggle':'', onClick:() => setLiveOpen(open => !open)}),
-        h(IconButton,{icon:'retry', label:'Reload', title:'Reload the page', 'data-site-reload':'', onClick:() => setFrameKey(n => n + 1)}),
+        h(IconButton,{icon:'retry', label:'Reload', title:'Reload the page', 'data-site-reload':'', onClick:() => { drafts.drop(); setFrameKey(n => n + 1) }}),
         canTab && h(IconButton,{icon:'open', label:'Open in tab', title:'Open in its own tab', className:'wb-site__act--tab', 'data-site-tab':'', onClick:() => app.siteTabs.open({file:fileId, title})}),
         canBeside && h(IconButton,{icon:'beside', label:'Open in the side panel', title:'Open beside the chat', 'data-site-beside':'', onClick:() => void beside()}),
         inPanel && app.openFull && h(IconButton,{icon:'open', label:'Open full size', title:'Open full size', 'data-site-full':'', onClick:async () => { if (!dirty || await save()) app.openFull(title) }}),
@@ -487,6 +543,8 @@ export function SiteView({fileId, rev = null, seed = null, inTab:ownTab = false}
     // The same, where the bar has no room for it.
     (refreshed?.bad || refreshed?.newer) && past?.phase !== 'ready' && h('div',{className:'wb-site__strip wb-site__stale', 'data-site-stale':'', title:refreshed.title},
       h('span',null,refreshed.text),refreshed.newer && h('button',{type:'button', className:'wb-btn', onClick:() => setFrameKey(n => n + 1)},'Show new data')),
+    drafting && drafts.now.refused && h('div',{className:'wb-site__strip', role:'status', 'data-site-not-saved':''},h('span',null,NOT_SAVED),
+      h('button',{type:'button', className:'wb-btn', onClick:() => drafts.leave()},'Show published')),
     notice && h('p',{className:'wb-site__strip wb-site__note', role:notice.tone === 'alert' ? 'alert' : 'status', 'data-site-notice':''},notice.text),
 
     liveOpen && live.asks.length > 0 && h(LivePanel,{title, live, busy:deciding || app.readOnly, onAllow:() => void decide(true), onStop:() => void decide(false), onLater:() => setLiveOpen(false),

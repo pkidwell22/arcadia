@@ -18,6 +18,14 @@
 function siteScript(page) {
   const waiting = new Map(), urls = new Map(), channel = new MessageChannel(), port = channel.port1;
   let next = 0, rev = null, saving = Promise.resolve(), fresh = null, heard = null;
+  // A draft (site-draft.mjs) says once whether it drew: an error, a file that is not there or an empty page is a step
+  // that is not finished. What the host refuses in a draft (read_only) is not the page's mistake.
+  const sheets = [];
+  let broken = false;
+  if (page.draft) {
+    window.addEventListener('error',() => { broken = true });
+    window.addEventListener('unhandledrejection',event => { if (event.reason?.code !== 'read_only') broken = true });
+  }
   port.onmessage = ({data}) => {
     if (data?.audio) { if (heard) heard(data.audio); return }
     if (data?.refreshed) { urls.clear(); if (fresh) fresh(); return }
@@ -79,7 +87,7 @@ function siteScript(page) {
     if (el.matches('img[src],video[src],audio[src],source[src]')) {
       const value = el.getAttribute('src');
       if (relative(value)) url(resolve(value)).then(made => { if (el.getAttribute('src') === value) el.src = made },() => {});
-    } else if (el.matches('link[rel~=stylesheet][href]') && relative(el.getAttribute('href'))) style(resolve(el.getAttribute('href')),el).catch(() => {});
+    } else if (el.matches('link[rel~=stylesheet][href]') && relative(el.getAttribute('href'))) sheets.push(style(resolve(el.getAttribute('href')),el).catch(() => { broken = true }));
   };
   const all = 'img[src],video[src],audio[src],source[src],link[rel~=stylesheet][href]';
   new MutationObserver(rows => {
@@ -89,8 +97,12 @@ function siteScript(page) {
     }
   }).observe(document,{subtree:true, childList:true, attributes:true, attributeFilter:['src']});
   document.addEventListener('DOMContentLoaded',async () => {
-    for (const el of document.querySelectorAll('script[src]')) if (relative(el.getAttribute('src'))) await run(resolve(el.getAttribute('src')),el.type).catch(() => {});
-    if (page.hash) document.getElementById(page.hash.slice(1))?.scrollIntoView();
+    for (const el of document.querySelectorAll('script[src]')) if (relative(el.getAttribute('src'))) await run(resolve(el.getAttribute('src')),el.type).catch(() => { broken = true });
+    if (page.draft) void Promise.all(sheets).then(() => setTimeout(() => {
+      const empty = !document.body?.innerText.trim() && !document.body?.querySelector('img,svg,canvas,video');
+      parent.postMessage({hermesDraft:broken || empty ? 'broken' : 'ready'},'*');
+    },250));
+    if (page.hash && !page.kept) document.getElementById(page.hash.slice(1))?.scrollIntoView();
   });
   document.addEventListener('click',event => {
     const link = event.target.closest?.('a[href]');
@@ -109,5 +121,6 @@ function siteScript(page) {
   window.parent.postMessage({hermesSite:1},'*',[channel.port2]);
 }
 
-// The <script> for one page of a site. page: {path, search, hash, readOnly}. JSON in a script must not be able to end it.
+// The <script> for one page of a site. page: {path, search, hash, readOnly}, and kept: the hash is where the page was, its
+// scroll place is given besides; draft: it is a draft and tells its host how it went. JSON in a script must not be able to end it.
 export const siteTag = page => `<script>(${siteScript.toString()})(${JSON.stringify(page).replace(/</g,'\\u003c')})</script>`;

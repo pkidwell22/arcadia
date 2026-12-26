@@ -285,7 +285,10 @@ export function createDriveApi(api) {
     deleteFile:fileId => afterWrite(api.del(`/drive/files/${enc(fileId)}`)),
     // The folder a site's page belongs to (site-broker.mjs), or null. Its files and saved state are never cached here.
     site:fileId => cachedGet('site:' + String(fileId),false,() => api.get(`/drive/files/${enc(fileId)}/site`)).then(out => out?.site ?? null),
-    siteRead:(fileId, path) => api.post(`/drive/files/${enc(fileId)}/site/read`,{path}),
+    // draft: from the folder Hermes is changing, not from what is published. siteDraft → {release, stamp}: the release that is
+    // published, and a stamp of that folder when it differs, else null. Never cached.
+    siteRead:(fileId, path, draft = false) => api.post(`/drive/files/${enc(fileId)}/site/read`,draft ? {path, draft:true} : {path}),
+    siteDraft:fileId => api.get(`/drive/files/${enc(fileId)}/site/draft`),
     // Data of the owner's accounts for a site (dashboard/sites_live.py). Never cached here.
     siteLive:fileId => api.get(`/drive/files/${enc(fileId)}/site/live`),
     siteLiveDecide:(fileId, hash, allow) => api.put(`/drive/files/${enc(fileId)}/site/live`,{hash, allow}),

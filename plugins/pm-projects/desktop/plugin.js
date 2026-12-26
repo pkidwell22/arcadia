@@ -1,5 +1,5 @@
 // src/index.mjs
-import { createElement as h9, useCallback as useCallback4, useEffect as useEffect8, useRef as useRef6, useState as useState7 } from "react";
+import { createElement as h10, useCallback as useCallback4, useEffect as useEffect9, useRef as useRef7, useState as useState7 } from "react";
 import { PALETTE_AREA, host as host2, useValue } from "@hermes/plugin-sdk";
 
 // src/logic.mjs
@@ -351,31 +351,279 @@ function Wall({ ctx, rows, open }) {
 }
 
 // src/create.mjs
-import { createElement as h2, useEffect as useEffect2, useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState2 } from "react";
+import { createElement as h3, useEffect as useEffect3, useLayoutEffect as useLayoutEffect3, useRef as useRef3, useState as useState2 } from "react";
+
+// src/wheel.mjs
+import { createElement as h2, useEffect as useEffect2, useImperativeHandle, useLayoutEffect as useLayoutEffect2, useRef as useRef2 } from "react";
+
+// src/wheel-logic.mjs
+var mod = (n, count2) => (n % count2 + count2) % count2;
+var offset = (i, at, count2) => mod(i - at + count2 / 2, count2) - count2 / 2;
+var nearest = (i, from, count2) => from + offset(i, from, count2);
+var settleAt = (goal, from) => {
+  const to = Math.round(goal);
+  return to === from && Math.abs(goal - from) > 0.15 ? from + Math.sign(goal - from) : to;
+};
+var between = (low, x, high) => Math.max(low, Math.min(high, x));
+var smooth = (t) => t * t * (3 - 2 * t);
+var mix = (a, b, t) => a + (b - a) * t;
+function stageOf(wide, high) {
+  const lane = Math.round(between(84, wide * 0.135, 230)), left = Math.round(Math.max(24, Math.min(96, wide * 0.06)));
+  const width = Math.round(Math.max(250, Math.min(1080, wide - left - lane, Math.max(430, (high - 372) / 0.449))));
+  return { width, shift: Math.max(0, lane - (wide - width) / 2) };
+}
+function wheelOf({ wide, free, middle }) {
+  const size = between(62, free * 0.42, 138), reach = Math.max(size * 1.6, Math.min(middle - 118, 430)), depth = Math.max(size * 0.6, Math.min(free - size * 0.62, reach * 0.74)), r = (reach * reach + depth * depth) / (2 * depth);
+  return { size, r, x: wide - depth + r, y: middle, step: size * 1.14 / r };
+}
+var onRim = (tall, size) => tall < 1 ? size * 1.06 : size * 1.1 / tall;
+function placeOf(d, wheel, stage, tall, out) {
+  const angle = d * wheel.step, t = Math.abs(d) < 1 ? smooth(1 - Math.abs(d)) * out : 0, light = between(0, 0.9 - 0.6 * angle * angle, 1);
+  return {
+    x: mix(wheel.x - wheel.r * Math.cos(angle), stage.x, t),
+    y: mix(wheel.y + wheel.r * Math.sin(angle), stage.y, t),
+    turn: -angle * (1 - t),
+    scale: mix(onRim(tall, wheel.size) / stage.width, 1, t),
+    light: mix(light, 1, t),
+    hidden: Math.abs(angle) > 1.5
+  };
+}
+function turn({ at, speed, out }, goal, pull, seconds) {
+  for (let left = Math.min(seconds, 0.064); left > 1e-6; left -= 8e-3) {
+    const dt = Math.min(left, 8e-3);
+    speed += (pull * pull * (goal - at) - 2 * pull * speed) * dt;
+    at += speed * dt;
+    out += (between(0, 1.1 - Math.abs(speed) / 5, 1) - out) * Math.min(1, dt * 11);
+  }
+  return Math.abs(goal - at) < 8e-4 && Math.abs(speed) < 4e-3 && out > 0.999 ? { at: goal, speed: 0, out: 1, still: true } : { at, speed, out, still: false };
+}
+function scrolled(e) {
+  const by = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? "Y" : "X", delta = e["delta" + by], raw = e["wheelDelta" + by] ?? 0;
+  if (e.deltaMode || raw && raw % 120 === 0 && Math.abs(raw + 3 * delta) > 1) return Math.sign(delta);
+  return delta / 100;
+}
+
+// src/wheel.mjs
+var HAND = 13;
+var ITSELF = 4.5;
+var LEAD = 4;
+var calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function Wheel({ list, api: api2, width, height, now, front, chosen, disabled }) {
+  const root = useRef2(null), grip = useRef2(null), rim = useRef2(null), pictures = useRef2([]), box = useRef2(null), says = useRef2({});
+  says.current = { front, chosen, disabled };
+  const s = useRef2({ at: 0, speed: 0, out: 1, goal: 0, rest: 0, pull: ITSELF, shown: false, last: -1, frame: 0, time: 0, over: null, idle: 0, held: null }).current, count2 = list.length;
+  const draw = () => {
+    if (!box.current || !s.shown) return;
+    const { wheel, stage } = box.current;
+    list.forEach((f, i2) => {
+      const node = pictures.current[i2], d = offset(i2, s.at, count2), to = stage[i2], p = placeOf(d, wheel, to, f.tall, s.out);
+      if (!node) return;
+      node.style.visibility = p.hidden ? "hidden" : "visible";
+      if (p.hidden) return;
+      node.style.transform = `translate(${(p.x - to.width / 2).toFixed(2)}px,${(p.y - to.height / 2).toFixed(2)}px) rotate(${p.turn.toFixed(4)}rad) scale(${p.scale.toFixed(4)})`;
+      node.style.filter = p.light > 0.995 ? "none" : `brightness(${(s.over === i2 ? Math.max(p.light, 0.95) : p.light).toFixed(3)})`;
+      node.style.zIndex = 40 - Math.round(Math.abs(d) * 2);
+    });
+    const first = mod(Math.round(s.at), count2);
+    if (first !== s.last) {
+      s.last = first;
+      says.current.front(list[first].id);
+    }
+  };
+  const go = () => {
+    if (calm()) {
+      Object.assign(s, { at: Math.round(s.goal), speed: 0, out: 1 });
+      return draw();
+    }
+    if (s.frame) return;
+    s.time = performance.now();
+    root.current.dataset.turning = "";
+    const tick = (time) => {
+      if (!root.current) return;
+      const next = s.held ? { ...turn(s, s.goal, 40, (time - s.time) / 1e3), still: false } : turn(s, s.goal, s.pull, (time - s.time) / 1e3);
+      s.time = time;
+      Object.assign(s, { at: next.at, speed: next.speed, out: next.out });
+      draw();
+      if (next.still && !s.idle) {
+        s.frame = 0;
+        delete root.current.dataset.turning;
+      } else s.frame = requestAnimationFrame(tick);
+    };
+    s.frame = requestAnimationFrame(tick);
+  };
+  const rest = (to) => {
+    clearTimeout(s.idle);
+    s.idle = 0;
+    s.goal = s.rest = to;
+    says.current.chosen(list[mod(to, count2)].id, true);
+    go();
+  };
+  const push = (by) => {
+    s.pull = HAND;
+    s.goal += by;
+    clearTimeout(s.idle);
+    s.idle = setTimeout(() => rest(settleAt(s.goal, s.rest)), 130);
+    go();
+  };
+  const ready = () => s.shown && !says.current.disabled;
+  useImperativeHandle(api2, () => ({ show(id) {
+    const i2 = list.findIndex((f) => f.id === id);
+    if (i2 < 0) return;
+    if (!s.shown) {
+      s.shown = true;
+      s.at = calm() ? i2 : i2 - LEAD;
+      s.out = calm() ? 1 : 0;
+      root.current.dataset.shown = "";
+    }
+    s.pull = ITSELF;
+    s.goal = s.rest = nearest(i2, Math.round(s.at), count2);
+    says.current.chosen(id, false);
+    go();
+  } }));
+  useLayoutEffect2(() => {
+    const place = root.current.parentElement, stage = place.querySelector(".pj-make__stage");
+    const read = () => {
+      const a = place.getBoundingClientRect(), b = stage.getBoundingClientRect(), left = b.left - a.left, top = b.top - a.top, scale = b.height / 560 * 1247;
+      const wheel = wheelOf({ wide: a.width, free: a.width - left - b.width, middle: top + b.height * 0.5 });
+      box.current = { wheel, stage: list.map((f) => {
+        const w = f.w * scale, t = w * f.tall;
+        return { width: w, height: t, x: left + f.x * b.width + w / 2, y: f.hangs ? top + t / 2 : top + b.height - t / 2 };
+      }) };
+      box.current.stage.forEach((to, i2) => {
+        const n = pictures.current[i2];
+        if (n) Object.assign(n.style, { width: to.width + "px", height: to.height + "px" });
+      });
+      const inner = wheel.r - wheel.size * 0.68;
+      Object.assign(rim.current.style, { width: 2 * inner + "px", height: 2 * inner + "px", left: wheel.x - inner + "px", top: wheel.y - inner + "px" });
+      Object.assign(grip.current.style, { left: left + b.width + 8 + "px", top: "84px", height: Math.max(0, 2 * wheel.y - 168) + "px" });
+      draw();
+    };
+    read();
+    const seen = new ResizeObserver(read);
+    seen.observe(place);
+    seen.observe(place.querySelector("form"));
+    return () => seen.disconnect();
+  }, [width, height]);
+  useEffect2(() => {
+    const place = root.current.parentElement, wheel = (e) => {
+      if (e.ctrlKey || !ready()) return;
+      const own2 = e.target.closest("textarea:not(.pj-make__name),ul"), scroller = place.closest(".pj");
+      if (own2 && own2.scrollHeight > own2.clientHeight + 1) return;
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 1 && !e.target.closest(".pj-make__stage,.pj-wheel")) return;
+      e.preventDefault();
+      const by = scrolled(e);
+      if (by) push(by);
+    };
+    place.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      place.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(s.frame);
+      clearTimeout(s.idle);
+    };
+  }, []);
+  const placeAt = (e) => {
+    const { wheel } = box.current, a = root.current.getBoundingClientRect();
+    return Math.atan2(e.clientY - a.top - wheel.y, wheel.x - (e.clientX - a.left)) / wheel.step;
+  };
+  const point = (e) => {
+    const i2 = e ? mod(Math.round(s.at) + Math.round(placeAt(e)), count2) : null;
+    if (i2 === s.over) return;
+    s.over = i2;
+    grip.current.title = i2 === null ? "" : `${list[i2].title}, ${list[i2].by}`;
+    draw();
+  };
+  const down = (e) => {
+    if (e.button || !ready()) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    clearTimeout(s.idle);
+    s.idle = 0;
+    s.goal = s.at;
+    s.held = { from: placeAt(e), at: s.at, moved: false, seen: [[e.timeStamp, s.at]] };
+  };
+  const move = (e) => {
+    if (!s.held) return ready() && point(e);
+    const by = s.held.from - placeAt(e);
+    if (!s.held.moved && Math.abs(by) < 0.08) return;
+    s.held.moved = true;
+    s.over = null;
+    s.goal = s.held.at + by;
+    s.held.seen = [...s.held.seen.filter(([t]) => e.timeStamp - t < 90), [e.timeStamp, s.goal]];
+    go();
+  };
+  const up = (e) => {
+    const held = s.held;
+    if (!held) return;
+    s.held = null;
+    s.pull = HAND;
+    if (e.type === "pointercancel" || !held.moved) return rest(Math.round(held.at) + (held.moved || e.type === "pointercancel" ? 0 : Math.round(held.from)));
+    const [[t, from]] = held.seen, rate = e.timeStamp - t > 8 ? (s.goal - from) / (e.timeStamp - t) * 1e3 : 0;
+    s.pull = Math.abs(rate) > 6 ? 6 : HAND;
+    rest(settleAt(s.goal + rate * 0.35, s.rest));
+  };
+  const key2 = (e) => {
+    const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 5, PageUp: -5 }[e.key];
+    if (!by || !ready()) return;
+    e.preventDefault();
+    s.pull = HAND;
+    rest(s.rest + by);
+  };
+  const i = list.findIndex((f) => f.id === now);
+  return h2(
+    "div",
+    { ref: root, className: "pj-wheel" },
+    h2("i", { ref: rim, className: "pj-wheel__rim" }),
+    list.map((f, n) => h2("img", { key: f.id, ref: (node) => {
+      pictures.current[n] = node;
+    }, className: "pj-wheel__one", "data-one": f.id, "data-hangs": f.hangs ? "" : void 0, src: f.src, alt: "", draggable: false, decoding: "async" })),
+    h2("div", {
+      ref: grip,
+      className: "pj-wheel__grip",
+      role: "slider",
+      tabIndex: 0,
+      "aria-label": "Painting",
+      "aria-orientation": "vertical",
+      "aria-valuemin": 1,
+      "aria-valuemax": count2,
+      "aria-valuenow": i + 1,
+      "aria-valuetext": i < 0 ? "" : `${list[i].title}, ${list[i].by}`,
+      "aria-disabled": disabled || void 0,
+      onPointerDown: down,
+      onPointerMove: move,
+      onPointerUp: up,
+      onPointerCancel: up,
+      onPointerLeave: () => !s.held && point(null),
+      onKeyDown: key2
+    })
+  );
+}
+
+// src/create.mjs
 var EMPTY = "New project";
 var PAUSE = 450;
 var BARE = { room: 0.66, pair: 0.66 };
-var stageWidth = (wide, high) => Math.round(Math.max(280, Math.min(1080, wide - 2 * Math.min(96, wide * 0.06), Math.max(430, (high - 330) / 0.449))));
 function useStage(root) {
-  const [width, setWidth] = useState2(() => stageWidth(window.innerWidth, window.innerHeight));
-  useLayoutEffect2(() => {
+  const [stage, setStage] = useState2(() => stageOf(window.innerWidth, window.innerHeight));
+  useLayoutEffect3(() => {
     const place = root.current.parentElement, read = () => {
-      if (place.clientWidth) setWidth(stageWidth(place.clientWidth, place.clientHeight));
+      if (place.clientWidth) setStage((was) => {
+        const is = stageOf(place.clientWidth, place.clientHeight);
+        return is.width === was.width && is.shift === was.shift ? was : is;
+      });
     };
     read();
     const seen = new ResizeObserver(read);
     seen.observe(place);
     return () => seen.disconnect();
   }, []);
-  return width;
+  return stage;
 }
-function Name({ name, setName, layout, submit, busy }) {
-  const field = useRef2(null), caret = useRef2(null), [raw, setRaw] = useState2(null), { lines: lines2, size, tops, height } = layout, rows = lines2.length;
-  useLayoutEffect2(() => {
+function Name({ name, setName, layout, eases, submit, busy }) {
+  const field = useRef3(null), caret = useRef3(null), [raw, setRaw] = useState2(null), { lines: lines2, size, tops, height } = layout, rows = lines2.length;
+  useLayoutEffect3(() => {
     if (caret.current && document.activeElement === field.current) field.current.setSelectionRange(...caret.current);
     caret.current = null;
   });
-  useEffect2(() => {
+  useEffect3(() => {
     field.current?.focus();
   }, []);
   const take = (el) => {
@@ -384,9 +632,10 @@ function Name({ name, setName, layout, submit, busy }) {
     setName(nameOf(el.value));
   };
   const top = tops[0] - 0.3 * size, tall = (0.9 * rows + 0.7) * size;
-  return h2("textarea", {
+  return h3("textarea", {
     ref: field,
     className: "pj-make__name",
+    "data-eases": eases ? "" : void 0,
     "aria-label": "Project name",
     placeholder: lines2.join("\n"),
     rows,
@@ -407,10 +656,15 @@ function Name({ name, setName, layout, submit, busy }) {
   });
 }
 function NewProject({ ctx, load, useAction: useAction2, Icon: Icon2, IconButton: IconButton3, Alert: Alert2, close, opened, pickFolders, suggestIdea }) {
-  const root = useRef2(null), width = useStage(root), [name, setName] = useState2(""), [idea, setIdea] = useState2(""), [folders, setFolders] = useState2([]), [projects, setProjects] = useState2(null), [figure, setFigure] = useState2(null), [thinking, setThinking] = useState2(false), act = useAction2();
-  const live = useRef2(true), painting = FRAGMENTS[figure], layout = fit(name.trim() || EMPTY, width, painting ?? BARE), scale = layout.height / 560 * 1247;
-  const best = () => name.trim() ? nextFigure(ctx.storage, projects ?? [], { name: name.trim(), description: aboutOf(idea) }, fragments_default) : null;
-  useEffect2(() => {
+  const root = useRef3(null), { width, shift } = useStage(root), [name, setName] = useState2(""), [idea, setIdea] = useState2(""), [folders, setFolders] = useState2([]), [projects, setProjects] = useState2(null), [figure, setFigure] = useState2(null), [passing, setPassing] = useState2(null), [thinking, setThinking] = useState2(false), act = useAction2();
+  const live = useRef3(true), wheel = useRef3(null), byHand = useRef3(false), made = useRef3(""), painting = FRAGMENTS[figure], layout = fit(name.trim() || EMPTY, width, painting ?? BARE), as = `${name}|${width}`;
+  const best = () => nextFigure(ctx.storage, projects ?? [], { name: name.trim(), description: aboutOf(idea) }, fragments_default);
+  const chosen = (id, hand) => {
+    if (hand) byHand.current = true;
+    made.current = as;
+    setFigure(id);
+  };
+  useEffect3(() => {
     live.current = true;
     load().then((list) => {
       if (live.current) setProjects(list);
@@ -421,16 +675,17 @@ function NewProject({ ctx, load, useAction: useAction2, Icon: Icon2, IconButton:
       live.current = false;
     };
   }, []);
-  useEffect2(() => {
-    if (!name.trim()) return void setFigure(null);
-    if (!projects) return;
-    const soon = setTimeout(() => setFigure(best()), PAUSE);
+  useEffect3(() => {
+    if (!projects || byHand.current) return;
+    const soon = setTimeout(() => {
+      if (!byHand.current) wheel.current?.show(best());
+    }, figure ? PAUSE : 0);
     return () => clearTimeout(soon);
   }, [name, idea, projects]);
   const ready = Boolean(name.trim()) && !act.busy;
   const make = () => ready && act.run(async () => {
-    const chosen = best(), { id } = await ctx.rest("/projects", { method: "POST", body: { name: name.trim(), folder: folders[0] ?? null, description: aboutOf(idea) } });
-    if (chosen && id !== HOME) chooseFigure(ctx.storage, { id }, chosen);
+    const picked = byHand.current ? figure : best(), { id } = await ctx.rest("/projects", { method: "POST", body: { name: name.trim(), folder: folders[0] ?? null, description: aboutOf(idea) } });
+    if (picked && id !== HOME) chooseFigure(ctx.storage, { id }, picked);
     const lost = [];
     for (const path of folders.slice(1)) await ctx.rest(`/projects/${encodeURIComponent(id)}/folders`, { method: "POST", body: { path } }).catch(() => lost.push(baseName(path)));
     await opened(id, idea.trim(), lost);
@@ -449,52 +704,53 @@ function NewProject({ ctx, load, useAction: useAction2, Icon: Icon2, IconButton:
       if (text) setIdea(text);
     }
   };
-  return h2(
+  return h3(
     "div",
     { ref: root, className: "pj-make", "data-figure": figure ?? void 0 },
-    h2("div", { className: "pj-make__drag" }),
-    h2(IconButton3, { icon: "close", label: "Close", onClick: close }),
-    h2(
+    h3("div", { className: "pj-make__drag" }),
+    h3(IconButton3, { icon: "close", label: "Close", onClick: close }),
+    h3(
       "form",
-      { style: { width }, "aria-busy": act.busy, onSubmit: (e) => {
+      { style: { width, left: -shift }, "aria-busy": act.busy, onSubmit: (e) => {
         e.preventDefault();
         make();
       } },
-      h2(
+      h3(
         "div",
         { className: "pj-make__stage", style: { height: layout.height } },
-        h2(Name, { name, setName, layout, submit: make, busy: act.busy }),
-        painting && h2("img", { key: figure, className: "pj-figure", src: painting.src, alt: "", draggable: false, style: { left: `${painting.x * 100}%`, width: painting.w * scale } }),
-        h2("i", { className: "pj-line" })
+        h3(Name, { name, setName, layout, eases: made.current === as, submit: make, busy: act.busy }),
+        h3("i", { className: "pj-line" })
       ),
-      h2(
+      h3(
         "div",
         { className: "pj-make__under" },
-        h2(
+        h3(
           "div",
           { className: "pj-box" },
-          h2("textarea", { "aria-label": "Idea", placeholder: "What is it about?", value: idea, disabled: act.busy, onChange: (e) => setIdea(e.target.value), onKeyDown: (e) => {
+          h3("textarea", { "aria-label": "Idea", placeholder: "What is it about?", value: idea, disabled: act.busy, onChange: (e) => setIdea(e.target.value), onKeyDown: (e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
               make();
             }
           } }),
-          suggestIdea && h2("div", { className: "pj-box__row" }, h2(IconButton3, { icon: "spark", label: thinking ? "Writing an idea" : "Write an idea for me", disabled: thinking || act.busy, "data-busy": thinking || void 0, onClick: suggest }))
+          suggestIdea && h3("div", { className: "pj-box__row" }, h3(IconButton3, { icon: "spark", label: thinking ? "Writing an idea" : "Write an idea for me", disabled: thinking || act.busy, "data-busy": thinking || void 0, onClick: suggest }))
         ),
-        h2(
+        h3(
           "div",
           { className: "pj-side" },
-          h2(
+          h3("section", null, h3("div", { className: "pj-head" }, h3("h2", { className: "pj-cap" }, h3("b", null, "Painting"), h3("span", null, FRAGMENTS[passing]?.title ?? "")))),
+          h3(
             "section",
             null,
-            h2("div", { className: "pj-head" }, h2("h2", { className: "pj-cap" }, h2("b", null, folders.length > 1 ? "Folders" : "Folder"), !folders.length && h2("span", null, "New, in Projects")), h2(IconButton3, { icon: "plus", label: "Add a folder", disabled: act.busy, onClick: pick })),
-            folders.length > 0 && h2("ul", null, folders.map((path) => h2("li", { key: path, className: "pj-item", title: path }, h2(Icon2, { name: "folder" }), h2("b", null, baseName(path)), h2(IconButton3, { icon: "close", label: `Leave out ${baseName(path)}`, disabled: act.busy, onClick: () => setFolders((have) => have.filter((p) => p !== path)) }))))
+            h3("div", { className: "pj-head" }, h3("h2", { className: "pj-cap" }, h3("b", null, folders.length > 1 ? "Folders" : "Folder"), !folders.length && h3("span", null, "New, in Projects")), h3(IconButton3, { icon: "plus", label: "Add a folder", disabled: act.busy, onClick: pick })),
+            folders.length > 0 && h3("ul", null, folders.map((path) => h3("li", { key: path, className: "pj-item", title: path }, h3(Icon2, { name: "folder" }), h3("b", null, baseName(path)), h3(IconButton3, { icon: "close", label: `Leave out ${baseName(path)}`, disabled: act.busy, onClick: () => setFolders((have) => have.filter((p) => p !== path)) }))))
           ),
-          h2(Alert2, null, act.error),
-          h2("button", { type: "submit", className: "pj-go", disabled: !ready }, h2("span", null, act.busy ? "Creating" : "Create"))
+          h3(Alert2, null, act.error),
+          h3("button", { type: "submit", className: "pj-go", disabled: !ready }, h3("span", null, act.busy ? "Creating" : "Create"))
         )
       )
-    )
+    ),
+    h3(Wheel, { list: fragments_default, api: wheel, width, height: layout.height, now: figure, front: setPassing, chosen, disabled: act.busy })
   );
 }
 
@@ -574,10 +830,10 @@ function installSidebar(navigate, adopt) {
 
 // src/models.mjs
 import { host } from "@hermes/plugin-sdk";
-import { createElement as h8, useEffect as useEffect7, useMemo as useMemo3 } from "react";
+import { createElement as h9, useEffect as useEffect8, useMemo as useMemo3 } from "react";
 
 // ../../workbench/desktop/src/model-picker.mjs
-import { Fragment, createElement as h4, memo, useCallback, useEffect as useEffect3, useId, useMemo, useReducer, useRef as useRef3, useState as useState3 } from "react";
+import { Fragment, createElement as h5, memo, useCallback, useEffect as useEffect4, useId, useMemo, useReducer, useRef as useRef4, useState as useState3 } from "react";
 
 // ../../workbench/desktop/src/bound.mjs
 var ASK_LIMIT = 16 * 1024;
@@ -693,11 +949,11 @@ function loadModels(api2, { fresh = false } = {}) {
 var forgetModels = () => lists.clear();
 
 // ../../workbench/desktop/src/icons.mjs
-import { createElement as h3 } from "react";
-var svg = (...children) => h3("svg", { viewBox: "0 0 20 20", "aria-hidden": "true", focusable: "false" }, ...children);
-var stroke = (d) => h3("path", { d, fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" });
+import { createElement as h4 } from "react";
+var svg = (...children) => h4("svg", { viewBox: "0 0 20 20", "aria-hidden": "true", focusable: "false" }, ...children);
+var stroke = (d) => h4("path", { d, fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" });
 var line = (...paths) => svg(...paths.map(stroke));
-var dot = (cx, cy, r = 1.05) => h3("circle", { cx, cy, r, fill: "currentColor" });
+var dot = (cx, cy, r = 1.05) => h4("circle", { cx, cy, r, fill: "currentColor" });
 var bullets = () => svg(...[5.5, 10, 14.5].map((y) => stroke(`M7.5 ${y}h9`)), ...[5.5, 10, 14.5].map((y) => dot(3.9, y)));
 var BUBBLE = "M10 3.5c3.85 0 6.75 2.45 6.75 5.65S13.85 14.8 10 14.8c-.8 0-1.6-.1-2.3-.32L4.4 16.2l.75-3.05c-1.2-1-1.9-2.4-1.9-4 0-3.2 2.9-5.65 6.75-5.65z";
 var ICONS = {
@@ -732,7 +988,7 @@ var ICONS = {
   // A link broken in two: take the attached document off the question (not a close mark).
   detach: () => line("M8.75 6l1.1-1.1a3 3 0 0 1 4.25 4.25L13 10.25", "M11.25 14l-1.1 1.1a3 3 0 0 1-4.25-4.25L7 9.75", "M3.5 3.5l1.75 1.75", "M16.5 16.5l-1.75-1.75"),
   pin: () => line("M7.75 3.5h4.5l-.75 4.5 2.75 2.75H5.75L8.5 8z", "M10 10.75v5.75"),
-  pinned: () => svg(h3("path", { d: "M7.75 3.5h4.5l-.75 4.5 2.75 2.75H5.75L8.5 8z", fill: "currentColor", stroke: "currentColor", strokeWidth: 1.5, strokeLinejoin: "round" }), stroke("M10 10.75v5.75")),
+  pinned: () => svg(h4("path", { d: "M7.75 3.5h4.5l-.75 4.5 2.75 2.75H5.75L8.5 8z", fill: "currentColor", stroke: "currentColor", strokeWidth: 1.5, strokeLinejoin: "round" }), stroke("M10 10.75v5.75")),
   move: () => line("M3.25 15.25V4.75h4.5l1.5 1.75h7.5v8.75z", "M7.5 11h5", "M10.75 8.75 13 11l-2.25 2.25"),
   copy: () => line("M12.75 5.6V5.25a1.75 1.75 0 0 0-1.75-1.75H5.25A1.75 1.75 0 0 0 3.5 5.25V11a1.75 1.75 0 0 0 1.75 1.75h.35", "M9 7.25h5.75A1.75 1.75 0 0 1 16.5 9v5.75a1.75 1.75 0 0 1-1.75 1.75H9a1.75 1.75 0 0 1-1.75-1.75V9A1.75 1.75 0 0 1 9 7.25z"),
   info: () => svg(stroke("M10 3.25a6.75 6.75 0 1 0 0 13.5 6.75 6.75 0 0 0 0-13.5z"), stroke("M10 9.25v4.5"), dot(10, 6.6, 0.95)),
@@ -741,6 +997,7 @@ var ICONS = {
   // An arrow on a corner of a frame: pointing at a part of a page.
   point: () => line("M8.25 8.25l8 3-3.4 1.6-1.6 3.4z", "M6.25 13.75h-2.5v-10h12.5v3.5"),
   // A window with its right side taken: the side panel.
+  before: () => svg(stroke("M3.25 4.25h13.5v11.5H3.25z"), h4("path", { d: "M10 4.25h6.75v11.5H10z", fill: "currentColor", stroke: "none" })),
   beside: () => svg(stroke("M3.25 4.25h13.5v11.5H3.25z"), stroke("M11.25 4.25v11.5")),
   open: () => line("M8.5 4.75H4.75v10.5h10.5V11.5", "M11.5 3.75h4.75V8.5", "M16 4l-6.5 6.5"),
   // Books: a marker pen over a stroke (keep a passage), a note with a folded corner (a written remark), and a
@@ -749,7 +1006,7 @@ var ICONS = {
   note: () => line("M9.75 4H5.25A1.75 1.75 0 0 0 3.5 5.75v9a1.75 1.75 0 0 0 1.75 1.75h9A1.75 1.75 0 0 0 16 14.75v-4.5", "M14.55 3.55a1.5 1.5 0 0 1 2.1 2.1l-6.1 6.1-2.8.7.7-2.8z"),
   notebook: () => line("M5.5 3.25h9.25a1 1 0 0 1 1 1v11.5a1 1 0 0 1-1 1H5.5z", "M8.25 3.25v13.5", "M3.75 6.5h3.25", "M3.75 10h3.25", "M3.75 13.5h3.25", "M10.75 7h2.5"),
   star: () => line("M10 3.25l2.05 4.15 4.6.67-3.32 3.24.78 4.58L10 13.73 5.89 15.89l.78-4.58L3.35 8.07l4.6-.67z"),
-  starred: () => svg(h3("path", { d: "M10 3.25l2.05 4.15 4.6.67-3.32 3.24.78 4.58L10 13.73 5.89 15.89l.78-4.58L3.35 8.07l4.6-.67z", fill: "currentColor", stroke: "currentColor", strokeWidth: 1.5, strokeLinejoin: "round" })),
+  starred: () => svg(h4("path", { d: "M10 3.25l2.05 4.15 4.6.67-3.32 3.24.78 4.58L10 13.73 5.89 15.89l.78-4.58L3.35 8.07l4.6-.67z", fill: "currentColor", stroke: "currentColor", strokeWidth: 1.5, strokeLinejoin: "round" })),
   folder: () => line("M3.25 4.5h4.75l1.5 1.75h7.25v8.25a1 1 0 0 1-1 1H4.25a1 1 0 0 1-1-1z"),
   file: () => line("M5.25 3.25h6.25l3.25 3.25v10.25H5.25z", "M11.25 3.25V6.75h3.5"),
   doc: () => line("M5.25 3.25h6.25l3.25 3.25v10.25H5.25z", "M11.25 3.25V6.75h3.5", "M7.5 10h5", "M7.5 13h3.5"),
@@ -778,15 +1035,15 @@ var modelName2 = (id) => {
     return id;
   }
 };
-var chevron = h4(
+var chevron = h5(
   "svg",
   { viewBox: "0 0 12 12", "aria-hidden": "true", focusable: "false" },
-  h4("path", { d: "M3 4.75 6 7.75l3-3", fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" })
+  h5("path", { d: "M3 4.75 6 7.75l3-3", fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" })
 );
-var star = (full) => h4("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, h4("path", { d: "M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.6l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z", fill: full ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" }));
+var star = (full) => h5("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, h5("path", { d: "M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.6l-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z", fill: full ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" }));
 var same = (row2, other) => Boolean(row2 && other && row2.provider === other.provider && row2.model === other.model);
 function useAskModel(api2, choosing) {
-  const [models, setModels] = useState3(null), [chosen, setChosen] = useState3(null), chosenRef = useRef3(null), picked = useRef3(null), live = useRef3(false);
+  const [models, setModels] = useState3(null), [chosen, setChosen] = useState3(null), chosenRef = useRef4(null), picked = useRef4(null), live = useRef4(false);
   chosenRef.current = chosen;
   const show = useCallback((list) => {
     if (live.current) {
@@ -794,7 +1051,7 @@ function useAskModel(api2, choosing) {
       setChosen(pickModel(list, picked.current));
     }
   }, []);
-  useEffect3(() => {
+  useEffect4(() => {
     if (!choosing) return;
     live.current = true;
     let settled2 = false;
@@ -824,7 +1081,7 @@ function useAskModel(api2, choosing) {
     picked.current = null;
     setChosen((now) => now ? pickModel(modelsRef.current, null) : now);
   }, []);
-  const modelsRef = useRef3(null);
+  const modelsRef = useRef4(null);
   modelsRef.current = models;
   const relist = useCallback(() => {
     if (!api2) return;
@@ -836,13 +1093,13 @@ function useAskModel(api2, choosing) {
 }
 var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled = false }) {
   const [open, setOpen] = useState3(false), [query, setQuery] = useState3(""), [only, setOnly] = useState3(null), [at, setAt] = useState3(0);
-  const [place, setPlace] = useState3(null), button = useRef3(null), panel = useRef3(null), search = useRef3(null), rows = useRef3(null), id = useId();
+  const [place, setPlace] = useState3(null), button = useRef4(null), panel = useRef4(null), search = useRef4(null), rows = useRef4(null), id = useId();
   const providers = useMemo(() => groupModels(list.models), [list.models]);
-  const [turn, redraw] = useReducer((n) => n + 1, 0);
-  const prefs = useMemo(() => modelPrefs(providers), [providers, turn, open]);
+  const [turn2, redraw] = useReducer((n) => n + 1, 0);
+  const prefs = useMemo(() => modelPrefs(providers), [providers, turn2, open]);
   const groups = useMemo(() => arrangeModels(providers, { query, only, name: modelName2, prefs, chosen }), [providers, query, only, prefs, chosen]);
   const flat = useMemo(() => groups.flatMap((group) => group.folded ? [] : group.models), [groups]);
-  useEffect3(() => open ? prefs.subscribe?.(redraw) : void 0, [open, prefs.subscribe]);
+  useEffect4(() => open ? prefs.subscribe?.(redraw) : void 0, [open, prefs.subscribe]);
   const marked = Math.min(at, flat.length - 1), option = (index2) => `${id}-o${index2}`;
   const measure2 = () => {
     const box = button.current.closest("[data-model-anchor],.wb-ask__box,.wb-ask__row").getBoundingClientRect(), above2 = box.top - 16, below = innerHeight - box.bottom - 16, down = above2 < 240 && below > above2;
@@ -860,12 +1117,12 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
     setOnly((now) => now === key2 ? null : key2);
     setAt(0);
   };
-  const railKey = (key2, label, face) => h4("button", { type: "button", key: key2, className: "wb-ask__railkey", "aria-label": label, "aria-pressed": only === key2, title: label, tabIndex: -1, onMouseDown: (event) => event.preventDefault(), onClick: () => press(key2) }, face);
+  const railKey = (key2, label, face) => h5("button", { type: "button", key: key2, className: "wb-ask__railkey", "aria-label": label, "aria-pressed": only === key2, title: label, tabIndex: -1, onMouseDown: (event) => event.preventDefault(), onClick: () => press(key2) }, face);
   const close = (focus = true) => {
     setOpen(false);
     if (focus) button.current?.focus();
   };
-  useEffect3(() => {
+  useEffect4(() => {
     if (!open) return;
     panel.current?.showPopover?.();
     search.current?.focus();
@@ -879,10 +1136,10 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
       window.removeEventListener("resize", measure2);
     };
   }, [open]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (open) rows.current?.querySelector("[data-marked]")?.scrollIntoView({ block: "nearest" });
   }, [open, marked, groups]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (disabled && open) close(false);
   }, [disabled]);
   const choose = (row2) => {
@@ -912,10 +1169,10 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== button.current) close(false);
   };
   let index = -1;
-  return h4(
+  return h5(
     "div",
     { className: "wb-ask__pick" },
-    h4(
+    h5(
       "button",
       {
         type: "button",
@@ -936,27 +1193,27 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
           }
         }
       },
-      h4("span", { className: "wb-ask__model-name" }, chosen ? modelName2(chosen.model) : "Model"),
+      h5("span", { className: "wb-ask__model-name" }, chosen ? modelName2(chosen.model) : "Model"),
       chevron
     ),
-    open && h4(
+    open && h5(
       "div",
       { className: "wb-ask__models", id, role: "dialog", "aria-label": "Model", ref: panel, onKeyDown: keys, onBlur: leave, "data-ask-models": "", popover: "manual", style: place, "data-slot": "model-picker-columns" },
-      h4(
+      h5(
         "div",
         { className: "wb-ask__rail", role: "toolbar", "aria-label": "Providers", "aria-orientation": "vertical" },
         railKey(FAVORITES, "Favorites", star(only === FAVORITES)),
-        h4("span", { className: "wb-ask__railrule", "aria-hidden": true }),
+        h5("span", { className: "wb-ask__railrule", "aria-hidden": true }),
         providers.map((group) => railKey(group.provider, group.providerName, monogram(group.providerName)))
       ),
-      h4(
+      h5(
         "div",
         { className: "wb-ask__catalog" },
-        h4(
+        h5(
           "label",
           { className: "wb-ask__find" },
           ICONS.search(),
-          h4("input", {
+          h5("input", {
             ref: search,
             type: "text",
             role: "combobox",
@@ -974,13 +1231,13 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
             }
           })
         ),
-        h4(
+        h5(
           "div",
           { className: "wb-ask__list", id: `${id}-l`, role: "listbox", "aria-label": "Models", ref: rows },
-          groups.map((group) => h4(
+          groups.map((group) => h5(
             "div",
             { role: "group", key: group.key, "aria-labelledby": `${id}-${group.key}`, className: "wb-ask__group", "data-ask-section": group.key },
-            group.favorites || query || only ? h4("div", { className: "wb-ask__provider", id: `${id}-${group.key}`, role: "presentation" }, group.label) : h4("button", {
+            group.favorites || query || only ? h5("div", { className: "wb-ask__provider", id: `${id}-${group.key}`, role: "presentation" }, group.label) : h5("button", {
               type: "button",
               className: "wb-ask__provider wb-ask__fold",
               id: `${id}-${group.key}`,
@@ -990,14 +1247,14 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
                 prefs.fold(group.key);
                 redraw();
               }
-            }, h4("span", null, group.label), chevron),
+            }, h5("span", null, group.label), chevron),
             !group.folded && group.models.map((row2, at2) => {
               const mine = index += 1, on = row2.used;
-              return h4(
+              return h5(
                 Fragment,
                 { key: `${row2.provider}/${row2.model}` },
-                group.favorites && new Set(group.models.map((x) => x.provider)).size > 1 && group.models[at2 - 1]?.provider !== row2.provider && h4("div", { className: "wb-ask__from", role: "presentation" }, row2.providerName),
-                h4(
+                group.favorites && new Set(group.models.map((x) => x.provider)).size > 1 && group.models[at2 - 1]?.provider !== row2.provider && h5("div", { className: "wb-ask__from", role: "presentation" }, row2.providerName),
+                h5(
                   "div",
                   {
                     role: "option",
@@ -1013,7 +1270,7 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
                     },
                     onClick: () => choose(list.models.find((other) => same(other, row2)) ?? row2)
                   },
-                  prefs.canStar && h4("button", {
+                  prefs.canStar && h5("button", {
                     type: "button",
                     className: "wb-ask__star",
                     tabIndex: -1,
@@ -1026,14 +1283,14 @@ var ModelPicker = memo(function ModelPicker2({ list, chosen, onChoose, disabled 
                       redraw();
                     }
                   }, star(row2.starred)),
-                  h4("span", { className: "wb-ask__option-name" }, modelName2(row2.model)),
-                  same(row2, list.default) && h4("span", { className: "wb-ask__main" }, "Main"),
+                  h5("span", { className: "wb-ask__option-name" }, modelName2(row2.model)),
+                  same(row2, list.default) && h5("span", { className: "wb-ask__main" }, "Main"),
                   on ? ICONS.done() : null
                 )
               );
             })
           )),
-          !groups.length && h4("p", { className: "wb-ask__none" }, only === FAVORITES && !query ? "No favorites yet. Star a model to keep it here." : "No models match.")
+          !groups.length && h5("p", { className: "wb-ask__none" }, only === FAVORITES && !query ? "No favorites yet. Star a model to keep it here." : "No models match.")
         )
       )
     )
@@ -1586,7 +1843,8 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
    Highlights are a quiet tint that reads as a mark on the black page, in one of four colours (amber, the default and
    every older highlight's; green; blue; rose), and never over a verse number (the number keeps its own look; the
    passage's offsets and quote are unchanged: the number is still in them). The text selection in the reading column
-   is a quiet cool tint, also clear of verse numbers. Verse numbers are buttons that select their verse. */
+   is a quiet cool tint, also clear of verse numbers; Arcadia draws its own, one white shape (installHighlightShape in
+   arcadia-theme). Verse numbers are buttons that select their verse. */
 .wb{--bk-amber:236 178 72;--bk-green:104 198 128;--bk-blue:104 158 240;--bk-rose:240 116 150}
 .bk-text{--bk-tint:rgb(var(--bk-amber) / .27);--bk-tint-strong:rgb(var(--bk-amber) / .4)}
 .bk-text ::highlight(bk-mark-green){background-color:rgb(var(--bk-green) / .26)}
@@ -1639,15 +1897,15 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
 `;
 
 // ../../workbench/desktop/src/books/bookcase.mjs
-import { createElement as h7, memo as memo2, useCallback as useCallback3, useEffect as useEffect6, useMemo as useMemo2, useState as useState6 } from "react";
+import { createElement as h8, memo as memo2, useCallback as useCallback3, useEffect as useEffect7, useMemo as useMemo2, useState as useState6 } from "react";
 
 // ../../workbench/desktop/src/ui.mjs
-import { createContext, createElement as h5, useCallback as useCallback2, useContext, useEffect as useEffect4, useId as useId2, useLayoutEffect as useLayoutEffect3, useRef as useRef4, useState as useState4 } from "react";
+import { createContext, createElement as h6, useCallback as useCallback2, useContext, useEffect as useEffect5, useId as useId2, useLayoutEffect as useLayoutEffect4, useRef as useRef5, useState as useState4 } from "react";
 var App = createContext(null);
 var useApp = () => useContext(App);
 
 // ../../workbench/desktop/src/books/blobs.mjs
-import { createElement as h6, useEffect as useEffect5, useRef as useRef5, useState as useState5 } from "react";
+import { createElement as h7, useEffect as useEffect6, useRef as useRef6, useState as useState5 } from "react";
 var SHA = /^[0-9a-f]{64}$/;
 var BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 var IMAGE_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "image/avif", "image/bmp"]);
@@ -1682,8 +1940,8 @@ function readBlob(api2, bookId, sha) {
   return job;
 }
 function useBlob(api2, bookId, sha, { eager = false } = {}) {
-  const ref = useRef5(null), [state, setState] = useState5({ url: null, failed: false }), [near, setNear] = useState5(eager);
-  useEffect5(() => {
+  const ref = useRef6(null), [state, setState] = useState5({ url: null, failed: false }), [near, setNear] = useState5(eager);
+  useEffect6(() => {
     if (near || !ref.current || typeof IntersectionObserver !== "function") {
       setNear(true);
       return;
@@ -1697,7 +1955,7 @@ function useBlob(api2, bookId, sha, { eager = false } = {}) {
     watch.observe(ref.current);
     return () => watch.disconnect();
   }, [near]);
-  useEffect5(() => {
+  useEffect6(() => {
     if (!near || !sha) return;
     let live = true;
     readBlob(api2, bookId, sha).then((url) => {
@@ -1793,9 +2051,9 @@ function hashOf(text) {
 var THIN = 32;
 var THICK = 104;
 function spineOf(book) {
-  const seed = hashOf(book.id), chars = Number(book.textChars), h10 = 236 + (seed >>> 8) % 47;
+  const seed = hashOf(book.id), chars = Number(book.textChars), h11 = 236 + (seed >>> 8) % 47;
   const w = Number.isFinite(chars) && chars > 0 ? Math.round(Math.min(THICK, Math.max(THIN, 19 + Math.sqrt(chars) * 0.035))) : 36 + seed % 21;
-  return { w, h: h10, deep: Math.round(h10 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
+  return { w, h: h11, deep: Math.round(h11 * 0.69), flatW: 176 + (seed >>> 16) % 25, flatH: Math.round(Math.min(44, Math.max(22, w * 0.62))) };
 }
 function fitTitle(text, along, across, max = 18, min = 11) {
   const length = [...String(text ?? "")].length, longest = Math.max(0, ...String(text ?? "").split(/\s+/).map((word) => [...word].length));
@@ -1828,7 +2086,7 @@ var readLabel = (book) => {
 // ../../workbench/desktop/src/books/bookcase.mjs
 function usePainting(files, id) {
   const [url, setUrl] = useState6(null);
-  useEffect6(() => {
+  useEffect7(() => {
     setUrl(null);
     if (!id || !files) return void 0;
     let live = true;
@@ -1861,14 +2119,14 @@ var Book = memo2(function Book2({ book, cover, flat, order, lean, gap, onShow, o
   const size = spineOf(book), { url, position } = useCoverPicture(book, cover), author = authorsText(book.authors), read = readLabel(book);
   const part = typeof book.progress === "number" && Number.isFinite(book.progress) ? Math.max(0, Math.min(1, book.progress)) : 0;
   const meter = `${Math.round((shelfState(book) === "finished" ? 1 : shelfState(book) === "unread" ? 0 : part) * 100)}%`;
-  const picture = url ? h7("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }) : null;
+  const picture = url ? h8("img", { src: url, alt: "", draggable: false, style: { objectPosition: position } }) : null;
   const title = spineTitle(book.title), reading = shelfState(book) === "reading", across = size.w - (reading ? 19 : 14);
   let name = flat ? "" : spineAuthor(book), set = flat ? fitTitle(title, size.flatW - 34, size.flatH - 6, 16) : fitTitle(title, size.h - 58 - (name ? 74 : 0), across);
   if (name && !set.fits) {
     name = "";
     set = fitTitle(title, size.h - 58, across);
   }
-  return h7(
+  return h8(
     "button",
     {
       type: "button",
@@ -1898,35 +2156,35 @@ var Book = memo2(function Book2({ book, cover, flat, order, lean, gap, onShow, o
       },
       onBlur: onRest
     },
-    h7(
+    h8(
       "span",
       { className: "bs-turn" },
-      h7(
+      h8(
         "span",
         { className: "bs-spine" },
         picture,
-        h7("span", { className: "bs-spine__shade", "aria-hidden": "true" }),
-        h7(
+        h8("span", { className: "bs-spine__shade", "aria-hidden": "true" }),
+        h8(
           "span",
           { className: "bs-spine__set", dir: "auto", "data-marked": reading ? "" : void 0 },
-          h7("span", { className: "bs-spine__title", style: { fontSize: `${set.size}px`, "--lines": set.lines } }, h7("span", null, title)),
-          name ? h7("span", { className: "bs-spine__author" }, h7("span", null, name)) : null
+          h8("span", { className: "bs-spine__title", style: { fontSize: `${set.size}px`, "--lines": set.lines } }, h8("span", null, title)),
+          name ? h8("span", { className: "bs-spine__author" }, h8("span", null, name)) : null
         ),
-        reading ? h7("span", { className: "bs-ribbon", "aria-hidden": "true", style: { "--read": part } }) : null
+        reading ? h8("span", { className: "bs-ribbon", "aria-hidden": "true", style: { "--read": part } }) : null
       ),
-      flat ? null : h7("span", { className: "bs-pages", "aria-hidden": "true" }),
-      h7(
+      flat ? null : h8("span", { className: "bs-pages", "aria-hidden": "true" }),
+      h8(
         "span",
         { className: "bs-cover" },
         picture,
-        h7("span", { className: "bs-cover__shade", "aria-hidden": "true" }),
-        h7(
+        h8("span", { className: "bs-cover__shade", "aria-hidden": "true" }),
+        h8(
           "span",
           { className: "bs-cover__text" },
-          author ? h7("span", { className: "bs-cover__author", dir: "auto" }, author) : null,
-          h7("span", { className: "bs-cover__title", dir: "auto" }, book.title),
-          h7("span", { className: "bs-meter", "aria-hidden": "true" }, h7("span", { style: { width: meter } })),
-          h7("span", { className: "bs-cover__read" }, read)
+          author ? h8("span", { className: "bs-cover__author", dir: "auto" }, author) : null,
+          h8("span", { className: "bs-cover__title", dir: "auto" }, book.title),
+          h8("span", { className: "bs-meter", "aria-hidden": "true" }, h8("span", { style: { width: meter } })),
+          h8("span", { className: "bs-cover__read" }, read)
         )
       )
     )
@@ -2593,9 +2851,12 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__bar .bk-icon:not(:hover,:focus-visible,[aria-pressed=true],[data-way-out]){color:color-mix(in srgb,var(--wb-ink) 80%,transparent)}
 .wb-site__acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 .wb-site__save{margin:0 6px 0 2px;padding:0 13px;height:26px;font-size:13.5px}
+.wb-site__draft{flex:none;padding-left:4px;font:400 14px/1 var(--wb-label);color:var(--wb-soft);white-space:nowrap}
+.wb-site__offer{flex:none;margin-left:6px;font-size:13.5px;white-space:nowrap}
+.wb-site .bk-icon[data-site-before]{touch-action:none;user-select:none;-webkit-user-select:none}
 .wb-site__discard{margin-right:10px;font-size:13.5px}
 .wb-site__edit{margin-right:8px;font-size:13.5px;line-height:18px;white-space:nowrap}
-@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) .wb-site__act--download{display:none}}
+@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point],[data-site-before]) .wb-site__act--download{display:none}}
 @container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is(.wb-site__act--download,.wb-site__act--chat,.wb-site__act--tab){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
 .wb-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--wb-line);border-radius:calc(8px * var(--pm-corner-k,1))}
 .wb-seg__opt{height:24px;padding:0 10px;border:0;border-radius:calc(6px * var(--pm-corner-k,1));background:none;font:400 13.5px/1 var(--wb-label);color:var(--wb-dim);white-space:nowrap;cursor:pointer}
@@ -2616,8 +2877,11 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__address{overflow-wrap:anywhere;max-height:9rem;overflow:auto;user-select:text}
 .wb-site__body{position:relative;display:flex;flex:1;min-height:0}
 .wb-site__stage{display:flex;justify-content:center;flex:1;min-width:0;min-height:0;overflow:auto;background:var(--wb-surface)}
+.wb-site__stage[data-stage=view]{position:relative}
+.wb-site__layer{position:absolute;inset:0;display:flex;justify-content:center;overflow:auto;background:var(--wb-surface);opacity:0;pointer-events:none}
+.wb-site__layer[data-seen]{opacity:1;pointer-events:auto}
 .wb-site__frame{display:block;flex:none;width:100%;max-width:none;height:100%;border:0;background:#fff;color-scheme:light}
-.wb-site__stage:not([data-viewport=full]) .wb-site__frame{box-shadow:0 0 0 1px var(--wb-line)}
+:is(.wb-site__stage,.wb-site__layer):not([data-viewport=full])>.wb-site__frame{box-shadow:0 0 0 1px var(--wb-line)}
 .wb-site__split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-width:0;min-height:0}
 .wb-site__code{display:block;width:100%;height:100%;margin:0;padding:14px 16px 3rem;border:0;border-right:1px solid var(--wb-line);background:none;color:var(--wb-ink);font:400 13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;resize:none;tab-size:2;caret-color:var(--wb-ink)}
 .wb .wb-site .wb-site__code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace!important;border-radius:0!important;background:none!important;box-shadow:none!important}
@@ -2715,12 +2979,12 @@ function modelsOf(out) {
 var api = { cacheKey: () => `projects ${host.state.connectionId?.get?.()} ${host.state.profile.get()}`, get: async () => modelsOf(await host.request("model.options", { explicit_only: true })) };
 function useProjectModel() {
   const { models, chosen, choose, relist } = useAskModel(api, true), main = models?.default;
-  useEffect7(() => {
+  useEffect8(() => {
     window.addEventListener("focus", relist);
     return () => window.removeEventListener("focus", relist);
   }, [relist]);
   const own2 = Boolean(chosen && !(main && main.provider === chosen.provider && main.model === chosen.model));
-  return { picked: own2 ? { model: chosen.model, provider: chosen.provider } : null, picker: useMemo3(() => models?.models.length && chosen ? h8("div", { className: "pj-model" }, h8(ModelPicker, { list: models, chosen, onChoose: choose })) : null, [models, chosen, choose]) };
+  return { picked: own2 ? { model: chosen.model, provider: chosen.provider } : null, picker: useMemo3(() => models?.models.length && chosen ? h9("div", { className: "pj-model" }, h9(ModelPicker, { list: models, chosen, onChoose: choose })) : null, [models, chosen, choose]) };
 }
 
 // src/style.mjs
@@ -2840,17 +3104,27 @@ textarea.pj-field{min-height:76px;max-height:50vh;resize:none;field-sizing:conte
 .pj-make__stage{position:relative;isolation:isolate}
 .pj .pj-make__name{position:absolute;display:block;width:calc(100% + .035em);margin:0;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;resize:none;overflow:hidden;white-space:pre;font-family:var(--pj-read)!important;font-weight:400!important;line-height:.9!important;letter-spacing:-.032em!important;color:#f5f5f5!important;caret-color:#f5f5f5;opacity:1!important}
 .pj .pj-make__name::placeholder{color:#3d3d3d!important;opacity:1}
+/* The painting wheel (wheel.mjs): mostly outside the page, at its right. Each picture is moved from the page's corner. */
+.pj-wheel{position:absolute;inset:0;z-index:1;overflow:clip;pointer-events:none}
+.pj-wheel>:is(img,i){opacity:0}.pj-wheel[data-shown]>:is(img,i){opacity:1}
+.pj-wheel__one{position:absolute;top:0;left:0;display:block;max-width:none;user-select:none;will-change:transform}
+.pj-wheel__one[data-hangs]{mask:linear-gradient(transparent,#000 17%)}
+.pj-wheel__rim{position:absolute;border:1px solid rgb(138 124 102);border-radius:50%;mask:linear-gradient(transparent 4%,rgb(0 0 0 / 60%) 30% 70%,transparent 96%)}
+.pj-wheel__grip{position:absolute;right:0;pointer-events:auto;touch-action:none;cursor:grab;-webkit-app-region:no-drag}.pj-wheel__grip:active{cursor:grabbing}
+.pj .pj-wheel__grip:focus-visible{outline:0}.pj-wheel:has(.pj-wheel__grip:focus-visible) .pj-wheel__rim{border-color:#f5f5f5}
 .pj-make__under{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 44px;margin-top:34px}
 @container (min-width:720px){.pj-make__under{grid-template-columns:minmax(0,1fr) minmax(230px,290px)}}
 .pj-make .pj-box{min-height:124px}.pj-make .pj-box textarea{flex:1;max-height:min(200px,24vh)}
 .pj-make .pj-box__row{justify-content:flex-start}.pj-make .pj-box__row .pj-icon{margin:0 0 -2px -5px}
 .pj-make .pj-side{display:flex;flex-direction:column}.pj-make .pj-alert{margin:-6px 0 18px}
-.pj-make .pj-head{min-height:40px;align-items:flex-start}.pj-make .pj-head h2{display:flex;align-items:baseline;gap:14px;color:var(--pj-soft)}.pj-make .pj-head h2 b{font-weight:400}.pj-make .pj-head .pj-icon{margin-top:-4.5px}.pj-make .pj-side>section{margin-bottom:22px}
+.pj-make .pj-head{min-height:40px;align-items:flex-start}.pj-make .pj-head h2{display:flex;align-items:baseline;gap:14px;color:var(--pj-soft)}.pj-make .pj-head h2 b{font-weight:400}.pj-make .pj-head .pj-icon{margin-top:-4.5px}.pj-make .pj-side>section{margin-bottom:22px}.pj-make .pj-side>section:has(+section){margin-bottom:12px}
 .pj-make .pj-side ul{list-style:none;max-height:92px;margin:0;padding:0 0 10px;overflow:auto;scrollbar-width:thin}
 .pj-make .pj-item .pj-icon{margin:0 -5px 0 auto}.pj-make .pj-item .pj-icon svg{translate:0 -2.5px}
 .pj .pj-go{align-self:flex-end;display:grid;place-items:center;height:36px;padding:0 19px;border-radius:calc(12px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);background:#f5f5f5;color:#000;font:400 15px/1 var(--pj-read);transition:background-color var(--motion-fast,120ms) ease-out,color var(--motion-fast,120ms) ease-out}
 .pj .pj-go span{text-box:trim-both cap alphabetic}.pj .pj-go:not(:disabled):hover{background:#fff}.pj .pj-go:disabled{opacity:1;background:#2a2a2b;color:#8f8f8f}
 @container (min-width:720px){.pj .pj-go{margin-top:auto}}
+@media(prefers-reduced-motion:no-preference){.pj-wheel>:is(img,i){transition:opacity .5s ease-out}
+.pj .pj-make__name[data-eases]{transition:font-size .42s cubic-bezier(.2,.7,.2,1),top .42s cubic-bezier(.2,.7,.2,1),left .42s cubic-bezier(.2,.7,.2,1),height .42s cubic-bezier(.2,.7,.2,1),padding .42s cubic-bezier(.2,.7,.2,1),clip-path .42s cubic-bezier(.2,.7,.2,1)!important}}
 @media(prefers-reduced-motion:no-preference){.pj-make [data-busy] svg{animation:pj-think 1.4s ease-in-out infinite}@keyframes pj-think{50%{opacity:.25}}}
 @media(prefers-reduced-motion:no-preference){.pj-in{animation:pj-in var(--motion-base,180ms) var(--motion-ease,ease-out)}@keyframes pj-in{from{opacity:0}}}
 /* The app and the theme set a face and a ring on every field; these are written on the page itself, so they take the page's. */
@@ -2888,9 +3162,9 @@ var PATHS = {
   pause: ["M6 4.500v7", "M10 4.500v7"],
   play: ["M5.500 4l6 4-6 4z"]
 };
-var Icon = ({ name }) => h9("svg", { viewBox: "0 0 16 16", "aria-hidden": true }, PATHS[name].map((d) => h9("path", { key: d, d })));
-var IconButton2 = ({ icon, label, ...props }) => h9("button", { type: "button", className: "pj-icon", title: label, "aria-label": label, ...props }, h9(Icon, { name: icon }));
-var Alert = ({ children }) => children ? h9("p", { className: "pj-alert", role: "alert" }, children) : null;
+var Icon = ({ name }) => h10("svg", { viewBox: "0 0 16 16", "aria-hidden": true }, PATHS[name].map((d) => h10("path", { key: d, d })));
+var IconButton2 = ({ icon, label, ...props }) => h10("button", { type: "button", className: "pj-icon", title: label, "aria-label": label, ...props }, h10(Icon, { name: icon }));
+var Alert = ({ children }) => children ? h10("p", { className: "pj-alert", role: "alert" }, children) : null;
 var enc = encodeURIComponent;
 var names = /* @__PURE__ */ new Map();
 var settled = async (ctx) => {
@@ -2902,7 +3176,7 @@ var settled = async (ctx) => {
 };
 function useRoute() {
   const [route2, setRoute] = useState7(() => parseRoute(window.location.hash));
-  useEffect8(() => {
+  useEffect9(() => {
     const on = () => {
       const next = parseRoute(window.location.hash);
       if (next) setRoute(next);
@@ -2913,8 +3187,8 @@ function useRoute() {
   return route2 ?? { view: "list" };
 }
 function useAction() {
-  const [busy, setBusy] = useState7(false), [error, setError] = useState7(""), live = useRef6(true);
-  useEffect8(() => {
+  const [busy, setBusy] = useState7(false), [error, setError] = useState7(""), live = useRef7(true);
+  useEffect9(() => {
     live.current = true;
     return () => {
       live.current = false;
@@ -2961,8 +3235,8 @@ function Composer({ ctx, project }) {
     setText(value);
     ctx.storage.set(key2, value);
   };
-  const field = useRef6(null);
-  useEffect8(() => {
+  const field = useRef7(null);
+  useEffect9(() => {
     const on = (e) => {
       if (e.detail?.id !== project.id) return;
       put(e.detail.text);
@@ -2978,29 +3252,29 @@ function Composer({ ctx, project }) {
       ctx.storage.set(key2, "");
     });
   };
-  return h9(
+  return h10(
     "div",
     null,
-    h9(
+    h10(
       "form",
       { className: "pj-box", "data-model-anchor": "", onSubmit: (e) => {
         e.preventDefault();
         send();
       } },
-      h9("textarea", { ref: field, value: text, rows: 1, "aria-label": hint, placeholder: hint, disabled: !ready, onChange: (e) => put(e.target.value), onKeyDown: (e) => {
+      h10("textarea", { ref: field, value: text, rows: 1, "aria-label": hint, placeholder: hint, disabled: !ready, onChange: (e) => put(e.target.value), onKeyDown: (e) => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();
           send();
         }
       } }),
-      h9("div", { className: "pj-box__row" }, picker ?? (model && h9("span", null, modelName(model))), h9("button", { type: "submit", className: "pj-send", title: "Send", "aria-label": "Send", disabled: busy || !text.trim() || !ready }, h9(Icon, { name: "send" })))
+      h10("div", { className: "pj-box__row" }, picker ?? (model && h10("span", null, modelName(model))), h10("button", { type: "submit", className: "pj-send", title: "Send", "aria-label": "Send", disabled: busy || !text.trim() || !ready }, h10(Icon, { name: "send" })))
     ),
-    h9(Alert, null, error || !ready && "This project has no folder yet. Add one under Context to start a chat here.")
+    h10(Alert, null, error || !ready && "This project has no folder yet. Add one under Context to start a chat here.")
   );
 }
 function Chats({ project }) {
   const [chats, setChats] = useState7(null), [shown, setShown] = useState7(8), { error, run } = useAction();
-  useEffect8(() => {
+  useEffect9(() => {
     let live = true;
     const load = () => {
       if (document.visibilityState !== "hidden") host2.request("projects.project_sessions", { project_id: project.id === HOME ? NO_PROJECT : project.id, session_limit: 2e3 }).then((a) => {
@@ -3016,18 +3290,18 @@ function Chats({ project }) {
       window.removeEventListener("focus", load);
     };
   }, [project.id]);
-  return h9(
+  return h10(
     "section",
     { className: "pj-chats", "aria-label": "Chats" },
-    h9("h2", { className: "pj-cap" }, "Chats"),
-    chats === "failed" ? h9("p", { className: "pj-none", style: { marginTop: 12 } }, "The chats could not be read.") : chats && !chats.length ? h9("p", { className: "pj-none", style: { marginTop: 12 } }, "No chats yet.") : chats && h9("ul", { className: "pj-list" }, chats.slice(0, shown).map((c) => h9("li", { key: c.id }, h9("button", { type: "button", className: "pj-row", onClick: () => run(() => openChat(c.id)) }, h9("b", null, c.title), h9("p", null, c.preview), h9("span", null, ago(c.at)))))),
-    Array.isArray(chats) && chats.length > shown && h9("p", { className: "pj-save" }, h9("button", { type: "button", onClick: () => setShown((n) => n + 20) }, "Show more")),
-    h9(Alert, null, error)
+    h10("h2", { className: "pj-cap" }, "Chats"),
+    chats === "failed" ? h10("p", { className: "pj-none", style: { marginTop: 12 } }, "The chats could not be read.") : chats && !chats.length ? h10("p", { className: "pj-none", style: { marginTop: 12 } }, "No chats yet.") : chats && h10("ul", { className: "pj-list" }, chats.slice(0, shown).map((c) => h10("li", { key: c.id }, h10("button", { type: "button", className: "pj-row", onClick: () => run(() => openChat(c.id)) }, h10("b", null, c.title), h10("p", null, c.preview), h10("span", null, ago(c.at)))))),
+    Array.isArray(chats) && chats.length > shown && h10("p", { className: "pj-save" }, h10("button", { type: "button", onClick: () => setShown((n) => n + 20) }, "Show more")),
+    h10(Alert, null, error)
   );
 }
 function Editor({ value, label, max, busy, error, onSave, onCancel, placeholder, save = "Save" }) {
   const [text, setText] = useState7(value), over = text.trim().length - max;
-  return h9(
+  return h10(
     "form",
     { onSubmit: (e) => {
       e.preventDefault();
@@ -3041,25 +3315,25 @@ function Editor({ value, label, max, busy, error, onSave, onCancel, placeholder,
         onSave(text);
       }
     } },
-    h9("textarea", { className: "pj-field", autoFocus: true, "aria-label": label, value: text, placeholder, onChange: (e) => setText(e.target.value) }),
-    h9("div", { className: "pj-save" }, h9("button", { type: "submit", disabled: busy || over > 0 }, save), h9("button", { type: "button", onClick: onCancel }, "Cancel"), text.length > max * 0.8 && h9("span", null, over > 0 ? `${over} too many` : `${-over} left`)),
-    h9(Alert, null, error)
+    h10("textarea", { className: "pj-field", autoFocus: true, "aria-label": label, value: text, placeholder, onChange: (e) => setText(e.target.value) }),
+    h10("div", { className: "pj-save" }, h10("button", { type: "submit", disabled: busy || over > 0 }, save), h10("button", { type: "button", onClick: onCancel }, "Cancel"), text.length > max * 0.8 && h10("span", null, over > 0 ? `${over} too many` : `${-over} left`)),
+    h10(Alert, null, error)
   );
 }
 function Section({ title, icon, label, open, onAct, summary, onOpen, children }) {
   const [wide, setWide] = useState7(false), shown = open || wide;
-  useEffect8(() => {
+  useEffect9(() => {
     if (open) setWide(true);
   }, [open]);
-  return h9("section", { "aria-label": title, "data-open": shown ? "" : void 0 }, h9(
+  return h10("section", { "aria-label": title, "data-open": shown ? "" : void 0 }, h10(
     "div",
     { className: "pj-head" },
-    h9("h2", { className: "pj-cap" }, h9("button", { type: "button", "aria-expanded": onOpen ? void 0 : shown, onClick: onOpen ?? (() => {
+    h10("h2", { className: "pj-cap" }, h10("button", { type: "button", "aria-expanded": onOpen ? void 0 : shown, onClick: onOpen ?? (() => {
       if (open) onAct();
       setWide(!shown);
-    }) }, title, h9("span", null, shown ? "" : summary))),
-    h9(IconButton2, { icon: open ? "close" : icon, label: open ? "Close" : label, "aria-expanded": open, onClick: onAct })
-  ), shown && h9("div", { className: "pj-open" }, children));
+    }) }, title, h10("span", null, shown ? "" : summary))),
+    h10(IconButton2, { icon: open ? "close" : icon, label: open ? "Close" : label, "aria-expanded": open, onClick: onAct })
+  ), shown && h10("div", { className: "pj-open" }, children));
 }
 var count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 function Instructions({ ctx, data, change }) {
@@ -3071,19 +3345,19 @@ function Instructions({ ctx, data, change }) {
       setEditing(false);
     }
   };
-  return h9(
+  return h10(
     Section,
     { title: "Instructions", icon: "edit", label: "Edit instructions", open: editing, summary: now.text.replace(/\s+/g, " ") || "None yet", onAct: () => {
       act.setError("");
       setEditing(!editing);
     } },
-    editing ? h9(Editor, { value: now.text, label: "Instructions", max: data.limits.instructions, busy: act.busy, error: act.error, onSave: save, onCancel: () => setEditing(false), placeholder: data.project.id === HOME ? "How should Hermes work outside your projects?" : "How should Hermes work in this project?" }) : now.text ? h9("p", { className: "pj-text", "data-clip": "" }, now.text) : h9("p", { className: "pj-none" }, data.project.id === HOME ? "Nothing yet. What you write here is read by every new chat outside a project." : "Nothing yet. What you write here is read by every new chat in this project."),
-    data.folderFile && h9("p", { className: "pj-quiet" }, `Chats also read ${data.folderFile} in the main folder.`)
+    editing ? h10(Editor, { value: now.text, label: "Instructions", max: data.limits.instructions, busy: act.busy, error: act.error, onSave: save, onCancel: () => setEditing(false), placeholder: data.project.id === HOME ? "How should Hermes work outside your projects?" : "How should Hermes work in this project?" }) : now.text ? h10("p", { className: "pj-text", "data-clip": "" }, now.text) : h10("p", { className: "pj-none" }, data.project.id === HOME ? "Nothing yet. What you write here is read by every new chat outside a project." : "Nothing yet. What you write here is read by every new chat in this project."),
+    data.folderFile && h10("p", { className: "pj-quiet" }, `Chats also read ${data.folderFile} in the main folder.`)
   );
 }
 function Picker({ ctx, data, change, done }) {
   const [items, setItems] = useState7(null), [q, setQ] = useState7(""), [typed, setTyped] = useState7(null), act = useAction(), at = `/projects/${data.project.id}`;
-  useEffect8(() => {
+  useEffect9(() => {
     let live = true;
     ctx.rest("/drive").then((a) => {
       if (live) setItems(a.items);
@@ -3115,7 +3389,7 @@ function Picker({ ctx, data, change, done }) {
     }
   };
   const has2 = new Set(data.files.map((f) => f.id)), found = (items ?? []).filter((i) => !has2.has(i.id) && i.title.toLowerCase().includes(q.trim().toLowerCase()));
-  return h9(
+  return h10(
     "div",
     { className: "pj-pick", onKeyDown: (e) => {
       if (e.key === "Escape") {
@@ -3123,45 +3397,45 @@ function Picker({ ctx, data, change, done }) {
         done();
       }
     } },
-    data.project.id === HOME ? null : typed === null ? h9("button", { type: "button", className: "pj-choice", disabled: act.busy, onClick: pick }, h9(Icon, { name: "folder" }), h9("span", null, "Add a folder\u2026")) : h9("form", { onSubmit: (e) => {
+    data.project.id === HOME ? null : typed === null ? h10("button", { type: "button", className: "pj-choice", disabled: act.busy, onClick: pick }, h10(Icon, { name: "folder" }), h10("span", null, "Add a folder\u2026")) : h10("form", { onSubmit: (e) => {
       e.preventDefault();
       addFolder(typed.trim());
-    } }, h9("input", { className: "pj-field", autoFocus: true, "aria-label": "Folder path", placeholder: "/path/to/folder", value: typed, onChange: (e) => setTyped(e.target.value) })),
-    h9("input", { className: "pj-field", autoFocus: true, type: "search", "aria-label": "Find an artifact", placeholder: "Find in Artifacts", value: q, onChange: (e) => setQ(e.target.value) }),
-    h9(
+    } }, h10("input", { className: "pj-field", autoFocus: true, "aria-label": "Folder path", placeholder: "/path/to/folder", value: typed, onChange: (e) => setTyped(e.target.value) })),
+    h10("input", { className: "pj-field", autoFocus: true, type: "search", "aria-label": "Find an artifact", placeholder: "Find in Artifacts", value: q, onChange: (e) => setQ(e.target.value) }),
+    h10(
       "div",
       { className: "pj-pick__list" },
-      found.map((i) => h9("button", { key: i.kind + i.id, type: "button", className: "pj-choice", disabled: act.busy, onClick: () => attach({ kind: i.kind, id: i.id, title: i.title }) }, h9(Icon, { name: "file" }), h9("span", null, i.title))),
-      items && !found.length && h9("p", { className: "pj-quiet" }, items.length ? "Nothing else in Artifacts matches." : "There are no artifacts to add.")
+      found.map((i) => h10("button", { key: i.kind + i.id, type: "button", className: "pj-choice", disabled: act.busy, onClick: () => attach({ kind: i.kind, id: i.id, title: i.title }) }, h10(Icon, { name: "file" }), h10("span", null, i.title))),
+      items && !found.length && h10("p", { className: "pj-quiet" }, items.length ? "Nothing else in Artifacts matches." : "There are no artifacts to add.")
     ),
-    h9(Alert, null, act.error)
+    h10(Alert, null, act.error)
   );
 }
 function Context({ ctx, data, change }) {
   const [adding, setAdding] = useState7(false), act = useAction(), at = `/projects/${data.project.id}`;
   const post = (path, body) => act.run(async () => change(await ctx.rest(at + path, { method: "POST", body })));
-  return h9(
+  return h10(
     Section,
     { title: "Context", icon: "plus", label: data.project.id === HOME ? "Add an artifact" : "Add a folder or artifact", open: adding, summary: [data.project.folders.length && count(data.project.folders.length, "folder"), data.files.length && count(data.files.length, "file")].filter(Boolean).join(", ") || "Nothing yet", onAct: () => setAdding(!adding) },
-    adding && h9(Picker, { ctx, data, change, done: () => setAdding(false) }),
-    data.project.folders.map((f) => h9(
+    adding && h10(Picker, { ctx, data, change, done: () => setAdding(false) }),
+    data.project.folders.map((f) => h10(
       "div",
       { key: f.path, className: "pj-item", title: f.path, "data-missing": f.exists ? void 0 : "" },
-      h9(Icon, { name: "folder" }),
-      h9("b", null, baseName(f.path)),
-      h9("span", { className: "pj-item__note" }, !f.exists ? "not found" : f.main ? "main folder" : "folder"),
-      !f.main && h9("div", { className: "pj-acts" }, h9(IconButton2, { icon: "close", label: `Take ${baseName(f.path)} off this project`, disabled: act.busy, onClick: () => post("/folders/remove", { path: f.path }) }))
+      h10(Icon, { name: "folder" }),
+      h10("b", null, baseName(f.path)),
+      h10("span", { className: "pj-item__note" }, !f.exists ? "not found" : f.main ? "main folder" : "folder"),
+      !f.main && h10("div", { className: "pj-acts" }, h10(IconButton2, { icon: "close", label: `Take ${baseName(f.path)} off this project`, disabled: act.busy, onClick: () => post("/folders/remove", { path: f.path }) }))
     )),
-    data.files.map((f) => h9(
+    data.files.map((f) => h10(
       "div",
       { key: f.kind + f.id, className: "pj-item", title: f.title },
-      h9(Icon, { name: "file" }),
-      h9("b", null, f.title),
-      h9("span", { className: "pj-item__note" }, "Artifacts"),
-      h9("div", { className: "pj-acts" }, h9(IconButton2, { icon: "close", label: `Take ${f.title} off this project`, disabled: act.busy, onClick: () => post("/files/remove", { kind: f.kind, id: f.id }) }))
+      h10(Icon, { name: "file" }),
+      h10("b", null, f.title),
+      h10("span", { className: "pj-item__note" }, "Artifacts"),
+      h10("div", { className: "pj-acts" }, h10(IconButton2, { icon: "close", label: `Take ${f.title} off this project`, disabled: act.busy, onClick: () => post("/files/remove", { kind: f.kind, id: f.id }) }))
     )),
-    data.project.id === HOME && !data.files.length && !adding && h9("p", { className: "pj-none" }, "No artifacts yet."),
-    h9(Alert, null, act.error)
+    data.project.id === HOME && !data.files.length && !adding && h10("p", { className: "pj-none" }, "No artifacts yet."),
+    h10(Alert, null, act.error)
   );
 }
 function Memory({ data }) {
@@ -3169,10 +3443,10 @@ function Memory({ data }) {
   if (data.general) {
     const all = data.general.flatMap((g) => g.entries);
     const open2 = () => host2.navigate(projectRoute(HOME, "notes"));
-    return h9(Section, { title: "Memory", icon: "open", label: "Open your general memory", summary: all[0] ?? "Nothing yet", onAct: open2, onOpen: open2 });
+    return h10(Section, { title: "Memory", icon: "open", label: "Open your general memory", summary: all[0] ?? "Nothing yet", onAct: open2, onOpen: open2 });
   }
   const open = () => host2.navigate(projectRoute(data.project.id, "notes"));
-  return h9(Section, { title: "Memory", icon: "open", label: "Open the notes", summary: n.length ? `${count(n.length, "note")}, ${lastAdded(Math.max(...n.map((x) => x.created_at)))}` : "Nothing yet", onAct: open, onOpen: open });
+  return h10(Section, { title: "Memory", icon: "open", label: "Open the notes", summary: n.length ? `${count(n.length, "note")}, ${lastAdded(Math.max(...n.map((x) => x.created_at)))}` : "Nothing yet", onAct: open, onOpen: open });
 }
 function JobForm({ ctx, data, change, done }) {
   const [f, setF] = useState7({ prompt: "", every: "week", day: "1", time: "08:00" }), act = useAction(), set = (key2) => (e) => setF({ ...f, [key2]: e.target.value }), schedule = cronOf(f);
@@ -3184,7 +3458,7 @@ function JobForm({ ctx, data, change, done }) {
       done();
     }
   };
-  return h9(
+  return h10(
     "form",
     { className: "pj-pick", onSubmit: save, onKeyDown: (e) => {
       if (e.key === "Escape") {
@@ -3192,45 +3466,45 @@ function JobForm({ ctx, data, change, done }) {
         done();
       }
     } },
-    h9("textarea", { className: "pj-field", autoFocus: true, "aria-label": "What to do", placeholder: "What should Hermes do?", value: f.prompt, onChange: set("prompt") }),
-    h9(
+    h10("textarea", { className: "pj-field", autoFocus: true, "aria-label": "What to do", placeholder: "What should Hermes do?", value: f.prompt, onChange: set("prompt") }),
+    h10(
       "div",
       { className: "pj-pair" },
-      h9("select", { className: "pj-field", "aria-label": "How often", value: f.every, onChange: set("every") }, h9("option", { value: "day" }, "Every day"), h9("option", { value: "weekday" }, "Weekdays"), h9("option", { value: "week" }, "Every week")),
-      f.every === "week" && h9("select", { className: "pj-field", "aria-label": "Day", value: f.day, onChange: set("day") }, DAYS.map((d, i) => h9("option", { key: d, value: String(i) }, d))),
-      h9("input", { className: "pj-field", type: "time", "aria-label": "Time", value: f.time, onChange: set("time") })
+      h10("select", { className: "pj-field", "aria-label": "How often", value: f.every, onChange: set("every") }, h10("option", { value: "day" }, "Every day"), h10("option", { value: "weekday" }, "Weekdays"), h10("option", { value: "week" }, "Every week")),
+      f.every === "week" && h10("select", { className: "pj-field", "aria-label": "Day", value: f.day, onChange: set("day") }, DAYS.map((d, i) => h10("option", { key: d, value: String(i) }, d))),
+      h10("input", { className: "pj-field", type: "time", "aria-label": "Time", value: f.time, onChange: set("time") })
     ),
-    h9("div", { className: "pj-save" }, h9("button", { type: "submit", disabled: act.busy || !f.prompt.trim() || !schedule }, "Schedule"), h9("button", { type: "button", onClick: done }, "Cancel")),
-    h9(Alert, null, act.error)
+    h10("div", { className: "pj-save" }, h10("button", { type: "submit", disabled: act.busy || !f.prompt.trim() || !schedule }, "Schedule"), h10("button", { type: "button", onClick: done }, "Cancel")),
+    h10(Alert, null, act.error)
   );
 }
 function Jobs({ ctx, data, change }) {
   const [adding, setAdding] = useState7(false), act = useAction();
   const go = (job, action) => act.run(async () => change(await ctx.rest(`/projects/${data.project.id}/jobs/${enc(job.job_id)}/${action}`, { method: "POST", body: {} })));
-  return h9(
+  return h10(
     Section,
     { title: "Scheduled", icon: "plus", label: "Schedule a job", open: adding, summary: data.jobs.length === 1 ? `${data.jobs[0].name || "Job"}, ${nextRun(data.jobs[0])}` : data.jobs.length ? count(data.jobs.length, "job") : data.jobsError || "Nothing yet", onAct: () => setAdding(!adding) },
-    adding && h9(JobForm, { ctx, data, change, done: () => setAdding(false) }),
+    adding && h10(JobForm, { ctx, data, change, done: () => setAdding(false) }),
     data.jobs.map((j) => {
       const paused = nextRun(j) === "Paused", name = j.name || j.prompt_preview || "Job";
-      return h9(
+      return h10(
         "div",
         { key: j.job_id, className: "pj-item", title: j.prompt_preview || name },
-        h9(Icon, { name: "clock" }),
-        h9("b", null, name),
-        h9("span", { className: "pj-item__note" }, nextRun(j)),
-        h9(
+        h10(Icon, { name: "clock" }),
+        h10("b", null, name),
+        h10("span", { className: "pj-item__note" }, nextRun(j)),
+        h10(
           "div",
           { className: "pj-acts" },
-          h9(IconButton2, { icon: paused ? "play" : "pause", label: `${paused ? "Resume" : "Pause"} ${name}`, disabled: act.busy, onClick: () => go(j, paused ? "resume" : "pause") }),
-          h9(IconButton2, { icon: "close", label: `Delete ${name}`, disabled: act.busy, onClick: () => {
+          h10(IconButton2, { icon: paused ? "play" : "pause", label: `${paused ? "Resume" : "Pause"} ${name}`, disabled: act.busy, onClick: () => go(j, paused ? "resume" : "pause") }),
+          h10(IconButton2, { icon: "close", label: `Delete ${name}`, disabled: act.busy, onClick: () => {
             if (window.confirm(`Delete the job "${name}"? This cannot be undone.`)) go(j, "remove");
           } })
         )
       );
     }),
-    !data.jobs.length && !adding && h9("p", { className: "pj-none" }, data.jobsError || "Nothing scheduled."),
-    h9(Alert, null, act.error)
+    !data.jobs.length && !adding && h10("p", { className: "pj-none" }, data.jobsError || "Nothing scheduled."),
+    h10(Alert, null, act.error)
   );
 }
 function Description({ ctx, project, change }) {
@@ -3238,9 +3512,9 @@ function Description({ ctx, project, change }) {
   const save = () => {
     if (text.trim() !== project.description) act.run(async () => change(await ctx.rest(`/projects/${project.id}/about`, { method: "PUT", body: { description: text } })));
   };
-  return h9("div", null, h9("input", { className: "pj-desc", "aria-label": "Description", placeholder: "Add a short description", maxLength: 300, value: text, onChange: (e) => setText(e.target.value), onBlur: save, onKeyDown: (e) => {
+  return h10("div", null, h10("input", { className: "pj-desc", "aria-label": "Description", placeholder: "Add a short description", maxLength: 300, value: text, onChange: (e) => setText(e.target.value), onBlur: save, onKeyDown: (e) => {
     if (e.key === "Enter") e.target.blur();
-  } }), h9(Alert, null, act.error));
+  } }), h10(Alert, null, act.error));
 }
 function Notes({ ctx, data, change }) {
   const [editing, setEditing] = useState7(null), act = useAction(), at = `/projects/${data.project.id}/notes`, max = data.limits.note;
@@ -3254,39 +3528,39 @@ function Notes({ ctx, data, change }) {
   const open = (id) => {
     act.setError("");
     setEditing(id);
-  }, form = (id, value) => h9(Editor, { key: id, value, label: "Note", max, busy: act.busy, error: act.error, onSave: save(id), onCancel: () => setEditing(null), placeholder: "One fact about this project" });
-  return h9(
+  }, form = (id, value) => h10(Editor, { key: id, value, label: "Note", max, busy: act.busy, error: act.error, onSave: save(id), onCancel: () => setEditing(null), placeholder: "One fact about this project" });
+  return h10(
     "div",
     { style: { maxWidth: "46rem" } },
-    h9("button", { type: "button", className: "pj-back", onClick: () => host2.navigate(projectRoute(data.project.id)) }, h9(Icon, { name: "back" }), data.project.name),
-    h9("h1", null, "Memory"),
-    h9("p", { className: "pj-desc" }, "What chats in this project remember. New chats read it when they start, along with your general memory."),
-    h9("div", { className: "pj-head", style: { marginTop: 30 } }, h9("h2", { className: "pj-cap" }, "Notes"), h9(IconButton2, { icon: "plus", label: "Add a note", onClick: () => open("new") })),
+    h10("button", { type: "button", className: "pj-back", onClick: () => host2.navigate(projectRoute(data.project.id)) }, h10(Icon, { name: "back" }), data.project.name),
+    h10("h1", null, "Memory"),
+    h10("p", { className: "pj-desc" }, "What chats in this project remember. New chats read it when they start, along with your general memory."),
+    h10("div", { className: "pj-head", style: { marginTop: 30 } }, h10("h2", { className: "pj-cap" }, "Notes"), h10(IconButton2, { icon: "plus", label: "Add a note", onClick: () => open("new") })),
     editing === "new" && form("new", ""),
-    h9("ul", { className: "pj-list" }, data.notes.map((n) => h9("li", { key: n.id }, editing === n.id ? form(n.id, n.text) : h9(
+    h10("ul", { className: "pj-list" }, data.notes.map((n) => h10("li", { key: n.id }, editing === n.id ? form(n.id, n.text) : h10(
       "div",
       { className: "pj-note" },
-      h9("p", { className: "pj-text" }, n.text),
-      h9("div", { className: "pj-acts" }, h9(IconButton2, { icon: "edit", label: "Edit note", onClick: () => open(n.id) }), h9(IconButton2, { icon: "close", label: "Delete note", disabled: act.busy, onClick: () => act.run(async () => change(await ctx.rest(`${at}/${n.id}`, { method: "DELETE" }))) })),
-      h9("span", null, `${n.source === "you" ? "You" : "From a chat"}, ${lastAdded(n.created_at)}`)
+      h10("p", { className: "pj-text" }, n.text),
+      h10("div", { className: "pj-acts" }, h10(IconButton2, { icon: "edit", label: "Edit note", onClick: () => open(n.id) }), h10(IconButton2, { icon: "close", label: "Delete note", disabled: act.busy, onClick: () => act.run(async () => change(await ctx.rest(`${at}/${n.id}`, { method: "DELETE" }))) })),
+      h10("span", null, `${n.source === "you" ? "You" : "From a chat"}, ${lastAdded(n.created_at)}`)
     )))),
-    !data.notes.length && editing !== "new" && h9("p", { className: "pj-none" }, "No notes yet."),
-    editing === null && h9(Alert, null, act.error)
+    !data.notes.length && editing !== "new" && h10("p", { className: "pj-none" }, "No notes yet."),
+    editing === null && h10(Alert, null, act.error)
   );
 }
 function General({ data }) {
-  return h9(
+  return h10(
     "div",
     { style: { maxWidth: "46rem" } },
-    h9("button", { type: "button", className: "pj-back", onClick: () => host2.navigate(projectRoute(HOME)) }, h9(Icon, { name: "back" }), "Home"),
-    h9("h1", null, "Memory"),
-    h9("p", { className: "pj-desc" }, "What Hermes remembers in every chat. To change something, ask it to in a chat."),
-    data.general.map((g) => h9("section", { key: g.title, style: { marginTop: 30 } }, h9("h2", { className: "pj-cap" }, g.title), g.entries.length ? h9("ul", { className: "pj-list" }, g.entries.map((e, i) => h9("li", { key: i }, h9("p", { className: "pj-text", style: { padding: "14px 0 12px" } }, e)))) : h9("p", { className: "pj-none", style: { marginTop: 10 } }, "Nothing yet.")))
+    h10("button", { type: "button", className: "pj-back", onClick: () => host2.navigate(projectRoute(HOME)) }, h10(Icon, { name: "back" }), "Home"),
+    h10("h1", null, "Memory"),
+    h10("p", { className: "pj-desc" }, "What Hermes remembers in every chat. To change something, ask it to in a chat."),
+    data.general.map((g) => h10("section", { key: g.title, style: { marginTop: 30 } }, h10("h2", { className: "pj-cap" }, g.title), g.entries.length ? h10("ul", { className: "pj-list" }, g.entries.map((e, i) => h10("li", { key: i }, h10("p", { className: "pj-text", style: { padding: "14px 0 12px" } }, e)))) : h10("p", { className: "pj-none", style: { marginTop: 10 } }, "Nothing yet.")))
   );
 }
 function Project({ ctx, id, view }) {
   const [data, setData] = useState7(null), [error, setError] = useState7(null), change = useCallback4((next) => setData((d) => d && { ...d, ...next }), []);
-  useEffect8(() => {
+  useEffect9(() => {
     let live = true;
     const load = () => {
       if (document.visibilityState !== "hidden") ctx.rest(`/projects/${enc(id)}`).then(async (d) => {
@@ -3307,24 +3581,24 @@ function Project({ ctx, id, view }) {
       window.removeEventListener("focus", load);
     };
   }, [ctx, id, view]);
-  if (!data) return h9("div", { className: "pj-in" }, error && h9("p", { className: "pj-none", role: "alert" }, error));
+  if (!data) return h10("div", { className: "pj-in" }, error && h10("p", { className: "pj-none", role: "alert" }, error));
   const part = { ctx, data, change };
-  if (view === "notes") return h9("div", { className: "pj-in", key: "notes" }, data.general ? h9(General, part) : h9(Notes, part));
-  return h9(
+  if (view === "notes") return h10("div", { className: "pj-in", key: "notes" }, data.general ? h10(General, part) : h10(Notes, part));
+  return h10(
     "div",
     { className: "pj-page", key: "page" },
-    h9(Hero, { ctx, project: data.project, picker: (props) => h9(IconButton2, { icon: "figure", ...props }) }, data.project.id === HOME ? h9("p", { className: "pj-desc" }, "Chats that are not in a project.") : h9(Description, { ctx, project: data.project, change })),
-    h9(
+    h10(Hero, { ctx, project: data.project, picker: (props) => h10(IconButton2, { icon: "figure", ...props }) }, data.project.id === HOME ? h10("p", { className: "pj-desc" }, "Chats that are not in a project.") : h10(Description, { ctx, project: data.project, change })),
+    h10(
       "div",
       { className: "pj-grid" },
-      h9("div", { style: { minWidth: 0 } }, h9(Composer, { ctx, project: data.project }), h9(Chats, { project: data.project })),
-      h9("div", { className: "pj-side" }, h9(Instructions, part), h9(Context, part), h9(Memory, part), h9(Jobs, part))
+      h10("div", { style: { minWidth: 0 } }, h10(Composer, { ctx, project: data.project }), h10(Chats, { project: data.project })),
+      h10("div", { className: "pj-side" }, h10(Instructions, part), h10(Context, part), h10(Memory, part), h10(Jobs, part))
     )
   );
 }
 function Folder({ ctx, path }) {
   const [error, setError] = useState7("");
-  useEffect8(() => {
+  useEffect9(() => {
     let live = true;
     ctx.rest("/adopt", { method: "POST", body: { path } }).then((a) => {
       if (live) location.replace(`#${projectRoute(a.id)}`);
@@ -3335,12 +3609,12 @@ function Folder({ ctx, path }) {
       live = false;
     };
   }, [ctx, path]);
-  return h9("div", { className: "pj-in" }, error && h9("p", { className: "pj-none", role: "alert" }, error));
+  return h10("div", { className: "pj-in" }, error && h10("p", { className: "pj-none", role: "alert" }, error));
 }
 function List({ ctx, create }) {
   const [rows, setRows] = useState7(null), [form, setForm] = useState7(create && !globalThis.hermesOpenNewProject), [error, setError] = useState7("");
   const load = useCallback4(() => settled(ctx), [ctx]);
-  useEffect8(() => {
+  useEffect9(() => {
     let live = true;
     load().then((list) => {
       if (live) setRows(list);
@@ -3355,7 +3629,7 @@ function List({ ctx, create }) {
     if (globalThis.hermesOpenNewProject) globalThis.hermesOpenNewProject();
     else setForm(true);
   };
-  useEffect8(() => {
+  useEffect9(() => {
     if (!create) return;
     start2();
     if (globalThis.hermesOpenNewProject) host2.navigate(ROUTE);
@@ -3364,12 +3638,12 @@ function List({ ctx, create }) {
     setForm(false);
     if (create) host2.navigate(ROUTE);
   };
-  if (form) return h9("div", { style: { height: "100%" }, onKeyDown: (e) => {
+  if (form) return h10("div", { style: { height: "100%" }, onKeyDown: (e) => {
     if (e.key === "Escape" && !e.nativeEvent.isComposing) {
       e.stopPropagation();
       shut();
     }
-  } }, h9(NewProject, {
+  } }, h10(NewProject, {
     ctx,
     load,
     useAction,
@@ -3388,24 +3662,24 @@ function List({ ctx, create }) {
       host2.navigate(projectRoute(id));
     }
   }));
-  return h9(
+  return h10(
     "div",
     { className: "pj-in" },
-    h9("h1", { className: "pj-cap" }, "Projects"),
-    h9("p", { className: "pj-save", style: { margin: "26px 0 6px" } }, h9("button", { type: "button", onClick: start2 }, "New project")),
-    h9(Wall, { ctx, rows: rows && [{ id: HOME, name: "Home" }, ...rows], open: (p) => host2.navigate(projectRoute(p.id)) }),
-    h9(Alert, null, error)
+    h10("h1", { className: "pj-cap" }, "Projects"),
+    h10("p", { className: "pj-save", style: { margin: "26px 0 6px" } }, h10("button", { type: "button", onClick: start2 }, "New project")),
+    h10(Wall, { ctx, rows: rows && [{ id: HOME, name: "Home" }, ...rows], open: (p) => host2.navigate(projectRoute(p.id)) }),
+    h10(Alert, null, error)
   );
 }
 function Page({ ctx }) {
   const r = useRoute(), profile = useValue(host2.state.profile);
-  return h9("section", { className: "pj", "aria-label": "Project" }, h9("style", null, modelCss + css2), profile !== "default" ? h9("div", { className: "pj-in" }, h9("p", { className: "pj-none" }, "Projects belong to your default Hermes profile. Switch to it to open them.")) : r.view === "folder" ? h9(Folder, { ctx, path: r.path, key: r.path }) : r.view === "list" ? h9(List, { ctx, create: r.create }) : r.view === "missing" ? h9("div", { className: "pj-in" }, h9("p", { className: "pj-none", role: "alert" }, "This project is no longer in Hermes.")) : h9(Project, { ctx, id: r.id, view: r.view, key: r.id }));
+  return h10("section", { className: "pj", "aria-label": "Project" }, h10("style", null, modelCss + css2), profile !== "default" ? h10("div", { className: "pj-in" }, h10("p", { className: "pj-none" }, "Projects belong to your default Hermes profile. Switch to it to open them.")) : r.view === "folder" ? h10(Folder, { ctx, path: r.path, key: r.path }) : r.view === "list" ? h10(List, { ctx, create: r.create }) : r.view === "missing" ? h10("div", { className: "pj-in" }, h10("p", { className: "pj-none", role: "alert" }, "This project is no longer in Hermes.")) : h10(Project, { ctx, id: r.id, view: r.view, key: r.id }));
 }
 var index_default = {
   id: "pm-projects",
   name: "Projects",
   register(ctx) {
-    ctx.register({ id: "project", area: "routes", title: "Project", data: { path: ROUTE }, render: () => h9(Page, { ctx }) });
+    ctx.register({ id: "project", area: "routes", title: "Project", data: { path: ROUTE }, render: () => h10(Page, { ctx }) });
     const command = (id, label, path, keywords) => ctx.register({ id, area: PALETTE_AREA, data: { id, label, keywords, run: () => host2.navigate(path) } });
     command("open-projects", "Open Projects", ROUTE, ["project", "projects", "instructions", "notes"]);
     command("new-project-page", "New Project", `${ROUTE}?new=1`, ["project", "create", "new"]);
@@ -3445,7 +3719,7 @@ var index_default = {
     ctx.onDispose(() => {
       if (globalThis.hermesProjectFigure === figure) delete globalThis.hermesProjectFigure;
     });
-    const make = (props) => h9("section", { className: "pj" }, h9("style", null, css2), h9(NewProject, { ...props, ctx, useAction, Icon, IconButton: IconButton2, Alert, load: () => settled(ctx) }));
+    const make = (props) => h10("section", { className: "pj" }, h10("style", null, css2), h10(NewProject, { ...props, ctx, useAction, Icon, IconButton: IconButton2, Alert, load: () => settled(ctx) }));
     globalThis.hermesNewProject = make;
     ctx.onDispose(() => {
       if (globalThis.hermesNewProject === make) delete globalThis.hermesNewProject;
