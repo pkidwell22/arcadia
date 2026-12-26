@@ -1,0 +1,10 @@
+
+/* The top: the name and the painting fragment, standing on the line. hero.js sets the sizes. */
+.hero{position:relative;overflow:hidden;isolation:isolate}
+.hero h1{margin:0;padding:0 var(--pad);font:400 clamp(3rem,13vw,10rem)/1 var(--read);letter-spacing:-.032em}
+.hero[data-fitted] h1{position:absolute;inset:0;font-size:inherit}
+.hero__line{position:absolute;display:block;font:400 100px/1 var(--read);letter-spacing:-.032em;white-space:pre}
+.hero__line[hidden]{display:none}
+.hero img{position:absolute;bottom:0;right:0;width:28%;height:auto;pointer-events:none;user-select:none}
+.hero[data-hangs] img{bottom:auto;top:0;mask:linear-gradient(transparent,#000 17%)}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,rgb(138 124 102 / 55%) 12%,rgb(138 124 102) 50%,rgb(138 124 102 / 55%) 88%,transparent)}

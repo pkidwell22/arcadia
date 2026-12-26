@@ -1,19 +1,26 @@
 // A page for each project: start a chat in it, its recent chats, and beside them its instructions, context, notes and jobs.
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react';
 import { PALETTE_AREA, host, useValue } from '@hermes/plugin-sdk';
-import { DAYS, HOME, NO_PROJECT, ROUTE, ago, baseName, cronOf, flatChats, lastAdded, modelName, nextRun, parseRoute, problem, projectRoute } from './logic.mjs';
+import { DAYS, HOME, NO_PROJECT, ROUTE, aboutOf, ago, baseName, cronOf, flatChats, lastAdded, modelName, nextRun, parseRoute, problem, projectRoute } from './logic.mjs';
+import { FRAGMENTS, LIST } from '../../../_shared/fragments.mjs';
+import { DEFAULT, figureOf, isKnown, settle } from './figures.mjs';
 import { Hero, Wall } from './hero.mjs';
+import { NewProject } from './create.mjs';
 import { installSidebar } from './sidebar.mjs';
 import { modelCss, useProjectModel } from './models.mjs';
 import { css } from './style.mjs';
 
 const PATHS = {
   edit:['M3 13l.6-2.600 7.200-7.200a1.400 1.400 0 0 1 2 2L5.600 12.400z'], plus:['M8 3.500v9','M3.500 8h9'], open:['M6 3.500 10.500 8 6 12.500'], back:['M10 3.500 5.500 8 10 12.500'], close:['M4.500 4.500l7 7','M11.500 4.500l-7 7'], send:['M8 12.500v-9','M4.200 7.200 8 3.400l3.800 3.800'],
-  folder:['M2.200 12V4.600c0-.6.4-1 1-1h2.900l1.500 1.600h5.200c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3.200c-.6 0-1-.4-1-1z'], file:['M4 2.500h5l3 3v8H4z','M9 2.500v3h3'], figure:['M8 2.600a2.300 2.300 0 1 0 0 4.600a2.300 2.300 0 0 0 0-4.600z','M3.200 13.400c.3-3 2.200-4.500 4.800-4.500s4.500 1.500 4.800 4.500'], clock:['M8 2.400a5.600 5.600 0 1 0 0 11.200A5.600 5.600 0 0 0 8 2.400z','M8 5v3.200l2.200 1.300'], pause:['M6 4.500v7','M10 4.500v7'], play:['M5.500 4l6 4-6 4z']};
+  folder:['M2.200 12V4.600c0-.6.4-1 1-1h2.900l1.500 1.600h5.200c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3.200c-.6 0-1-.4-1-1z'], file:['M4 2.500h5l3 3v8H4z','M9 2.500v3h3'], figure:['M8 2.600a2.300 2.300 0 1 0 0 4.600a2.300 2.300 0 0 0 0-4.600z','M3.200 13.400c.3-3 2.200-4.500 4.800-4.500s4.500 1.500 4.800 4.500'], clock:['M8 2.400a5.600 5.600 0 1 0 0 11.200A5.600 5.600 0 0 0 8 2.400z','M8 5v3.200l2.200 1.300'], spark:['M6.800 3l1.200 3.200 3.200 1.200-3.200 1.200-1.200 3.200-1.200-3.200-3.200-1.200 3.200-1.200z','M12.200 10.200l.5 1.300 1.300.5-1.300.5-.5 1.300-.5-1.300-1.300-.5 1.300-.5z'], pause:['M6 4.500v7','M10 4.500v7'], play:['M5.500 4l6 4-6 4z']};
 const Icon = ({name}) => h('svg',{viewBox:'0 0 16 16', 'aria-hidden':true},PATHS[name].map(d => h('path',{key:d, d})));
 const IconButton = ({icon, label, ...props}) => h('button',{type:'button', className:'pj-icon', title:label, 'aria-label':label, ...props},h(Icon,{name:icon}));
 const Alert = ({children}) => children ? h('p',{className:'pj-alert', role:'alert'},children) : null;
 const enc = encodeURIComponent;
+
+// Give new projects their fragment. When the list cannot be read nothing is kept, and it is tried again the next time.
+const names = new Map();   // the projects as they were last read, for the greeting of a new chat
+const settled = async ctx => { const {projects} = await ctx.rest('/projects'); settle(ctx.storage,projects,LIST); names.clear(); projects.forEach(p => names.set(p.id,p)); return projects };
 
 function useRoute() {
   const [route,setRoute] = useState(() => parseRoute(window.location.hash));
@@ -54,9 +61,11 @@ async function startChat(project, text, model) {
 function Composer({ctx, project}) {
   const key = `draft.${project.id}`, [text,setText] = useState(() => ctx.storage.get(key,'')), {busy, error, run} = useAction(), model = useValue(host.state.model), {picked, picker} = useProjectModel(), ready = project.path || project.id === HOME, hint = project.id === HOME ? 'New chat' : `New chat in ${project.name}`;
   const put = value => { setText(value); ctx.storage.set(key,value) };
+  const field = useRef(null);
+  useEffect(() => { const on = e => { if (e.detail?.id !== project.id) return; put(e.detail.text); requestAnimationFrame(() => field.current?.focus()) }; window.addEventListener('pj-draft',on); return () => window.removeEventListener('pj-draft',on) },[project.id]);
   const send = () => { const value = text.trim(); if (value && !busy && ready) run(async () => { await startChat(project,value,picked); ctx.storage.set(key,'') }) };
   return h('div',null,h('form',{className:'pj-box', 'data-model-anchor':'', onSubmit:e => { e.preventDefault(); send() }},
-    h('textarea',{value:text, rows:1, 'aria-label':hint, placeholder:hint, disabled:!ready, onChange:e => put(e.target.value), onKeyDown:e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }}),
+    h('textarea',{ref:field, value:text, rows:1, 'aria-label':hint, placeholder:hint, disabled:!ready, onChange:e => put(e.target.value), onKeyDown:e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }}),
     h('div',{className:'pj-box__row'},picker ?? (model && h('span',null,modelName(model))),h('button',{type:'submit', className:'pj-send', title:'Send', 'aria-label':'Send', disabled:busy || !text.trim() || !ready},h(Icon,{name:'send'})))),
     h(Alert,null,error || (!ready && 'This project has no folder yet. Add one under Context to start a chat here.')));
 }
@@ -115,9 +124,9 @@ function Context({ctx, data, change}) {
   const [adding,setAdding] = useState(false), act = useAction(), at = `/projects/${data.project.id}`;
   const post = (path, body) => act.run(async () => change(await ctx.rest(at + path,{method:'POST', body})));
   return h(Section,{title:'Context', icon:'plus', label:data.project.id === HOME ? 'Add an artifact' : 'Add a folder or artifact', open:adding, summary:[data.project.folders.length && count(data.project.folders.length,'folder'),data.files.length && count(data.files.length,'file')].filter(Boolean).join(', ') || 'Nothing yet', onAct:() => setAdding(!adding)},adding && h(Picker,{ctx, data, change, done:() => setAdding(false)}),
-    data.project.folders.map(f => h('div',{key:f.path, className:'pj-item', title:f.path, 'data-missing':f.exists ? undefined : ''},h(Icon,{name:'folder'}),h('b',null,baseName(f.path)),h('span',null,!f.exists ? 'not found' : f.main ? 'main folder' : 'folder'),
+    data.project.folders.map(f => h('div',{key:f.path, className:'pj-item', title:f.path, 'data-missing':f.exists ? undefined : ''},h(Icon,{name:'folder'}),h('b',null,baseName(f.path)),h('span',{className:'pj-item__note'},!f.exists ? 'not found' : f.main ? 'main folder' : 'folder'),
       !f.main && h('div',{className:'pj-acts'},h(IconButton,{icon:'close', label:`Take ${baseName(f.path)} off this project`, disabled:act.busy, onClick:() => post('/folders/remove',{path:f.path})})))),
-    data.files.map(f => h('div',{key:f.kind + f.id, className:'pj-item', title:f.title},h(Icon,{name:'file'}),h('b',null,f.title),h('span',null,'Artifacts'),
+    data.files.map(f => h('div',{key:f.kind + f.id, className:'pj-item', title:f.title},h(Icon,{name:'file'}),h('b',null,f.title),h('span',{className:'pj-item__note'},'Artifacts'),
       h('div',{className:'pj-acts'},h(IconButton,{icon:'close', label:`Take ${f.title} off this project`, disabled:act.busy, onClick:() => post('/files/remove',{kind:f.kind, id:f.id})})))),
     data.project.id === HOME && !data.files.length && !adding && h('p',{className:'pj-none'},'No artifacts yet.'),h(Alert,null,act.error));
 }
@@ -146,7 +155,7 @@ function Jobs({ctx, data, change}) {
   const go = (job, action) => act.run(async () => change(await ctx.rest(`/projects/${data.project.id}/jobs/${enc(job.job_id)}/${action}`,{method:'POST', body:{}})));
   return h(Section,{title:'Scheduled', icon:'plus', label:'Schedule a job', open:adding, summary:data.jobs.length === 1 ? `${data.jobs[0].name || 'Job'}, ${nextRun(data.jobs[0])}` : data.jobs.length ? count(data.jobs.length,'job') : data.jobsError || 'Nothing yet', onAct:() => setAdding(!adding)},adding && h(JobForm,{ctx, data, change, done:() => setAdding(false)}),
     data.jobs.map(j => { const paused = nextRun(j) === 'Paused', name = j.name || j.prompt_preview || 'Job';
-      return h('div',{key:j.job_id, className:'pj-item', title:j.prompt_preview || name},h(Icon,{name:'clock'}),h('b',null,name),h('span',null,nextRun(j)),
+      return h('div',{key:j.job_id, className:'pj-item', title:j.prompt_preview || name},h(Icon,{name:'clock'}),h('b',null,name),h('span',{className:'pj-item__note'},nextRun(j)),
         h('div',{className:'pj-acts'},h(IconButton,{icon:paused ? 'play' : 'pause', label:`${paused ? 'Resume' : 'Pause'} ${name}`, disabled:act.busy, onClick:() => go(j,paused ? 'resume' : 'pause')}),
           h(IconButton,{icon:'close', label:`Delete ${name}`, disabled:act.busy, onClick:() => { if (window.confirm(`Delete the job "${name}"? This cannot be undone.`)) go(j,'remove') }}))) }),
     !data.jobs.length && !adding && h('p',{className:'pj-none'},data.jobsError || 'Nothing scheduled.'),h(Alert,null,act.error));
@@ -178,7 +187,7 @@ function Project({ctx, id, view}) {
   const [data,setData] = useState(null), [error,setError] = useState(null), change = useCallback(next => setData(d => d && {...d, ...next}),[]);
   useEffect(() => {
     let live = true;
-    const load = () => { if (document.visibilityState !== 'hidden') ctx.rest(`/projects/${enc(id)}`).then(d => { if (live) { setData(d); setError(null) } },e => { if (live) setError(problem(e).text) }) };
+    const load = () => { if (document.visibilityState !== 'hidden') ctx.rest(`/projects/${enc(id)}`).then(async d => { if (!isKnown(ctx.storage,id)) await settled(ctx).catch(() => {}); if (live) { setData(d); setError(null) } },e => { if (live) setError(problem(e).text) }) };
     load(); window.addEventListener('focus',load);
     return () => { live = false; window.removeEventListener('focus',load) };
   },[ctx,id,view]);
@@ -196,16 +205,22 @@ function Folder({ctx, path}) {
   return h('div',{className:'pj-in'},error && h('p',{className:'pj-none', role:'alert'},error));
 }
 function List({ctx, create}) {
-  const [rows,setRows] = useState(null), [form,setForm] = useState(create), [name,setName] = useState(''), [folder,setFolder] = useState(null), act = useAction(), [error,setError] = useState('');
-  useEffect(() => { let live = true; ctx.rest('/projects').then(a => { if (live) setRows(a.projects) },e => { if (live) setError(problem(e).text) }); return () => { live = false } },[ctx]);
-  useEffect(() => { if (create) setForm(true) },[create]);
-  const make = async e => { e.preventDefault(); const out = await act.run(() => ctx.rest('/projects',{method:'POST', body:{name, folder}})); if (out) host.navigate(projectRoute(out.id)) };
+  const [rows,setRows] = useState(null), [form,setForm] = useState(create && !globalThis.hermesOpenNewProject), [error,setError] = useState('');
+  const load = useCallback(() => settled(ctx),[ctx]);
+  useEffect(() => { let live = true; load().then(list => { if (live) setRows(list) },e => { if (live) setError(problem(e).text) }); return () => { live = false } },[load]);
+  const start = () => { if (globalThis.hermesOpenNewProject) globalThis.hermesOpenNewProject(); else setForm(true) };   // a customized Hermes opens it over the whole window
+  useEffect(() => { if (!create) return; start(); if (globalThis.hermesOpenNewProject) host.navigate(ROUTE) },[create]);
+  const shut = () => { setForm(false); if (create) host.navigate(ROUTE) };
+  if (form) return h('div',{style:{height:'100%'}, onKeyDown:e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); shut() } }},h(NewProject,{ctx, load, useAction, Icon, IconButton, Alert, close:shut,
+    pickFolders:async () => { const path = await ctx.os.pickOpenPath({title:'Use an existing folder', directories:true}); return path ? [path] : [] },
+    // The page shows an idea's first line as the description. A longer one is what the chats should know, so it becomes the instructions.
+    opened:async (id, idea, lost) => {
+      if (idea && idea !== aboutOf(idea) && id !== HOME) await ctx.rest(`/projects/${enc(id)}/instructions`,{method:'PUT', body:{text:idea, version:0}}).catch(() => lost.push('the idea'));
+      if (lost.length) host.notify?.({kind:'warning', message:`Not added to the project: ${lost.join(', ')}`});
+      host.navigate(projectRoute(id));
+    }}));
   return h('div',{className:'pj-in'},h('h1',{className:'pj-cap'},'Projects'),
-    form ? h('form',{className:'pj-new', onSubmit:make},h('input',{className:'pj-field', autoFocus:true, 'aria-label':'Project name', placeholder:'Project name', maxLength:80, value:name, onChange:e => setName(e.target.value)}),
-        h('button',{type:'button', className:'pj-choice', style:{marginTop:10}, onClick:async () => { const path = await ctx.os.pickOpenPath({title:'Use an existing folder', directories:true}); if (path) setFolder(path) }},h(Icon,{name:'folder'}),h('span',null,folder ?? 'Use an existing folder…')),
-        h('p',{className:'pj-quiet'},folder ? 'Chats in this project will work in this folder.' : 'Without one, Hermes makes a new folder for it in Projects, in your home folder.'),
-        h('div',{className:'pj-save'},h('button',{type:'submit', disabled:act.busy || !name.trim()},'Create project'),h('button',{type:'button', onClick:() => setForm(false)},'Cancel')),h(Alert,null,act.error))
-      : h('p',{className:'pj-save', style:{margin:'26px 0 6px'}},h('button',{type:'button', onClick:() => setForm(true)},'New project')),
+    h('p',{className:'pj-save', style:{margin:'26px 0 6px'}},h('button',{type:'button', onClick:start},'New project')),
     h(Wall,{ctx, rows:rows && [{id:HOME, name:'Home'},...rows], open:p => host.navigate(projectRoute(p.id))}),
     h(Alert,null,error));
 }
@@ -223,6 +238,31 @@ export default {
     const command = (id, label, path, keywords) => ctx.register({id, area:PALETTE_AREA, data:{id, label, keywords, run:() => host.navigate(path)}});
     command('open-projects','Open Projects',ROUTE,['project','projects','instructions','notes']);
     command('new-project-page','New Project',`${ROUTE}?new=1`,['project','create','new']);
+    // For the greeting of a new chat (pm-girl-splash): the fragment of the project the chat is in, and
+    // the default for a bare name. `null` for Home: the Hermes girl greets there. `undefined`: not known yet, the event says when it is.
+    let asking = false, asked = false;
+    const figure = id => {
+      if (!/^p_/.test(id ?? '')) return null;
+      const shape = f => f ? {id:f.id, src:f.src, tall:f.tall, hangs:Boolean(f.hangs), seat:f.seat ?? 0} : null;
+      const project = names.get(id);
+      if ((!project || !isKnown(ctx.storage,id)) && !asking) { asking = true; learn().then(() => { asking = false; asked = true; window.dispatchEvent(new CustomEvent('hermes-project-figure',{detail:id})) }) }
+      if (!project && !asked) return undefined;
+      return shape(project && FRAGMENTS[figureOf(ctx.storage,project,LIST)] || FRAGMENTS[DEFAULT]);
+    };
+    const learn = () => settled(ctx).catch(() => {}), tell = () => window.dispatchEvent(new CustomEvent('hermes-project-figure',{detail:HOME}));
+    if (host.state.profile.get() === 'default') void learn().then(tell);
+    // An unmodified Hermes does not say which project a chat is in, only its folder. A folder of no known project is looked up once: the project may be new.
+    const looked = new Set(), projectOf = folder => {
+      const at = String(folder ?? '').replace(/\/+$/,''), mine = at && [...names.values()].filter(p => p.path && `${at}/`.startsWith(`${p.path.replace(/\/+$/,'')}/`)).sort((a,b) => b.path.length - a.path.length)[0];
+      if (at && !mine && !looked.has(at)) { looked.add(at); void learn().then(tell) }
+      return mine ? mine.id : null;
+    };
+    globalThis.hermesProjectOf = projectOf; ctx.onDispose(() => { if (globalThis.hermesProjectOf === projectOf) delete globalThis.hermesProjectOf });
+    // Whoever greeted before this was here asks again.
+    globalThis.hermesProjectFigure = figure; window.dispatchEvent(new CustomEvent('hermes-project-figure',{detail:HOME})); ctx.onDispose(() => { if (globalThis.hermesProjectFigure === figure) delete globalThis.hermesProjectFigure });
+    // New project, drawn here and opened by a customized Hermes. One component for as long as this is loaded, or what is typed would be lost.
+    const make = props => h('section',{className:'pj'},h('style',null,css),h(NewProject,{...props, ctx, useAction, Icon, IconButton, Alert, load:() => settled(ctx)}));
+    globalThis.hermesNewProject = make; ctx.onDispose(() => { if (globalThis.hermesNewProject === make) delete globalThis.hermesNewProject });
     const style = document.createElement('style'); style.textContent = css.slice(css.indexOf('[data-pj-open]')); document.head.append(style);
     const stop = installSidebar(path => host.navigate(path),path => ctx.rest('/adopt',{method:'POST', body:{path}}).then(a => host.navigate(projectRoute(a.id)),e => host.notify?.({kind:'error', message:problem(e).text})));
     ctx.onDispose(() => { stop(); style.remove() });

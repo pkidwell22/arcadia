@@ -1,5 +1,6 @@
 // Painted covers for the bookcase. The pictures are the user's own catalogue of public-domain paintings, copied
-// into this plugin's data folder (`covers-v1/`: `index.json` and one small `<id>.webp` each). None come with it. This file is plain logic (no React), so its tests run under node. Nothing here reaches the network, and a missing folder only means a book shows
+// into this plugin's data folder (`covers-v1/`: `index.json` and one small `<id>.webp` each). Without those, the ones of
+// Arcadia's collection, asked of the backend (`coversFrom`). None come with this plugin. This file is plain logic (no React), so its tests run under node. Nothing here reaches the network, and a missing folder only means a book shows
 // its own cover (or a typographic one). Which painting a book wears is one plugin preference, `books.covers`.
 
 export const COVERS_DIR = 'covers-v1';
@@ -39,7 +40,11 @@ const SEEDS = [
   {when:/frankenstein/, id:'friedrich-the-sea-of-ice', also:'ice arctic storm sublime'},
   {when:/meditations|marcus aurelius/, id:'rembrandt-philosopher-in-meditation', also:'philosopher meditation solitude roman'},
   {when:/beowulf/, id:'uccello-saint-george-and-the-dragon', also:'dragon monster warrior hero'},
-  {when:/walden|thoreau/, id:'martin-in-the-housatonic-valley', also:'lake pond woods forest solitude'}
+  {when:/walden|thoreau/, id:'martin-in-the-housatonic-valley', also:'lake pond woods forest solitude'},
+  {when:/secret garden/, id:'sargent-carnation-lily-lily-rose', also:'garden flowers children lilies roses'},
+  {when:/\balice\b.*(wonderland|adventures|looking)/, id:'monet-woman-with-a-parasol', also:'meadow garden summer'},
+  {when:/pride and prejudice|jane austen/, id:'fragonard-young-girl-reading', also:'reading young woman letter book'},
+  {when:/dracula|stoker/, id:'friedrich-abbey-in-the-oakwood', also:'abbey ruin graveyard night'}
 ];
 const STOP = new Set(['the','and','for','with','from','into','that','this','their','your','book','books','volume','edition','version','updated','complete','works',
   'english','modern','prose','retold','translated','translation','introduction','notes','anonymous','unknown','sir','saint','new','old']);
@@ -108,12 +113,17 @@ export function otherCovers(book, byId, cover, suggested, limit = 3) {
 }
 export const focalPosition = work => `${Math.round(unit(work?.x) * 100)}% ${Math.round(unit(work?.y) * 100)}%`;
 
+let backend = null;
+export const coversFrom = api => { backend = api };
+const unseen = () => null;
+
 // The catalogue index, read once per plugin files handle. `works` is [] while loading and when there is none.
 const indexes = new WeakMap();
 export function loadIndex(files) {
   if (!files?.readText) return Promise.resolve([]);
   if (!indexes.has(files)) indexes.set(files,Promise.resolve().then(() => files.readText('data',`${COVERS_DIR}/index.json`))
-    .then(result => (result?.ok ? cleanIndex(JSON.parse(result.text)) : []),() => []));
+    .then(result => (result?.ok ? result.text : null),unseen).then(text => text ?? backend?.get('/books/covers/index').then(out => out.text,unseen))
+    .then(text => (text ? cleanIndex(JSON.parse(text)) : [])).catch(() => []));
   return indexes.get(files);
 }
 // Painting pictures as data: URLs, a few reads at a time, remembered up to a byte budget.
@@ -127,7 +137,8 @@ export function paintingStore(files) {
       const job = queue.shift();
       active += 1;
       Promise.resolve().then(() => files.readDataUrl('data',`${COVERS_DIR}/${job.id}.webp`))
-        .then(result => (result?.ok && IMAGE.test(result.url) ? result.url : null),() => null)
+        .then(result => (result?.ok ? result.url : null),unseen).then(url => url ?? backend?.get(`/books/covers/${job.id}`).then(out => out.url,unseen))
+        .then(url => (IMAGE.test(url ?? '') ? url : null))
         .then(url => {
           if (!url) cache.delete(job.id);
           else { bytes += url.length; for (const [id,entry] of cache) { if (bytes <= 48 * 1024 * 1024) break; if (entry.size && id !== job.id) { bytes -= entry.size; cache.delete(id) } } job.entry.size = url.length }

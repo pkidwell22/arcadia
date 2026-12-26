@@ -1,7 +1,7 @@
 // Scheduled jobs: every job on one page, and each job on its own.
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { host, useValue } from '@hermes/plugin-sdk';
-import vigee from '../../../pm-projects/desktop/figures/vigee.webp';
+import vigee from '../../../_shared/fragments/vigee.webp';
 import { above, fit } from '../../../_shared/letters.mjs';
 import { DAYS, large, jobRoute, matches, moment, nextOf, overdue, parseRoute, partsOf, pickOf, plainSchedule, problem, ROUTE, runRow, scheduleOf, stateName, stateOf, titleOf } from './words.mjs';
 import { css } from './style.mjs';

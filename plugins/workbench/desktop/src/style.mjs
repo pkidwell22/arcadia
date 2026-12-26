@@ -240,7 +240,7 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-ask__log:has(>.wb-ask__end:only-child){display:none}
 /* The composer stays at the bottom of the rail's view while a long conversation scrolls under it. */
 .wb-ask__dock{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;padding-top:6px;background:var(--wb-paper)}
-.wb-ask__bubble{align-self:flex-end;width:fit-content;max-width:88%;padding:7px 15px;border:1px solid color-mix(in srgb,var(--wb-ink) 16%,transparent);border-radius:calc(16px + 10px * (var(--pm-corner-k,1) - 1));background:var(--dt-user-bubble,var(--ui-chat-bubble-background,var(--wb-wash)));font:400 var(--wb-askfont)/1.625 var(--wb-label);color:var(--wb-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.wb-ask__bubble{align-self:flex-end;width:fit-content;max-width:88%;padding:9px 18px;border:1px solid var(--pm-chat-edge,color-mix(in srgb,var(--wb-ink) 16%,transparent));border-radius:calc(18px + 20px * (var(--pm-corner-k,1) - 1));corner-shape:var(--pm-corner-shape,round);background:var(--dt-user-bubble,var(--ui-chat-bubble-background,var(--wb-wash)));font:400 var(--wb-askfont)/1.625 var(--wb-label);color:var(--wb-ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .wb-ask__answer{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .wb-ask__answer>.wb-md{align-self:stretch;max-width:none;font-size:var(--wb-askfont);line-height:1.625}
 .wb-ask__answer>.wb-md>:last-child{margin-bottom:0}
@@ -322,16 +322,16 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-ask--chat .bk-icon{border-radius:8px}
 .wb-ask--chat .bk-icon:hover:not(:disabled){background:color-mix(in srgb,var(--wb-ink) 8%,transparent)}
 .wb-ask--chat .wb-ask__quote{padding-left:15px;border-inline-start:1px solid color-mix(in srgb,var(--wb-ink) 34%,transparent);color:color-mix(in srgb,var(--wb-ink) 88%,transparent)}
-.wb-ask--chat .wb-ask__box{gap:8px;padding:14px 12px 10px 16px;border-color:color-mix(in srgb,var(--wb-ink) 10%,transparent);corner-shape:var(--pm-corner-shape,round);background:color-mix(in srgb,var(--dt-card,var(--wb-surface)) 80%,transparent)}
-.wb-ask--chat .wb-ask__box:focus-within{border-color:color-mix(in srgb,var(--wb-ink) 40%,transparent)}
+.wb-ask--chat .wb-ask__box{gap:8px;padding:14px 12px 10px 16px;border-color:var(--pm-chat-edge,color-mix(in srgb,var(--wb-ink) 10%,transparent));corner-shape:var(--pm-corner-shape,round);background:var(--pm-chat-fill,color-mix(in srgb,var(--dt-card,var(--wb-surface)) 80%,transparent))}
+.wb-ask--chat .wb-ask__box:focus-within{border-color:var(--pm-chat-edge,color-mix(in srgb,var(--wb-ink) 40%,transparent))}
 .wb-ask--chat .wb-ask__field{min-height:max(32px,1.5em);line-height:1.625}
 .wb-ask--chat .wb-ask__field::placeholder{color:color-mix(in srgb,var(--wb-ink) 62%,transparent)}
 .wb-ask--chat .wb-ask__pick{margin:0 0 0 auto}
 .wb-ask--chat .wb-ask__model{height:30px;padding:0 8px;border-radius:8px;font-size:14px;color:color-mix(in srgb,var(--wb-ink) 92%,transparent)}
 .wb-ask--chat .wb-ask__model:hover:not(:disabled),.wb-ask--chat .wb-ask__model[aria-expanded=true]{background:color-mix(in srgb,var(--wb-ink) 8%,transparent)}
-.wb-ask--chat .wb-ask__send{width:36px;height:36px;background:color-mix(in srgb,var(--wb-ink) 17%,var(--wb-base));color:var(--wb-ink)}
-.wb-ask--chat .wb-ask__send:hover:not(:disabled){opacity:1;background:color-mix(in srgb,var(--wb-ink) 25%,var(--wb-base))}
-.wb-ask--chat .wb-ask__send:disabled{background:color-mix(in srgb,var(--wb-ink) 17%,var(--wb-base));color:var(--wb-ink);opacity:.45}
+.wb-ask--chat .wb-ask__send{width:36px;height:36px;background:color-mix(in srgb,var(--wb-ink) 20%,var(--wb-base));color:var(--wb-ink)}
+.wb-ask--chat .wb-ask__send:hover:not(:disabled){opacity:1;background:color-mix(in srgb,var(--wb-ink) 27%,var(--wb-base))}
+.wb-ask--chat .wb-ask__send:disabled{background:color-mix(in srgb,var(--wb-ink) 20%,var(--wb-base));color:var(--wb-ink);opacity:.45}
 @media(prefers-reduced-motion:no-preference){.wb-ask--chat .wb-ask__box{transition:border-color var(--motion-fast,120ms) ease-out}.wb-ask--chat .wb-ask__send{transition:background-color var(--motion-fast,120ms) ease-out,opacity var(--motion-fast,120ms) ease-out,scale var(--motion-fast,120ms) ease-out}.wb-ask--chat .wb-ask__send:active:not(:disabled){scale:.93}
 .wb-ask--chat .wb-ask__turn{animation:wb-turn-in var(--motion-slow,240ms) var(--motion-ease,ease-out)}.wb-ask--chat .wb-ask__models{animation:wb-turn-in var(--motion-fast,120ms) ease-out}}
 @keyframes wb-turn-in{from{opacity:0;translate:0 6px}}
@@ -385,15 +385,15 @@ select.wb-field__input{appearance:auto;border:1px solid var(--wb-line-strong);bo
 .wb-drive{--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* What Artifacts opens belongs to the same frame: the bar and controls of a site, a file or a page. What is read keeps the
    reading face, and so does the Ask column, which looks like the chat. */
-:is(.wb-site,.wb__inner:has(>.wb-page)){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
+:is(.wb-site,.wb__inner.wb__inner--page){--wb-label:var(--pm-frame-font,var(--wb-read));--wb-dim:color-mix(in srgb,var(--wb-ink) 60%,transparent);--wb-soft:color-mix(in srgb,var(--wb-ink) 82%,transparent)}
 /* Typed in the frame's face: the theme's typing cut of it, whose line is centred on the letters, so the cursor stands
    level with them. The bar over a site is set in it whole, so its name does not move when it is renamed, and its words
    stand in line with that name and with the icons. */
-.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) .wb-menu,.wb-drive .wb-row__meta,:is(.wb-drive,.wb-site,.wb__inner:has(>.wb-page)) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
+.wb-site__bar,:is(.wb-drive,.wb-site,.wb__inner.wb__inner--page) .wb-menu,.wb-drive .wb-row__meta,:is(.wb-drive,.wb-site,.wb__inner.wb__inner--page) :is(input,textarea):not(:is(.wb-ask,.wb-page__body,[data-side=ask],.bs) *){--wb-label:var(--pm-field-font,var(--pm-frame-font,var(--wb-read)))}
 .wb-page :is(.wb-md,.wb-head__title,.wb-head__desc,.wb-page__body,[data-side=ask]),.wb-site .wb-dialog__title{--wb-label:var(--wb-read)}
-.wb__inner:has(>.wb-page) .wb-head__title{font-family:var(--wb-read)}
-.wb__inner:has(>.wb-page) :is(.wb-crumbs,.wb-status){font-size:13.5px}
-.wb__inner:has(>.wb-page) .wb-head__title{font-size:clamp(2.4rem,1.4rem + 4cqw,4.6rem)}
+.wb__inner.wb__inner--page .wb-head__title{font-family:var(--wb-read)}
+.wb__inner.wb__inner--page :is(.wb-crumbs,.wb-status){font-size:13.5px}
+.wb__inner.wb__inner--page .wb-head__title{font-size:clamp(2.4rem,1.4rem + 4cqw,4.6rem)}
 .wb-page .wb-side:not([data-side=ask]){padding:0 0 0 clamp(1rem,2cqw,1.5rem);border:0;border-left:1px solid var(--wb-line);border-radius:0;background:none}
 .wb-page .wb-side:not([data-side=ask]) .wb-side__title{font-size:15px;font-variant-caps:small-caps;letter-spacing:.045em}
 .wb-drive .bs{--wb-label:var(--wb-read)}
@@ -557,8 +557,8 @@ button.wb-site__title:hover{background:var(--wb-hover)}
 .wb-site__save{margin:0 6px 0 2px;padding:0 13px;height:26px;font-size:13.5px}
 .wb-site__discard{margin-right:10px;font-size:13.5px}
 .wb-site__edit{margin-right:8px;font-size:13.5px;line-height:18px;white-space:nowrap}
-@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) [data-site-download]{display:none}}
-@container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is([data-site-download],[data-site-chat],[data-site-tab]){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
+@container (max-width:1040px){.wb-site__edit-who,.wb-site__acts:has([data-site-point]) .wb-site__act--download{display:none}}
+@container (max-width:760px){.wb-site__acts:has(.wb-site__edit) :is(.wb-site__act--download,.wb-site__act--chat,.wb-site__act--tab){display:none}.wb-site__edit{margin-right:2px;padding-inline:9px}}
 .wb-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--wb-line);border-radius:calc(8px * var(--pm-corner-k,1))}
 .wb-seg__opt{height:24px;padding:0 10px;border:0;border-radius:calc(6px * var(--pm-corner-k,1));background:none;font:400 13.5px/1 var(--wb-label);color:var(--wb-dim);white-space:nowrap;cursor:pointer}
 .wb-seg__opt:hover{color:var(--wb-ink)}

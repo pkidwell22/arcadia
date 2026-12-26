@@ -1,0 +1,6 @@
+:root{color-scheme:dark;--ink:#f5f5f5;--soft:#b4b4b4;--rule:rgb(255 255 255 / 11%);--pad:clamp(1.25rem,4vw,3.25rem);--read:Michelangelus,"Iowan Old Style",Georgia,serif}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:var(--ink);font:18px/1.55 var(--read)}
+h1,h2,h3{font-weight:400;line-height:1.1;text-wrap:balance}
+main{padding:clamp(2rem,5vw,3.5rem) var(--pad) 5rem}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}

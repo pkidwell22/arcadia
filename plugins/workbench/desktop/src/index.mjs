@@ -15,6 +15,7 @@ import { WORK_REFS_AREA, allWorkRefResolvers, attachRef, canContinueInChat } fro
 import { SaveHost, chatSaveActions, closeSave, hasModal } from './chat-save-ui.mjs';
 import { MESSAGE_ACTIONS_AREA, PREVIEW_ACTIONS_AREA } from './chat-save.mjs';
 import { createDriveApi } from './drive-api.mjs';
+import { coversFrom } from './books/covers.mjs';
 import { DriveFileView } from './drive-file.mjs';
 import { DriveHome } from './drive-home.mjs';
 import { listenForNews, onNews } from './drive-news.mjs';
@@ -141,6 +142,7 @@ export default {
   name:'Artifacts',
   register(ctx) {
     const api = createApi({rest:homeRest('workbench',(path, options) => ctx.rest(path,options),link)},host,{link});
+    coversFrom(api);
     const driveApi = createDriveApi(api);
     // Book tabs (books/tabs.mjs): a book opens in its own top-level tab, through host.openWorkspace where the app has it.
     const tabs = createBookTabs({host, storage:ctx.storage, owner:() => ownerKey(api.owner()), render:tab => h(BookTab,{ctx, api, host, tab}),
@@ -161,6 +163,7 @@ export default {
       const panel = createDrivePanel({host:appHost, owner, lead:panelLead, render:tab => h(PanelTab,{ctx, api, host:appHost, tab, panel, siteTabs, showBook:() => {}})});
       return chatSet = {api, drive, siteTabs, panel, host:appHost};
     };
+    ctx.onDispose?.(() => retainStyle.dispose());
     ctx.onDispose?.(() => { chatSet?.siteTabs.dispose(); chatSet?.panel.dispose(); chatSet?.api.dispose() });
     registerSiteCard(ctx,{link, deps:() => link.get() ? chatSide() : {api, drive:driveApi, siteTabs, panel, host}});
     ctx.register({id:'drive', area:'routes', title:'Artifacts', data:{path:DRIVE_ROUTE}, render:() => h(DriveRoute,{ctx, api, tabs, siteTabs, panel, label:'Artifacts'})});

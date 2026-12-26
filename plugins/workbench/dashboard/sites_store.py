@@ -1,8 +1,8 @@
 """Folder sites: the files that belong to one HTML page in Artifacts (CONTRACT.md section 10).
 
 A site's page is an ordinary artifact. The rest of it is a folder, `<home>/sites/<name>/`, whose `site.json` names
-that artifact; only that page can read the folder. `links` lend it folders of the Documents data folder, read-only,
-so a large library is used where it is instead of copied. What the page saves is one JSON document per site, kept in
+that artifact; only that page can read the folder. `links` lend it folders of the Documents data folder, or else of
+`<home>/sites-shared/`, read-only, so a large library is used where it is instead of copied. What the page saves is one JSON document per site, kept in
 `<home>/sites-state/`, outside the folder, so publishing the site again never touches it.
 
 Every read goes through docfiles.py: no symbolic link, no parent path, no hard-linked file, no key file.
@@ -31,7 +31,7 @@ class Sites:
     """`files` is the docfiles module, `problem` the Problem class the API maps to a status."""
 
     def __init__(self, home: Path, files, problem):
-        self.root, self.states = Path(home) / 'sites', Path(home) / 'sites-state'
+        self.root, self.states, self.shared = Path(home) / 'sites', Path(home) / 'sites-state', Path(home) / 'sites-shared'
         self.files, self.problem = files, problem
         self._lock = threading.Lock()
 
@@ -80,14 +80,38 @@ class Sites:
             if len(parts) == 1 and parts[0].lower() == MANIFEST:
                 raise self.problem('unavailable', 'That file is not part of this site.')
             return os.path.realpath(self.root / name), '/'.join(parts)
-        base = self.files.available_root()
         inside = self.files.segments(target) if isinstance(target, str) else []
-        if base is None or not inside or len(parts) < 2:
+        folder = self.lent('/'.join(inside)) if inside and len(parts) > 1 else None
+        if folder is None:
             raise self.problem('unavailable', 'That file is not available.')
-        folder = self.files.resolve(base, '/'.join(inside))
-        if folder.stat is None or not os.path.isdir(folder.target):
-            raise self.problem('unavailable', 'That file is not available.')
-        return folder.target, '/'.join(parts[1:])
+        return folder, '/'.join(parts[1:])
+
+    def lent(self, name: str) -> Optional[str]:
+        """A folder that is lent to sites: the Documents data folder's when it has one of this name, else the shared one."""
+        for base in (self.files.available_root(), os.path.realpath(self.shared) if self.shared.is_dir() and not self.shared.is_symlink() else None):
+            if base is None:
+                continue
+            folder = self.files.resolve(base, name)
+            if folder.stat is not None and os.path.isdir(folder.target):
+                return folder.target
+        return None
+
+    def painting(self, name: Any) -> dict:
+        """A picture, or the list, of the paintings a book can wear (books/covers.mjs), from the shared library."""
+        def read(path, how):
+            try:
+                root = self.lent('paintings-v1')
+                out = how(root, path) if root else {}
+                return out if out.get('ok') else {}
+            except (self.files.Refusal, OSError):
+                return {}
+        if name == 'index':     # without a library there are none, which is no error
+            return {'text': read('covers.json', self.files.op_read_text).get('text')}
+        if isinstance(name, str) and len(name) <= 120 and NAME.fullmatch(name):
+            url = read(name + '/small.webp', self.files.op_read_data_url).get('url')
+            if url:
+                return {'url': url}
+        raise self.problem('unavailable', 'There is no such painting here.')
 
     def read(self, file_id: str, raw: Any) -> dict:
         name, manifest = self._require(file_id)

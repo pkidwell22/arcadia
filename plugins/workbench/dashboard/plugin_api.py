@@ -1079,6 +1079,13 @@ def books_import_cancel(body: dict = Body(...)):
     return _book_call('books.import.cancel', lambda: _import_cancel(body))
 
 
+@router.get('/books/covers/{name}')
+def books_covers(name: str):
+    """A painting a book can wear, or `index`, the list of them, from the library that Arcadia's collection brings. The
+    interface asks here only when the plugin's own data folder has no covers."""
+    return _drive_call('books.covers', lambda: _sites().painting(name))
+
+
 @router.get('/books/{book_id}')
 def books_read(book_id: str):
     return _book_call('books.read', lambda: _books().book(book_id))

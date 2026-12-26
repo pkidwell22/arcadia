@@ -2,7 +2,7 @@
 // Amerling, The Young Eastern Woman.
 // The figure's own darkness is the page's black, so nothing frames it.
 import { createElement as h, useLayoutEffect, useRef, useState } from 'react';
-import reader from '../../../_shared/amerling.webp';
+import reader from '../../../_shared/fragments/amerling.webp';
 import { above, measure } from '../../../_shared/letters.mjs';
 
 // The top of a Space or a folder: its name as large as the page allows, standing on the same line. No figure: she is Artifacts'.

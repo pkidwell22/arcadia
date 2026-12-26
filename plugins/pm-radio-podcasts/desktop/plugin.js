@@ -580,9 +580,9 @@ summary.hel-group{list-style:none}summary.hel-group::-webkit-details-marker{disp
 .hn-reader{font-size:18.5px}
 }
 /* A light app theme: News follows it (Podcasts keeps its own look). */
-:root:not(.dark) .hel-root:has(> .hn){--hel-tab-on:#161616;--hel-bg:#ffffff;--hel-line:#e4e4e1;--hel-edge:#dcdcd8;--hel-edge-strong:#cbcbc7;--hel-current:#f1f1ee;--hel-hover:rgba(0,0,0,.045);--hel-ink:#161616;--hel-ink-soft:#242424;--hel-ink-2:#3b3b3b;--hel-ink-3:#555555;--hel-ink-4:#666666;--hel-ink-5:#8a8a8a;--hel-rule:color-mix(in srgb,#161616 30%,transparent)}
+:root:not(.dark) .hel-root:has(> .hn){--hel-news-light:1;--hel-tab-on:#161616;--hel-bg:#ffffff;--hel-line:#e4e4e1;--hel-edge:#dcdcd8;--hel-edge-strong:#cbcbc7;--hel-current:#f1f1ee;--hel-hover:rgba(0,0,0,.045);--hel-ink:#161616;--hel-ink-soft:#242424;--hel-ink-2:#3b3b3b;--hel-ink-3:#555555;--hel-ink-4:#666666;--hel-ink-5:#8a8a8a;--hel-rule:color-mix(in srgb,#161616 30%,transparent)}
 :root:not(.dark) .hel-root .hn.rd{--rd-white:#161616;--rd-ink:#161616;--rd-lead:#3b3b3b;--rd-soft:#555555;--rd-quiet:#666666;--rd-line:#e4e4e1}
-:root:not(.dark) .hel-root:has(> .hn) :is(select,input){color-scheme:light}
+@container style(--hel-news-light:1){:root:not(.dark) .hel-root.hel-root :is(select,input){color-scheme:light}}
 :root:not(.dark) .hel-root:has(> .hn) .hn-menu{box-shadow:0 12px 32px rgba(0,0,0,.12)}
 `
 

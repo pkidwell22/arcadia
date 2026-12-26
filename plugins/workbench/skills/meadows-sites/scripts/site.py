@@ -2,7 +2,8 @@
 """Sites in Hermes Artifacts: make one, change one, take a change back.
 
     site.py list                                every site in Artifacts
-    site.py start <name> --title "…"            a new working folder
+    site.py fragments                           the painting fragments a new site can have
+    site.py start <name> --title "…" [--about "…"] [--fragment <id>|none]     a new working folder
     site.py open <name | fl_id>                 a site that exists, as a working folder
     site.py check <name | folder>               what would not work, without publishing
     site.py publish <name | folder> [--note "…"]
@@ -32,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -58,6 +60,15 @@ SEAL = '''(version 1)
 (deny network-inbound)
 (deny appleevent-send)
 '''
+SKILL = Path(__file__).resolve().parents[1]
+# Beside the skill where it is installed; in the repo, where the project pages have them too.
+FRAGMENTS = next((p for p in (SKILL / 'fragments', SKILL.parents[1] / 'plugins/_shared/fragments') if (p / 'fragments.json').is_file()), None)
+HERO = '''<!-- The figure: %s, %s. -->
+<header class="hero" data-hero%s>
+  <h1>%s</h1>
+  <img src="%s" alt="">
+</header>
+'''
 START = '''<!doctype html>
 <html lang="en">
 <head>
@@ -68,8 +79,8 @@ START = '''<!doctype html>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main></main>
-<script src="app.js"></script>
+%s<main></main>
+%s<script src="app.js"></script>
 </body>
 </html>
 '''
@@ -97,6 +108,24 @@ def write_json(path, data):
     fresh = path.with_name('.%s.new' % path.name)
     fresh.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
     os.replace(fresh, path)
+
+
+def words(text):
+    # Letters without their accents, as fragments-pick.mjs has them.
+    return re.findall('[a-z0-9]+', unicodedata.normalize('NFKD', str(text or '')).lower())
+
+
+def stem(word):
+    return re.sub('s$', '', re.sub('ies$', 'y', word)) if len(word) > 3 else word
+
+
+def pick(text, used, library):
+    """(id, repeat): the fragment for something new. The same rule as plugins/_shared/fragments-pick.mjs: least used first, then
+    the best match, then one that is no page's own figure, then the library's order."""
+    said = {stem(w) for w in words(text)}
+    rank = lambda at: (used.count(at[1]['id']), -len(said & {stem(w) for w in at[1]['topics'] + [w for w in words(at[1]['subject']) if len(w) > 3]}), bool(at[1].get('at')), at[0])
+    best = min((at for at in enumerate(library) if at[1]['auto']), key=rank, default=None)
+    return (best[1]['id'], best[1]['id'] in used) if best else (None, False)
 
 
 def named(name):
@@ -340,7 +369,37 @@ class Sites:
                         **({'refresh': {**read_json(self.live / name / FETCHED), 'job': self.job(name)}} if name and (self.live / name / FETCH).is_file() else {})})
         return {'ok': True, 'sites': out}
 
-    def start(self, name, title):
+    @staticmethod
+    def library():
+        try:
+            return json.loads((FRAGMENTS / 'fragments.json').read_text(encoding='utf-8')) if FRAGMENTS else []
+        except (OSError, ValueError):
+            return []       # an older or a half-installed skill: sites start plain
+
+    def _figures(self):
+        """name -> fragment, of every site that is published or begun."""
+        begun = {p.name: read_json(p / 'site.json') for p in self.work.iterdir() if p.is_dir() and NAME.fullmatch(p.name)} if self.work.is_dir() else {}
+        return {n: m['fragment'] for n, m in {**begun, **self.folders()}.items() if isinstance(m.get('fragment'), str)}
+
+    def fragments(self):
+        figures = self._figures()
+        return {'ok': True, 'fragments': [{**{k: f[k] for k in ('id', 'title', 'by', 'subject', 'topics')}, 'used_by': sorted(n for n, i in figures.items() if i == f['id']),
+                                           **({} if f['auto'] else {'only_when_asked_for': True})} for f in self.library()]}
+
+    def _hero(self, title, about, wanted):
+        """(fragment, repeat) of a new site; (None, False) when it is to start plain."""
+        library = self.library()
+        if wanted == 'none' or not library or not (SKILL / 'starter/hero.js').is_file():
+            return None, False
+        used = list(self._figures().values())
+        if not wanted:
+            wanted, _ = pick('%s %s' % (title, about or ''), used, library)
+        found = next((f for f in library if f['id'] == wanted), None)
+        if wanted and not found:
+            raise Stop('no_fragment', 'There is no painting fragment "%s". There are: %s.' % (wanted, ', '.join(f['id'] for f in library)))
+        return found, bool(found) and found['id'] in used
+
+    def start(self, name, title, about=None, fragment=None):
         named(name)
         title = ' '.join(str(title or '').split())
         if not title or len(title) > 100:
@@ -350,13 +409,24 @@ class Sites:
         folder = self.work / name
         if folder.exists():
             raise Stop('work_exists', 'A site of this name was started and not published: %s. Go on with it, or choose another name.' % folder, folder=str(folder))
+        figure, repeat = self._hero(title, about, fragment)
         folder.mkdir(mode=0o700, parents=True)
-        write_json(folder / 'site.json', {'version': 1, 'title': title})
+        write_json(folder / 'site.json', {'version': 1, 'title': title, **({'fragment': figure['id']} if figure else {})})
         safe = title.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-        (folder / 'index.html').write_text(START % safe, encoding='utf-8')
-        (folder / 'style.css').write_text(':root{color-scheme:dark}\nbody{margin:0;background:#000;color:#f5f5f5}\n', encoding='utf-8')
+        starter, picture, hero, script = SKILL / 'starter', None, '', ''
+        style = ':root{color-scheme:dark}\nbody{margin:0;background:#000;color:#f5f5f5}\n'
+        if figure:
+            picture = figure['id'] + '.webp'
+            shutil.copyfile(FRAGMENTS / picture, folder / picture)
+            shutil.copyfile(starter / 'hero.js', folder / 'hero.js')
+            place = ''.join(' data-%s="%s"' % (k, figure[k]) for k in ('x', 'w', 'room', 'pair') if k in figure) + (' data-hangs' if figure.get('hangs') else '')
+            hero, script = HERO % (figure['title'], figure['by'], place, safe, picture), '<script src="hero.js"></script>\n'
+            style = (starter / 'style.css').read_text(encoding='utf-8') + (starter / 'hero.css').read_text(encoding='utf-8')
+        (folder / 'index.html').write_text(START % (safe, hero, script), encoding='utf-8')
+        (folder / 'style.css').write_text(style, encoding='utf-8')
         (folder / 'app.js').write_text('', encoding='utf-8')
-        return {'ok': True, 'name': name, 'folder': str(folder), 'new': True}
+        return {'ok': True, 'name': name, 'folder': str(folder), 'new': True,
+                **({'fragment': {k: figure[k] for k in ('id', 'title', 'by', 'subject')}, 'repeat': repeat} if figure else {})}
 
     # --- sites that stay current -------------------------------------------------------------------------------------
     def _stub(self, name):
@@ -500,7 +570,7 @@ class Sites:
             shutil.copytree(self.live / name, fresh, ignore=lambda at, names: [FETCHED] if Path(at) == self.live / name else [])
         else:
             fresh.mkdir(mode=0o700)
-        write_json(fresh / 'site.json', {k: v for k, v in {**manifest, 'version': 1, 'title': title}.items() if k in ('version', 'title', 'links', 'live')})
+        write_json(fresh / 'site.json', {k: v for k, v in {**manifest, 'version': 1, 'title': title}.items() if k in ('version', 'title', 'links', 'live', 'fragment')})
         (fresh / 'index.html').write_text(page['text'], encoding='utf-8')
         write_json(fresh / '.base.json', {'file': file_id, 'page': head, 'release': manifest.get('release', 0)})
         os.rename(fresh, folder)
@@ -608,7 +678,7 @@ class Sites:
             if was != html.replace('\r\n', '\n') or shown != page['file']['title']:
                 version = self.store.commit_file(file_id, version, html, title=shown, reason='edit')['file']['headVersion']
         release = int(now.get('release', 0)) + 1
-        kept = {'version': 1, 'title': title, **{k: manifest[k] for k in ('links', 'live') if manifest.get(k)}, 'file': file_id, 'release': release, 'published': int(time.time())}
+        kept = {'version': 1, 'title': title, **{k: manifest[k] for k in ('links', 'live', 'fragment') if manifest.get(k)}, 'file': file_id, 'release': release, 'published': int(time.time())}
         if note:
             kept['note'] = ' '.join(str(note).split())[:200]
         if source:
@@ -656,7 +726,8 @@ def main(argv=None, store_file=None):
     parser.add_argument('--home', type=Path, default=Path(os.environ.get('HERMES_HOME') or '~/.hermes'))
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list')
-    one = sub.add_parser('start'); one.add_argument('name'); one.add_argument('--title', required=True)
+    sub.add_parser('fragments')
+    one = sub.add_parser('start'); one.add_argument('name'); one.add_argument('--title', required=True); one.add_argument('--about'); one.add_argument('--fragment')
     for word in ('open', 'check', 'history', 'refresh'):
         sub.add_parser(word).add_argument('site')
     one = sub.add_parser('publish'); one.add_argument('site'); one.add_argument('--note'); one.add_argument('--home', type=Path, default=argparse.SUPPRESS)
@@ -669,7 +740,7 @@ def main(argv=None, store_file=None):
             return 0
         sites = Sites(args.home.expanduser().resolve(), store_file)
         try:
-            out = {'list': sites.list, 'start': lambda: sites.start(args.name, args.title), 'open': lambda: sites.open(args.site), 'check': lambda: sites.check(args.site),
+            out = {'list': sites.list, 'fragments': sites.fragments, 'start': lambda: sites.start(args.name, args.title, args.about, args.fragment), 'open': lambda: sites.open(args.site), 'check': lambda: sites.check(args.site),
                    'publish': lambda: sites.publish(args.site, args.note), 'history': lambda: sites.history(args.site), 'restore': lambda: sites.restore(args.site, args.release)}[args.command]()
         except sites.module.Problem as problem:
             raise Stop(getattr(problem, 'code', 'drive'), str(problem))

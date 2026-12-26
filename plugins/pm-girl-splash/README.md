@@ -1,6 +1,6 @@
 # New chat greeting
 
-A small greeting by time of day over your name, set as a large serif line, with the layered Hermes girl standing in front of it.
+A small greeting by time of day over your name, set as a large serif line, with the layered Hermes girl standing in front of it. With the Projects plugin, a chat in a project has that project's painting fragment in her place, or a queen with a sword when its page shows only its name. One who sits is on top of the name, at its right end.
 
 - **Your name:** Settings > Plugins > New chat greeting. Empty shows the greeting alone.
 - **Entrance:** the greeting, name and portrait fade in once per app load, in 240 ms.
@@ -10,6 +10,6 @@ A small greeting by time of day over your name, set as a large serif line, with 
 
 ## Rebuild
 
-`desktop/plugin.js` is made from `source/plugin.template.js`, with the ink layers and the cut-out embedded, out of the official drawing in Hermes (`assets/nous-girl-white.svg`). It needs a Mac and Pillow:
+`desktop/plugin.js` is made from `source/plugin.template.js`, with the ink layers and the cut-out embedded, out of the official drawing in Hermes (`assets/nous-girl-white.svg`). That drawing leaves the ear cup of her headphones in the dark; `source/headphones.py` draws it. It needs a Mac and Pillow:
 
     python3 source/build.py

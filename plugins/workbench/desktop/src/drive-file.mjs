@@ -399,7 +399,7 @@ export function DriveFileView({fileId, rev = null}) {
       : h('p',{className:'wb-state'},'This file is empty.');
   }
 
-  return h('div',{className:'wb__inner', onKeyDown:key, 'data-drive-file':fileId},
+  return h('div',{className:'wb__inner wb__inner--page', onKeyDown:key, 'data-drive-file':fileId},
     h('nav',{'aria-label':'Breadcrumb'},
       h('ol',{className:'wb-crumbs'},
         h('li',{key:'root'},h('button',{type:'button', onClick:() => app.go(buildDriveRoute())},'Artifacts')),

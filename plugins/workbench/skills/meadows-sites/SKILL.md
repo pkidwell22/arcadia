@@ -1,7 +1,7 @@
 ---
 name: arcadia-sites
 description: Use to make, change, refresh, list or undo a site (web page, dashboard, tracker, small app) in Hermes Artifacts (called Arcadia, and before that Meadows, until December 23, 2026; not Google Drive).
-version: 1.3.0
+version: 1.4.0
 platforms: [macos]
 ---
 
@@ -19,7 +19,7 @@ It prints JSON. `ok: false` comes with a `message` saying what to put right; do 
 
 ## Make one
 
-1. `start <name> --title "<Title>"` gives a working `folder` with `index.html`, `style.css`, `app.js` and `site.json`. The name is lowercase words joined by hyphens and does not change later; the title can.
+1. `start <name> --title "<Title>" --about "<what it is about, in a few words>"` gives a working `folder` with `index.html`, `style.css`, `app.js` and `site.json`. The name is lowercase words joined by hyphens and does not change later; the title can. The page starts with its top done: the title as large as it fits and a painting fragment standing in front of it on a thin gold line ("The top", below).
 2. Build it there. Read the rules below first: a site runs sealed, and pages written for the open web often fail in it.
 3. `check <name>` until `errors` is empty, and read the `warnings`: each is something that will probably not work.
 4. Look at it. If you can open a browser or take a picture of a local page, open the folder's `index.html` at a wide and a narrow width. `window.site` is not there outside Hermes, so say plainly which parts you could not see working.
@@ -97,9 +97,18 @@ In the page, `const {at, data} = await site.live('day')`. `at` is when it was re
 - Reading only: a site cannot send, create, change or delete anything in the accounts. For that, `site.ask("…")` puts a message to Hermes in the message box, unsent.
 - Changing what `live` asks for makes Artifacts ask again; changing the rest of the site does not. Tell the user what it asks for and that they have to allow it when they open it. Do not write the approval yourself (`~/.hermes/workbench/site-live.json`): it is the user's.
 
+## The top
+
+A new site has a figure from an old painting beside its title, the same ones the user's project pages have. Without being told, `start` takes the one that fits the title and `--about` best among those no other site has. The answer's `fragment` says which.
+
+- `--fragment none` when the user described a look, for a client's or a company's site with its own brand, for a small tool, game or full-screen view where a large title is in the way, and whenever they want it plain.
+- `fragments` lists them all with what each shows and which site has it; `--fragment <id>` takes one by name. Do that when one plainly fits better, or when they ask for it. Never use one marked `only_when_asked_for` on your own.
+- `repeat: true` means every fragment is on a site already and this one is used again. Say so in one short sentence, and that a new one can be cut from a painting if they want. Do not cut or draw one yourself without a yes.
+- Leave `hero.js` and the `data-` numbers in the header alone; change the title in the `<h1>`. To take the figure away later, delete the `<header>`, `hero.js`, its script tag and the picture, and `fragment` in `site.json`. An existing site gets a figure only when they ask.
+
 ## How it should look
 
-Follow a look the user asks for. Otherwise: black page, near-white text, one accent at most, generous type, a serif for headings (`font-family: Michelangelus, "Iowan Old Style", Georgia, serif`: the first is used where it is installed, so never copy the font file into a site) and the system sans for small text. **No italics anywhere**; use weight or size. No emoji as icons, no glow, no cards inside cards, no boxes around things that a line or space would separate. One strong idea rather than many effects. Old paintings are welcome. It works from 380 px to full width, by keyboard as well as pointer, and honours `prefers-reduced-motion`. Set `<meta name="theme-color">` to the page's own background so it opens without a flash.
+Follow a look the user asks for. Otherwise: black page, near-white text, one accent at most, generous type, a serif for headings (`font-family: Michelangelus, "Iowan Old Style", Georgia, serif`: the first is used where it is installed, so never copy the font file into a site) and the system sans for small text. **No italics anywhere**; use weight or size. No emoji as icons, no glow, no cards inside cards, no boxes around things that a line or space would separate. One strong idea rather than many effects. More old paintings are welcome. It works from 380 px to full width, by keyboard as well as pointer, and honours `prefers-reduced-motion`. Set `<meta name="theme-color">` to the page's own background so it opens without a flash.
 
 Write real content. Never invent figures, quotes or records and present them as the user's; mark sample data as sample.
 

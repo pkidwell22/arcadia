@@ -315,12 +315,14 @@ export const booksCss = `
 .bk-hits__more{padding:10px 12px}
 
 /* Highlights: a quiet tint behind the text, mixed from the theme's accent so it reads on near-black and on paper,
-   whatever the text size or the italics setting. Painted with the CSS Highlight API: nothing in the text changes. */
+   whatever the text size or the italics setting. Painted with the CSS Highlight API: nothing in the text changes.
+   Always under .bk-text: said of the whole page, a highlight rule gives every element of the window a highlight style of
+   its own, and every restyle of the app took nearly twice as long while Artifacts was open. */
 @property --bk-find{syntax:'<number>';inherits:true;initial-value:0}
 .bk-text{--bk-tint:color-mix(in srgb,var(--wb-accent) 19%,transparent);--bk-tint-strong:color-mix(in srgb,var(--wb-accent) 31%,transparent)}
-::highlight(bk-mark){background-color:var(--bk-tint)}
-::highlight(bk-mark-active){background-color:var(--bk-tint-strong)}
-::highlight(bk-find){background-color:color-mix(in srgb,var(--wb-accent) calc(var(--bk-find) * 46%),transparent)}
+.bk-text ::highlight(bk-mark){background-color:var(--bk-tint)}
+.bk-text ::highlight(bk-mark-active){background-color:var(--bk-tint-strong)}
+.bk-text ::highlight(bk-find){background-color:color-mix(in srgb,var(--wb-accent) calc(var(--bk-find) * 46%),transparent)}
 .bk-text[data-find=on]{--bk-find:1}
 .bk-text[data-find=fade]{--bk-find:0;transition:--bk-find .9s ease-out}
 .bk-page{position:relative}
@@ -480,12 +482,12 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
    is a quiet cool tint, also clear of verse numbers. Verse numbers are buttons that select their verse. */
 .wb{--bk-amber:236 178 72;--bk-green:104 198 128;--bk-blue:104 158 240;--bk-rose:240 116 150}
 .bk-text{--bk-tint:rgb(var(--bk-amber) / .27);--bk-tint-strong:rgb(var(--bk-amber) / .4)}
-::highlight(bk-mark-green){background-color:rgb(var(--bk-green) / .26)}
-::highlight(bk-mark-blue){background-color:rgb(var(--bk-blue) / .3)}
-::highlight(bk-mark-rose){background-color:rgb(var(--bk-rose) / .27)}
-::highlight(bk-mark-active-green){background-color:rgb(var(--bk-green) / .4)}
-::highlight(bk-mark-active-blue){background-color:rgb(var(--bk-blue) / .44)}
-::highlight(bk-mark-active-rose){background-color:rgb(var(--bk-rose) / .4)}
+.bk-text ::highlight(bk-mark-green){background-color:rgb(var(--bk-green) / .26)}
+.bk-text ::highlight(bk-mark-blue){background-color:rgb(var(--bk-blue) / .3)}
+.bk-text ::highlight(bk-mark-rose){background-color:rgb(var(--bk-rose) / .27)}
+.bk-text ::highlight(bk-mark-active-green){background-color:rgb(var(--bk-green) / .4)}
+.bk-text ::highlight(bk-mark-active-blue){background-color:rgb(var(--bk-blue) / .44)}
+.bk-text ::highlight(bk-mark-active-rose){background-color:rgb(var(--bk-rose) / .4)}
 .bk-text .bk-rs::highlight(bk-mark),.bk-text .bk-rs::highlight(bk-mark-active),.bk-text .bk-rs::highlight(bk-mark-green),.bk-text .bk-rs::highlight(bk-mark-blue),
 .bk-text .bk-rs::highlight(bk-mark-rose),.bk-text .bk-rs::highlight(bk-mark-active-green),.bk-text .bk-rs::highlight(bk-mark-active-blue),
 .bk-text .bk-rs::highlight(bk-mark-active-rose),.bk-text .bk-rs::highlight(bk-find),.bk-text .bk-rs::highlight(bk-flash){background-color:transparent}
@@ -522,7 +524,7 @@ button.bk-notes__open:hover .bk-notes__quote{color:var(--wb-ink)}
 .bk-notes__filter{display:flex;align-items:center;gap:4px;margin:-4px 0 12px;font:400 14px/1.3 var(--wb-label);color:var(--wb-dim)}
 .bk-notes__filterlabel{margin-inline-end:2px}
 /* A verse a Go to landed on: marked for a moment, quieter than a search match, faded by --bk-find (at once with reduced motion). */
-::highlight(bk-flash){background-color:color-mix(in srgb,var(--wb-ink) calc(var(--bk-find) * 17%),transparent)}
+.bk-text ::highlight(bk-flash){background-color:color-mix(in srgb,var(--wb-ink) calc(var(--bk-find) * 17%),transparent)}
 /* Go to a reference: the first row of the search results. */
 .bk-hits__go{font:400 15.5px/1.35 var(--wb-label);color:var(--wb-soft)}
 .bk-hits__go strong{font-weight:700;color:var(--wb-ink)}

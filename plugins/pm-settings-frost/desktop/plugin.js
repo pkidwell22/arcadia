@@ -22,6 +22,15 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
   --dt-muted-foreground: #a3a3a3 !important;
   --portal-panel-width: 15rem;
   font-family: var(--t3-label-font);
+  --pm-frost: 1;
+}
+/* Nothing below may stand under a :has(): Chrome would restyle all it could reach at every change anywhere in the
+   window. So the rule above marks the Settings surface with --pm-frost, which its descendants inherit, and a password
+   form marks its own with --pm-secret: a :has() on the last part of a selector is cheap, and so is a style query. */
+:where(form:has(input[type="password"]), div:has(> input[type="password"])) { --pm-secret: 1; }
+@container style(--pm-frost: 1) {
+:root:is([data-hermes-theme="arcadia-theme"], [data-hermes-theme^="arcadia-theme-accent-"])
+[data-overlay-surface][data-overlay-surface][data-overlay-surface] {
 
   /* Rockwell sits high in its line box: bring words down to the middle of their icons. */
   & :is([data-tour="overlay-nav"] button > span, [data-slot="settings-search-pill"] > span[class~="text-xs"], [data-slot="select-trigger"] > span) { translate: 0 1.5px; }
@@ -47,7 +56,10 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
     font-variant-caps: small-caps; letter-spacing: .045em; color: #b4b4b4 !important;
     text-transform: none;
   }
-  & [data-slot="overlay-main"] section > div > div[class~="font-medium"]:has(> svg:first-child) { font: 400 var(--pm-type-head, 15px)/1.3 var(--t3-label-font); font-variant-caps: small-caps; letter-spacing: .045em; & > span { color: #b4b4b4; } & > svg { display: none; } }
+  & [data-slot="overlay-main"] section > div > div[class~="font-medium"]:has(> svg:first-child) { font: 400 var(--pm-type-head, 15px)/1.3 var(--t3-label-font); font-variant-caps: small-caps; letter-spacing: .045em; }
+  /* Its word and its icon, said without the :has() and with the same weight: nothing may reach down from one. */
+  & [data-slot="overlay-main"] section > div > div[class~="font-medium"] > svg:first-child ~ span { color: #b4b4b4; }
+  & [data-slot="overlay-main"] section > div > div[class~="font-medium"] > svg:is(svg:first-child), & [data-slot="overlay-main"] section > div > div[class~="font-medium"] > svg:first-child ~ svg { display: none; }
   & [data-slot="overlay-main"] nav[aria-label] :is(button, span) {
     font: inherit !important; font-variant-caps: inherit !important; letter-spacing: inherit; color: var(--pm-head-ink, #8f8f8f) !important;
   }
@@ -99,8 +111,9 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
 
   /* Descendant scope intentionally excludes dialog/auth forms and semantic
      actions. No descendant-wide ink rule: keep error/warn/success/code colors. */
+  @container not style(--pm-secret: 1) {
   & :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="searchable-select-trigger"]):not(
-    input[type="password"], form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *
+    input[type="password"], pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *
   ) {
     background: color-mix(in srgb, var(--t3-surface, var(--dt-card)) 56%, transparent) !important;
     border: 1px solid var(--t3-frost-edge, var(--ui-stroke-secondary));
@@ -109,63 +122,86 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
     max-inline-size: 100%;
     font-family: var(--t3-label-font, inherit);
   }
+  }
+  @container not style(--pm-secret: 1) {
   & :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="searchable-select-trigger"]):not(:disabled):not(
-    input[type="password"], form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *
+    input[type="password"], pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *
   ):hover {
     background: var(--ui-control-hover-background) !important;
     border-color: color-mix(in srgb, var(--t3-fg) 26%, transparent);
   }
+  }
+  @container not style(--pm-secret: 1) {
   & [data-slot="button"]:is([data-variant="default"], [data-variant="secondary"], [data-variant="outline"]):not(
-    form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
+    pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
   ) {
     border-radius: 8px;
     border: 1px solid var(--t3-frost-edge, var(--ui-stroke-secondary));
     font-family: var(--t3-label-font, inherit);
   }
+  }
+  @container not style(--pm-secret: 1) {
   & [data-slot="button"][data-variant="default"]:not(
-    form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
+    pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
   ) {
     /* Keep the existing primary hierarchy; picked accent is authoritative. */
     background: var(--theme-primary, var(--ui-accent)) !important;
     border-color: var(--theme-primary, var(--ui-accent));
   }
+  }
+  @container not style(--pm-secret: 1) {
   & [data-slot="button"]:is([data-variant="secondary"], [data-variant="outline"]):not(
-    form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
+    pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
   ) {
     background: var(--ui-bg-quinary);
   }
+  }
+  @container not style(--pm-secret: 1) {
   & [data-slot="button"][data-variant="default"]:not(:disabled):not(
-    form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
+    pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *, [data-variant="destructive"]
   ):hover {
     background: color-mix(in srgb, var(--theme-primary, var(--ui-accent)) 86%, var(--t3-fg)) !important;
   }
-  & :is([role="tablist"], [data-slot="tabs-list"], .inline-grid:has(> button[aria-pressed])):not(form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
+  }
+  @container not style(--pm-secret: 1) {
+  & :is([role="tablist"], [data-slot="tabs-list"], .inline-grid:has(> button[aria-pressed])):not(pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
     background: color-mix(in srgb, var(--t3-surface, var(--dt-card)) 56%, transparent);
     border: 1px solid var(--t3-frost-edge, var(--ui-stroke-secondary));
     border-radius: 10px;
     flex-wrap: wrap;
   }
-  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
+  }
+  @container not style(--pm-secret: 1) {
+  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
     border-radius: 7px;
     font-family: var(--t3-label-font, inherit);
   }
-  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *):is([aria-selected="true"], [data-state="active"], [aria-pressed="true"]) {
+  }
+  @container not style(--pm-secret: 1) {
+  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *):is([aria-selected="true"], [data-state="active"], [aria-pressed="true"]) {
     background: var(--ui-control-active-background) !important;
     box-shadow: none;
     color: #fff;
   }
-  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *):not(:disabled):hover {
+  }
+  @container not style(--pm-secret: 1) {
+  & :is([role="tab"], [data-slot="tabs-trigger"], .inline-grid > button[aria-pressed]):not(pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *):not(:disabled):hover {
     background: var(--ui-control-hover-background);
   }
-  & [data-slot="switch"][data-state="checked"]:not(form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
+  }
+  @container not style(--pm-secret: 1) {
+  & [data-slot="switch"][data-state="checked"]:not(pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) {
     background: var(--theme-primary, var(--ui-accent));
   }
+  }
+  @container not style(--pm-secret: 1) {
   & :is(button, input, textarea, select, [role="tab"]):focus-visible:not(
-    [data-variant="destructive"], [data-variant="destructive"], input[type="password"], form:has(input[type="password"]) *, div:has(> input[type="password"]) *,
+    [data-variant="destructive"], [data-variant="destructive"], input[type="password"], pm-none[pm-none] pm-none,
     [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *
   ) {
     outline: 2px solid var(--theme-primary, var(--ui-accent)) !important;
     outline-offset: 2px;
+  }
   }
   /* In-tree settings-owned menus only. Portaled generic menus have no stable
      owner selector in this build, so leave them native rather than recoloring
@@ -180,20 +216,27 @@ const stylesheet = `/* Settings-only additive companion. Source-verified shell: 
     max-inline-size: calc(100vw - 24px);
   }
 }
+}
 @media (prefers-reduced-transparency: reduce) {
+@container style(--pm-frost: 1) {
   :root:is([data-hermes-theme="arcadia-theme"], [data-hermes-theme^="arcadia-theme-accent-"])
-  [data-overlay-surface]:has([data-tour="overlay-nav"] [data-tour="nav-config:model"]) > div > [data-glass-raised] {
+  [data-overlay-surface][data-overlay-surface][data-overlay-surface] > div > [data-glass-raised] {
     background: var(--t3-surface, var(--dt-card)) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
+  }
 }
 @media (forced-colors: active) {
+@container style(--pm-frost: 1) {
   :root:is([data-hermes-theme="arcadia-theme"], [data-hermes-theme^="arcadia-theme-accent-"])
-  [data-overlay-surface]:has([data-tour="overlay-nav"] [data-tour="nav-config:model"]) {
+  [data-overlay-surface][data-overlay-surface][data-overlay-surface] {
     & [aria-current="page"], & [role="tab"][aria-selected="true"] { outline: 1px solid Highlight; }
-    & :is(button, input, textarea, select):focus-visible:not([data-variant="destructive"], [data-variant="destructive"], input[type="password"], form:has(input[type="password"]) *, div:has(> input[type="password"]) *, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) { outline-color: Highlight !important; }
+    @container not style(--pm-secret: 1) {
+      & :is(button, input, textarea, select):focus-visible:not([data-variant="destructive"], [data-variant="destructive"], input[type="password"], pm-none[pm-none] pm-none, [role="dialog"] *, [role="alertdialog"] *, [data-slot="dialog-content"] *) { outline-color: Highlight !important; }
+    }
   }
+}
 }
 `;
 export default {

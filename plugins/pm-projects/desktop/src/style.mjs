@@ -32,7 +32,7 @@ export const css = `
 .pj-wall ul{list-style:none;margin:0;padding:0}
 .pj-wall li{overflow:clip}   /* a letter's own box is far taller than its line, and would take the clicks meant for what is above it */
 .pj .pj-wall li button{display:block;max-width:100%;padding:.05em 0 .07em;font:400 clamp(2.6rem,10.4cqw,8.4rem)/1.02 var(--pj-read);letter-spacing:-.03em;text-wrap:balance;transition:color var(--motion-slow,240ms) ease}
-.pj-wall:has(li button:is(:hover,:focus-visible)) li button:not(:hover,:focus-visible){color:color-mix(in srgb,var(--pj-ink) 26%,transparent)}
+.pj-wall:has(li button:is(:hover,:focus-visible)) li button:where(.pj-wall__name):not(:hover,:focus-visible){color:color-mix(in srgb,var(--pj-ink) 26%,transparent)}
 .pj-wall li button:focus-visible{outline:0}
 .pj-wall__stage{position:absolute;inset:0 0 0 auto;width:min(56%,700px);pointer-events:none}
 .pj-wall__stage .pj-figure{bottom:auto;right:0}.pj-wall__stage .pj-figure[data-hangs]{mask:linear-gradient(transparent,#000 26%)}
@@ -49,14 +49,14 @@ export const css = `
 @container (min-width:860px){.pj-grid{grid-template-columns:minmax(0,1fr) minmax(250px,316px)}}
 .pj-cap{margin:0;font:400 15px/20px var(--pj-frame);font-variant-caps:small-caps;letter-spacing:.045em;color:var(--pj-dim)}
 /* The main page's message box (the theme's composer rules): its fill, edge, corner, text and send button, one line that grows. tests/app/projects.mjs measures the two against each other. */
-.pj-box{display:flex;flex-direction:column;gap:8px;padding:14px 16px 12px;border:1px solid color-mix(in srgb,var(--pj-ink) 10%,transparent);border-radius:calc(22px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);background:var(--ui-row-active-background,rgb(245 245 245 / 8%))}
+.pj-box{display:flex;flex-direction:column;gap:8px;padding:14px 16px 12px;border:1px solid var(--pm-chat-edge,color-mix(in srgb,var(--pj-ink) 10%,transparent));border-radius:calc(22px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);background:var(--pm-chat-fill,var(--ui-row-active-background,rgb(245 245 245 / 8%)))}
 .pj-box textarea{width:100%;min-height:max(32px,1lh + 4px);max-height:240px;padding:2px 0 4px;border:0;outline:0;resize:none;background:none;field-sizing:content}
 .pj :is(input,textarea)::placeholder{color:var(--pj-dim);opacity:1}
 .pj .pj-box textarea::placeholder{color:color-mix(in srgb,var(--pj-ink) 74%,transparent)}
 .pj-box__row{display:flex;align-items:center;justify-content:flex-end;gap:12px;font:400 15px/20px var(--pj-read);color:var(--pj-ink)}
-.pj button.pj-send{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#2b2b2c;color:#ededed}
+.pj button.pj-send{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#333334;color:#ededed}
 .pj .pj-send svg{width:18px;height:18px;stroke-width:.95}
-.pj button.pj-send:not(:disabled):hover{background:#3a3a3b}
+.pj button.pj-send:not(:disabled):hover{background:#424243}
 .pj button.pj-send:disabled{opacity:.3}
 .pj-chats{margin-top:38px}
 .pj-list{list-style:none;margin:0;padding:0}
@@ -85,7 +85,7 @@ export const css = `
 .pj-item>span{flex:none;margin-left:auto;font-size:12.5px;color:var(--pj-dim)}
 .pj-item[data-missing]>b{color:var(--pj-dim)}
 .pj-acts{display:none;flex:none;margin-left:auto}
-.pj-item:is(:hover,:focus-within)>.pj-acts{display:flex}.pj-item:is(:hover,:focus-within):has(>.pj-acts)>span{display:none}
+.pj-item:is(:hover,:focus-within)>.pj-acts{display:flex}.pj-item:is(:hover,:focus-within):has(>.pj-acts)>span:where(.pj-item__note){display:none}
 .pj-acts .pj-icon{margin:0 -5px 0 0;width:28px;height:26px}
 .pj-field{display:block;width:100%;padding:9px 0 7px;border:0;border-bottom:1px solid var(--pj-strong);border-radius:0;outline:0;background:none;font:400 15.5px/1.5 var(--pj-read)}
 .pj-field:focus{border-bottom-color:var(--pj-ink)}
@@ -107,7 +107,26 @@ textarea.pj-field{min-height:76px;max-height:50vh;resize:none;field-sizing:conte
 .pj-note{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 18px;padding:15px 0 13px}
 .pj-note>span{font-size:12.5px;color:var(--pj-dim)}
 .pj-note .pj-acts{margin:0;grid-row:1;grid-column:2;display:flex;opacity:0}.pj-note:is(:hover,:focus-within) .pj-acts{opacity:1}
-.pj-new{max-width:34rem;margin:30px 0 8px}
+/* New project (create.mjs): the top of a project's page, to be typed into. */
+.pj-make{position:relative;display:grid;place-items:center;min-height:100%;padding:52px 0 40px}
+.pj-make__drag{position:absolute;inset:0 0 auto;height:34px;-webkit-app-region:drag}
+.pj .pj-make>.pj-icon{position:absolute;top:44px;right:28px;width:32px;height:32px;margin:0;z-index:5}
+.pj-make form{position:relative}
+.pj-make__stage{position:relative;isolation:isolate}
+.pj .pj-make__name{position:absolute;display:block;width:calc(100% + .035em);margin:0;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;resize:none;overflow:hidden;white-space:pre;font-family:var(--pj-read)!important;font-weight:400!important;line-height:.9!important;letter-spacing:-.032em!important;color:#f5f5f5!important;caret-color:#f5f5f5;opacity:1!important}
+.pj .pj-make__name::placeholder{color:#3d3d3d!important;opacity:1}
+.pj-make__under{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 44px;margin-top:34px}
+@container (min-width:720px){.pj-make__under{grid-template-columns:minmax(0,1fr) minmax(230px,290px)}}
+.pj-make .pj-box{min-height:124px}.pj-make .pj-box textarea{flex:1;max-height:min(200px,24vh)}
+.pj-make .pj-box__row{justify-content:flex-start}.pj-make .pj-box__row .pj-icon{margin:0 0 -2px -5px}
+.pj-make .pj-side{display:flex;flex-direction:column}.pj-make .pj-alert{margin:-6px 0 18px}
+.pj-make .pj-head{min-height:40px;align-items:flex-start}.pj-make .pj-head h2{display:flex;align-items:baseline;gap:14px;color:var(--pj-soft)}.pj-make .pj-head h2 b{font-weight:400}.pj-make .pj-head .pj-icon{margin-top:-4.5px}.pj-make .pj-side>section{margin-bottom:22px}
+.pj-make .pj-side ul{list-style:none;max-height:92px;margin:0;padding:0 0 10px;overflow:auto;scrollbar-width:thin}
+.pj-make .pj-item .pj-icon{margin:0 -5px 0 auto}.pj-make .pj-item .pj-icon svg{translate:0 -2.5px}
+.pj .pj-go{align-self:flex-end;display:grid;place-items:center;height:36px;padding:0 19px;border-radius:calc(12px * var(--pm-corner-k,1));corner-shape:var(--pm-corner-shape,round);background:#f5f5f5;color:#000;font:400 15px/1 var(--pj-read);transition:background-color var(--motion-fast,120ms) ease-out,color var(--motion-fast,120ms) ease-out}
+.pj .pj-go span{text-box:trim-both cap alphabetic}.pj .pj-go:not(:disabled):hover{background:#fff}.pj .pj-go:disabled{opacity:1;background:#2a2a2b;color:#8f8f8f}
+@container (min-width:720px){.pj .pj-go{margin-top:auto}}
+@media(prefers-reduced-motion:no-preference){.pj-make [data-busy] svg{animation:pj-think 1.4s ease-in-out infinite}@keyframes pj-think{50%{opacity:.25}}}
 @media(prefers-reduced-motion:no-preference){.pj-in{animation:pj-in var(--motion-base,180ms) var(--motion-ease,ease-out)}@keyframes pj-in{from{opacity:0}}}
 /* The app and the theme set a face and a ring on every field; these are written on the page itself, so they take the page's. */
 .pj .pj-box textarea{font:400 calc(var(--conversation-text-base-size,.8125rem) * var(--chat-text-scale,1))/1.625 var(--pj-read)!important}

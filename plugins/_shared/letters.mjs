@@ -24,7 +24,7 @@ export const above = (top, size, height) => `inset(-1em -1em ${(top + size - hei
 export function fit(name, width, figure) {
   const lines = linesOf(name,s => measure(s).width), sizes = lines.map(measure), {up, down} = sizes[0], one = lines.length === 1;
   const stage = Math.round(Math.max(190,Math.min(560,width * (figure ? .449 : one ? .3 : .36)))), height = stage + (figure ? 0 : 44);   // no figure: the description needs the air
-  const size = Math.min(stage * (one ? (figure ? .665 : .82) : figure ? .375 : .46),width * (one ? figure?.room ?? .88 : figure ? .76 : .88) / (Math.max(...sizes.map(s => s.width)) / 100));
+  const size = Math.min(stage * (one ? (figure ? .665 : .82) : figure ? .375 : .46),width * (one ? figure?.room ?? .88 : figure ? figure.pair ?? .76 : .88) / (Math.max(...sizes.map(s => s.width)) / 100));
   const base = (100 - up - down) / 200 + up / 100, hang = sizes.at(-1).hang * size;
   const last = Math.min(one ? height : height - stage * (figure ? .115 : .07),height - (hang && hang + 1));
   return {lines, height, size, base, hang, tops:lines.map((_,i) => last - (lines.length - 1 - i) * size * .9 - base * size)};

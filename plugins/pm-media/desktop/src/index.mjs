@@ -2,10 +2,10 @@
 // 0.0.7 dropped it (2026-12-13), and the sidebar's Media row led nowhere. Only the frame is made here: what it holds, and
 // the one player, belong to pm-radio-podcasts, reached over its window bridge (version 1), so opening or leaving the page
 // never starts or stops anything. RSS Reader keeps its own page, /rss.
-// The woman is Dante Gabriel Rossetti's, A Christmas Carol (plugins/pm-projects/desktop/figures/make.py).
+// The woman is John Singer Sargent's Madame X, dressed for the evening.
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { host } from '@hermes/plugin-sdk';
-import musician from '../../../_shared/rossetti.webp';
+import madame from '../../../_shared/fragments/madamex.webp';
 import { above, measure } from '../../../_shared/letters.mjs';
 import { TABS, routeOf, tabOf } from './route.mjs';
 import { css } from './style.mjs';
@@ -14,14 +14,14 @@ const BRIDGE = '__hermesMediaAudioV1', CHANGED = 'hermes:media-audio:v1';
 const bridgeNow = () => { const b = window[BRIDGE]; return b?.version === 1 && b.LibraryView ? b : null };
 
 function Hero() {
-  const root = useRef(null), [width,setWidth] = useState(0), shape = 1100 / 1334;
+  const root = useRef(null), [width,setWidth] = useState(0), shape = 1 / 2.18;
   useLayoutEffect(() => { const node = root.current, read = () => setWidth(Math.round(node.clientWidth)); read(); const seen = new ResizeObserver(read); seen.observe(node); document.fonts?.ready.then(read); return () => seen.disconnect() },[]);
   const height = Math.round(Math.max(180,Math.min(430,width * .365))), {width:letters, up, down} = width ? measure('Media') : {width:1, up:80, down:20};
   const size = Math.min(height * .74,width * .6 / (letters / 100)), base = (100 - up - down) / 200 + up / 100, top = height - base * size, tall = height * .97;
-  const lean = Math.min(letters / 100 * size - size * .17,width * .95 - tall * shape);   // her instrument lies over the last letter
+  const lean = Math.min(letters / 100 * size - size * .17,width * .95 - tall * shape);   // the table she leans on lies over the last letter
   return h('header',{ref:root, className:'md-hero', style:width ? {height} : undefined},
     h('h1',{className:'md-hero__name', style:{fontSize:size, top, clipPath:above(top,size,height), marginLeft:-size * .03}},'Media'),
-    width > 0 && h('img',{className:'md-hero__figure', src:musician, alt:'', draggable:false, style:{height:tall, marginLeft:lean}}),
+    width > 0 && h('img',{className:'md-hero__figure', src:madame, alt:'', draggable:false, style:{height:tall, marginLeft:lean}}),
     h('i',{className:'md-hero__line'}));
 }
 

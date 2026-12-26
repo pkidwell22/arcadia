@@ -1,0 +1,6 @@
+name: arcadia-collection
+label: "Arcadia collection"
+kind: standalone
+version: 1.0.0
+description: "Something to open in Artifacts from the first day: a hundred paintings, a weather page made of paintings, a game to break them in and eight classic books. Hermes can fetch the rest of the painting library when asked."
+author: Mountain Meadow Systems

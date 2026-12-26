@@ -48,7 +48,7 @@ const colors = {
   midground: '#818181', midgroundForeground: '#ffffff', composerRing: '#ffffff',
   destructive: '#fb414a', destructiveForeground: '#ff6467',
   sidebarBackground: '#000000', sidebarBorder: '#1c1c1d',
-  userBubble: '#1a1a1a', userBubbleBorder: '#1a1a1a'
+  userBubble: '#1c1c1c', userBubbleBorder: '#1c1c1c'
 }
 // Keep native ANSI colors. Default text and cursor use the theme's ink in both modes.
 const terminalPalette = { foreground: colors.foreground, cursor: colors.foreground, selectionBackground: '#ffffff', selectionForeground: '#000000' }
@@ -65,6 +65,9 @@ const serverIcon = lucide('<rect width="20" height="8" x="2" y="2" rx="2" ry="2"
 // The theme's stylesheet, handed to Hermes as the theme's customCSS: Hermes adds
 // it while this theme is painted and removes it with any other theme.
 // Keep the native viewport/scroll/sticky positioning and floating composer.
+// A :has() before a rule's last part makes every change in the window restyle everything that last part could match
+// (tests/app/style-cost.mjs). So such a condition is written once, on the box itself, as a --pm- mark, and the rules
+// inside it ask for the mark: @container style(--pm-x: 1) { ... }. A style query looks at the parent's value.
 const css = `
 /* Explicit tokens: Hermes synthesizes colors from seeds.
    !important only on the solid primary, which the host writes inline.
@@ -122,8 +125,11 @@ const css = `
   --dt-destructive: #fb414a; --dt-destructive-foreground: #ff6467;
   --dt-input: rgb(255 255 255 / 8%);
   --dt-sidebar-border: rgb(255 255 255 / 8%);
-  --ui-chat-bubble-background: #1a1a1a;
-  --ui-chat-bubble-opaque-background: #1a1a1a;
+  --ui-chat-bubble-background: #1c1c1c;
+  --ui-chat-bubble-opaque-background: #1c1c1c;
+  /* What belongs to a chat is a plain solid shape: sent messages, the message
+     box, and what the plugins put in a chat (side chat cards, the Ask box). */
+  --pm-chat-fill: var(--ui-chat-bubble-background); --pm-chat-edge: transparent;
   --ui-inline-code-background: #111111; --ui-inline-code-foreground: #f5f5f5;
   --conversation-text-font-size: .875rem;
   /* Hermes also multiplies this variable into heights: it must be a length. */
@@ -163,16 +169,22 @@ const css = `
      adds about 8px above and below the letters, so the block padding is
      smaller than the inline padding. The bubble hugs its text: it no longer
      stretches to the width of the hover actions under it, which left a short
-     message with a wide empty right side. */
-  border-radius: calc(16px + 10px * (var(--pm-corner-k, 1) - 1)); padding: 7px 15px; /* 18px as a squircle */ border: 1px solid color-mix(in srgb, var(--t3-fg) 10%, transparent);
+     message with a wide empty right side. A message of several lines is as wide
+     as its longest line (the app's personal/bubble-fit.ts). One quiet shape:
+     no outline, which made it look like a text field. */
+  border-radius: calc(18px + 20px * (var(--pm-corner-k, 1) - 1)); padding: 10px 19px; /* 22px as a squircle */ border: 0;
   width: fit-content; max-width: 100%; margin-inline-start: auto;
   background: var(--dt-user-bubble);
   font-size: var(--conversation-text-font-size); line-height: 1.625; color: var(--t3-fg);
   box-shadow: none; backdrop-filter: none;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .composer-human-message:hover {
-  border-color: color-mix(in srgb, var(--t3-fg) 24%, transparent);
-  background: var(--dt-user-bubble);
+  background: color-mix(in srgb, var(--dt-user-bubble), var(--t3-fg) 3%);
+}
+/* The same bubble in a chat's preview: the app's own (.chat-peek) and the public one (.ax-peek). Only the letters are the preview's size. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(.chat-peek, .ax-peek) [data-role="user"] {
+  border: 0; border-radius: calc(18px + 20px * (var(--pm-corner-k, 1) - 1)); padding: 10px 19px;
+  background: var(--dt-user-bubble); box-shadow: none; line-height: 1.625;
 }
 /* T3's user row: restore/stop sit in a hover row under the bubble, not inside it.
    The row always takes its space, so hovering never shifts the thread. */
@@ -324,9 +336,12 @@ const css = `
 /* Hermes tags only the primary chat's model pill (data-tour). In a tile the
    pill is the button right before the reasoning pill, or the first menu button
    of the controls when the model has no reasoning levels. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"])) {
-  order: 2 !important; max-width: min(260px, 50%); min-width: 0;
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"])) {
+  /* As wide as its name and no wider, and it gives way first: the name shortens, and only where not even a few
+     letters fit beside the buttons does it take a row of its own. It is never left out. */
+  order: 2 !important; flex: 3 1 52px; min-width: 0; max-width: max-content;
 }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"])) > .truncate { max-width: 248px; }
 /* Settings stay together before the attachment and send group. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) {
   order: 3 !important;
@@ -338,10 +353,10 @@ const css = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is(button[type="submit"], button[data-variant="default"][data-size="icon"]) {
   /* T3's round message action: send, or voice start while the input is empty. */
   width: 36px; height: 36px; border-radius: 50%;
-  background: #2b2b2c; color: #ededed;
+  background: #333334; color: #ededed;
   box-shadow: none; transition: opacity var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is(button[type="submit"], button[data-variant="default"][data-size="icon"]):not(:disabled):hover { background: #3a3a3b; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is(button[type="submit"], button[data-variant="default"][data-size="icon"]):not(:disabled):hover { background: #424243; }
 /* T3's disabled:opacity-30 on send. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] button[type="submit"]:disabled { opacity: .3; box-shadow: none; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_assistant-message-content"] {
@@ -389,7 +404,7 @@ const css = `
   justify-content: flex-end; margin-top: 2px; margin-bottom: 10px;
   max-width: 80%; margin-inline-start: auto;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_user-message-root"] + div:has(> [data-slot="aui_directive-text"]) [data-slot="aui_embedded-images"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_user-message-root"] + div > [data-slot="aui_directive-text"] [data-slot="aui_embedded-images"] {
   justify-content: flex-end; margin-top: 0;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_directive-image"] img { border-radius: 12px; }
@@ -411,7 +426,7 @@ const css = `
 }
 /* Attachment chips carry their own px-1. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-attachments"] { padding-inline: 0; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"])) { margin-inline-start: 0; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"])) { margin-inline-start: 0; }
 /* Empty session (tiles, and any stored session with no messages yet): Hermes
    shows no intro there, so the "chat.empty" contribution supplies the headline,
    with the composer in the middle of the pane as in T3's new thread. It stands
@@ -525,9 +540,9 @@ const css = `
 /* Let the title run the full row width: the age no longer reserves a column
    beside it. It sits at the top right, and only the line it shares makes room. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover { position: relative; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > [data-row-actions] { position: absolute; top: 0; right: 0; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type > span[class~="flex-1"] > span[class~="mt-0.5"] { padding-right: 76px; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type > span[class~="flex-1"]:not(:has(> span[class~="mt-0.5"])) > [data-slot="row-button"] { padding-right: 76px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:first-of-type:not([class~="flex-col"]) ~ [data-row-actions] { position: absolute; top: 0; right: 0; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > span[class~="mt-0.5"] { padding-right: 76px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > [data-slot="row-button"]:not(:has(~ span.mt-0\\.5)) { padding-right: 76px; }
 /* Card rows (Hermes' Inbox style): workspace and age, title, model and size. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div[class~="flex-col"] { --card-gap: 2px; padding: 9px 10px 10px; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div[class~="flex-col"] > div:first-child { gap: 8px; }
@@ -582,7 +597,7 @@ const css = `
 /* Turn up the text below the headings without retinting the rest of the rail. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] :is(
   [data-hermes-catalogue] .hc-row,
-  [data-session-pin-drop] div.min-h-7:has(> span > .codicon-pin) > span:last-child,
+  [data-session-pin-drop] div.min-h-7 > span[class~="w-3.5"] + span:last-child,
   [data-session-unpin-drop] [class~="group/back"],
   [data-session-unpin-drop] [class~="group/back"] > span.truncate
 ) {
@@ -613,19 +628,22 @@ const css = `
   background: color-mix(in srgb, #000000 64%, transparent); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:has(> div > [data-slot="dialog-footer"]) {
+  --pm-confirm: 1;
   border-radius: calc(18px * var(--pm-corner-k, 1)); border: 1px solid rgb(255 255 255 / 8%);
   background: color-mix(in srgb, #000000 80%, transparent);
   backdrop-filter: blur(16px) saturate(1.08); -webkit-backdrop-filter: blur(16px) saturate(1.08);
   box-shadow: inset 0 1px rgb(255 255 255 / 4%), 0 24px 72px -20px rgb(0 0 0 / 90%);
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"] > div:has(> [data-slot="dialog-footer"]) { gap: 16px; padding: 24px 24px 0; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:has(> div > [data-slot="dialog-footer"]) [data-slot="dialog-close-button"] { display: none; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:has(> div > [data-slot="dialog-footer"]) [data-slot="dialog-header"] { gap: 8px; text-align: left; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:has(> div > [data-slot="dialog-footer"]) [data-slot="dialog-title"] {
+@container style(--pm-confirm: 1) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:not(i[data-pm-no]) [data-slot="dialog-close-button"] { display: none; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:not(i[data-pm-no]) [data-slot="dialog-header"] { gap: 8px; text-align: left; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:not(i[data-pm-no]) [data-slot="dialog-title"] {
   font-size: 20px; line-height: 1; font-weight: 600; letter-spacing: normal; color: var(--t3-fg); overflow-wrap: anywhere;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:has(> div > [data-slot="dialog-footer"]) [data-slot="dialog-description"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"]:not(i[data-pm-no]) [data-slot="dialog-description"] {
   font-size: 14px; line-height: 20px; color: var(--t3-muted-fg);
+}
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="dialog-content"] > div > [data-slot="dialog-footer"] {
   margin: 8px -24px 0; padding: 16px 24px; gap: 8px;
@@ -696,14 +714,14 @@ const composerCss = `
 }
 /* Composer controls: T3 ComposerControl "sm" (h-7, px-2.5, gap-1.5, text-sm
    font-medium, secondary label color measured in the T3 app). */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) {
   height: 28px; padding-inline: 10px; gap: 6px; border-radius: 8px;
   font-size: 14px; font-weight: 700; color: #767676;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]):is(:hover, [data-state="open"]) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]):is(:hover, [data-state="open"]) {
   color: var(--t3-fg); background: rgb(255 255 255 / 6%);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > svg {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > svg {
   width: 14px; height: 14px; opacity: .6;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] button + :is([data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) { position: relative; margin-inline-start: var(--t3-separator-space, 9px); }
@@ -714,15 +732,18 @@ const composerCss = `
   inset-inline-start: calc((var(--t3-control-gap, 6px) + var(--t3-separator-space, 9px) + 1px) / -2);
   background: rgb(255 255 255 / 8%);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > span:has(.glyph-spinner) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > span:has(.glyph-spinner) {
+  --pm-pill-wait: 1;
   width: 56px; height: 10px; border-radius: 9999px; corner-shape: round; background: rgb(255 255 255 / 8%);
   animation: t3-skeleton 1.2s ease-in-out infinite;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > span:has(.glyph-spinner) > :is(svg, span, i) { visibility: hidden; }
+@container style(--pm-pill-wait: 1) { :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"], [data-testid="permissions-pill"]) > span:not([data-pm-no]) > :is(svg, span, i) { visibility: hidden; } }
 /* T3 Code composer: model and effort sit together at the right as one quiet
    label ("6 Astra High"): regular weight, no carets, no divider between them. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"]) { font-size: 15px; font-weight: 400; color: #a8a8a8; padding-inline: 6px; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button:has(+ [data-testid="reasoning-pill"]), [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"]) :is(.codicon-chevron-down, svg[class*="chevron"]) { display: none; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"]) { font-size: 15px; font-weight: 400; color: #a8a8a8; padding-inline: 6px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] :is([data-tour="model-pill"], button[data-testid="model-pill"], [class*="grid-area:controls"] > div > button[aria-haspopup="menu"]:first-child:not([data-testid="reasoning-pill"]), [data-testid="reasoning-pill"], [data-testid="speed-pill"]) :is(.codicon-chevron-down, svg[class*="chevron"]) { display: none; }
+/* An unmodified Hermes swaps the model's name for an arrow in a narrow message box. There the arrow is all there is of the button. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] button[data-testid="model-pill"] > .portal-composer-pill-caret:only-child { display: block !important; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] button + :is([data-testid="reasoning-pill"], [data-testid="speed-pill"]) { margin-inline-start: -4px; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-fade"] button + :is([data-testid="reasoning-pill"], [data-testid="speed-pill"])::before { content: none; }
 /* Hide the composer inspector in this theme; backend approval policy is unchanged. */
@@ -818,8 +839,8 @@ const composerCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] [data-slot="aui_thread-content"] {
   gap: 0.75rem;
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] [data-slot="aui_user-bubble-actions"] .composer-human-message {
-  padding: 5px 13px;
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] :is([data-slot="aui_user-bubble-actions"] .composer-human-message, :is(.chat-peek, .ax-peek) [data-role="user"]) {
+  padding: 7px 16px;
   line-height: 1.5;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-density="compact"] [data-slot="aui_assistant-message-content"] .aui-md :is(p, ul, ol, pre, blockquote) {
@@ -856,6 +877,11 @@ const composerCss = `
   :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-single-row-composer="true"]
   [data-slot="composer-fade"]:not(:has([data-slot="composer-attachments"],[data-prompt-suggestion])):has(> .grid > [class*="grid-area:input"] [data-slot="composer-rich-input"]:is(:empty, [data-empty])) {
     padding: 9px 12px 9px 14px;
+    --pm-one-line: 1;
+  }
+  @container style(--pm-one-line: 1) {
+    :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-single-row-composer="true"]
+  [data-slot="composer-fade"][data-slot="composer-fade"][data-slot="composer-fade"][data-slot="composer-fade"][data-slot="composer-fade"][data-slot="composer-fade"] {
     & > .grid {
       flex-wrap: nowrap;
       gap: 0 var(--t3-control-gap);
@@ -876,14 +902,16 @@ const composerCss = `
       overflow: hidden;
     }
   }
+  }
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-dock"]:not([data-popped-out]) {
-  --pm-composer-edge: rgb(255 255 255 / 10%);
+  /* No outline. The 1px stays in the layout, so nothing moves when parts join. */
+  --pm-composer-edge: var(--pm-chat-edge);
   /* The status stack's join (below): where the input's edge is, how far the
      stack's shape reaches over its top, its fill, corner and fold time. */
   --pm-join-x: 5px;
   --pm-join-under: 1px;
-  --pm-join-fill: var(--ui-row-active-background);
+  --pm-join-fill: var(--pm-chat-fill);
   --pm-join-radius: calc(22px * var(--pm-corner-k, 1));
   --pm-join-fold: calc(var(--motion-base) + 60ms);
   --pm-join-edge: var(--pm-composer-edge);
@@ -898,22 +926,25 @@ const composerCss = `
      The coding row below stays outside it. */
   & [data-slot="composer-surface"]:has(> .composer-queue) {
     &::before { border: 1px solid var(--pm-composer-edge); }
-    & > [data-slot="composer-fade"] { border-color: transparent !important; }
     /* Rows part with a faint hairline that stops short of the outline. */
     & .queue-entry + .queue-entry {
       box-shadow: none;
       background: linear-gradient(rgb(255 255 255 / 6%), rgb(255 255 255 / 6%)) 50% 0 / calc(100% - 2rem) 1px no-repeat;
     }
   }
+  & [data-slot="composer-surface"] > .composer-queue ~ [data-slot="composer-fade"] { border-color: transparent !important; }
   /* A message opened to read can be far taller than the list, which then
      scrolls: its number and its buttons (Close among them) ride along at the
      top instead of sitting halfway down the text, out of sight. */
   & .composer-queue .queue-line:has(.queue-preview[data-expanded="true"]) {
     align-items: start;
+    --pm-line-open: 1;
     & > :is(.queue-prefix, .queue-actions) { position: sticky; top: .5rem; min-height: 2rem; }
     & > .queue-prefix > .queue-tag { min-height: 2rem; }
     & > .queue-prefix > .queue-number { line-height: 2rem; }
-    & > .queue-actions > button[aria-expanded="true"] { background: rgb(255 255 255 / 10%); color: var(--ui-text-primary); }
+  }
+  @container style(--pm-line-open: 1) {
+    & .composer-queue .queue-line:not([data-pm-no]):not([data-pm-nor]) > .queue-actions > button[aria-expanded="true"] { background: rgb(255 255 255 / 10%); color: var(--ui-text-primary); }
   }
   /* The notes that dock above the editor (editing a queued turn, a restored
      draft) are lines of this surface, not boxes inside it: no frame, no tint. */
@@ -940,7 +971,7 @@ const composerCss = `
      hairline (and in the Portal shell its 8px frame) and the drawer stacks just
      above the input for that strip alone, so the input's layout never changes:
      only its top corners square while the stack is open. Anchored on the
-     drawer, never the dock (the dock holds the editor). */
+     drawer; the dock (which holds the editor) only carries the --pm-stack mark. */
   & > .status-drawer:has(> .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]):has(+ [data-slot="composer-root"]) {
     position: relative;
     z-index: 5;
@@ -963,6 +994,10 @@ const composerCss = `
     }
     /* Folded, the shape and the input's round top swap back once the fold ends. */
     &[data-collapsed]::before, &[data-collapsed]::after { visibility: hidden; transition: opacity 200ms cubic-bezier(0, 0, .2, 1), visibility 0s linear var(--pm-join-fold); }
+    --pm-joined: 1;
+  }
+  @container style(--pm-joined: 1) {
+  & > .status-drawer.status-drawer.status-drawer.status-drawer.status-drawer {
     & [data-slot="composer-status-stack"] { padding-bottom: 0; }
     & [data-slot="composer-status-stack"] > div {
       margin-inline: var(--pm-join-x);
@@ -978,18 +1013,23 @@ const composerCss = `
       background: linear-gradient(rgb(255 255 255 / 6%), rgb(255 255 255 / 6%)) 50% 0 / calc(100% - 2rem) 1px no-repeat;
     }
   }
+  }
   /* Scrolled up, the input's fill and hairline dim; the stack's do with them. */
   &[data-thread-scrolled-up]:not(:hover, :focus-within) > .status-drawer:has(+ [data-slot="composer-root"])::after { opacity: .3; }
-  /* The input's fill follows the app's scrolled-up ladder on hover and focus. */
-  &[data-thread-scrolled-up]:is(:hover, :focus-within) > .status-drawer { --pm-join-fill: color-mix(in srgb, var(--dt-card) 88%, transparent); }
+  &:has(> .status-drawer:not([data-collapsed]) > .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]):has(> .status-drawer + [data-slot="composer-root"]) { --pm-stack: open; }
+  &:has(> .status-drawer[data-collapsed] > .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]):has(> .status-drawer + [data-slot="composer-root"]) { --pm-stack: folded; }
   /* The input under an open stack: square top corners (its top hairline is
      under the stack's shape). Back to round once a fold has finished. */
-  & > .status-drawer:not([data-collapsed]):has(> .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]) + [data-slot="composer-root"] [data-slot="composer-surface"] {
+  @container style(--pm-stack: open) {
+  & > [data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"] [data-slot="composer-surface"] {
     &, & > [data-slot="composer-fade"] { border-top-left-radius: 0; border-top-right-radius: 0; }
   }
-  & > .status-drawer[data-collapsed]:has(> .status-drawer-clip > .status-drawer-content > [data-slot="composer-status-stack"]) + [data-slot="composer-root"] [data-slot="composer-surface"] {
+  }
+  @container style(--pm-stack: folded) {
+  & > [data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"][data-slot="composer-root"] [data-slot="composer-surface"] {
     transition: opacity 150ms cubic-bezier(0, 0, .2, 1), border-top-left-radius 0s linear var(--pm-join-fold), border-top-right-radius 0s linear var(--pm-join-fold);
     & > [data-slot="composer-fade"] { transition: opacity 200ms cubic-bezier(0, 0, .2, 1), border-top-left-radius 0s linear var(--pm-join-fold), border-top-right-radius 0s linear var(--pm-join-fold); }
+  }
   }
 }
 /* The Portal shell (the web view): the input is the theme's box inside the
@@ -1041,7 +1081,9 @@ const composerCss = `
    face with a slow sheen passing through it, then the timer. "Loading"
    while the model provider has sent nothing yet, "Working" between steps; a named wait such as
    "Summarizing thread" takes the same treatment and replaces the word.
-   The app fades scaffold rows to 67%; these rows stay at full strength. */
+   The app fades scaffold rows to 67%; these rows stay at full strength.
+   The sheen is painted in the label's own box, and Rockwell's capitals stand
+   taller than its size: a line height of 1 cut their tops off. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) { gap: 12px !important; align-items: baseline !important; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]), :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thinking-disclosure"] { opacity: 1 !important; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) > .dither {
@@ -1054,7 +1096,7 @@ const composerCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) > .dither::before,
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) > :not(.dither):not(:last-child) {
   font-family: var(--pm-frame-font) !important;
-  font-size: var(--pm-type-head) !important; line-height: 1 !important; font-variant-caps: small-caps; letter-spacing: .045em !important;
+  font-size: var(--pm-type-head) !important; line-height: 1.4 !important; font-variant-caps: small-caps; letter-spacing: .045em !important;
   color: transparent !important; -webkit-text-fill-color: transparent;
   background-image: linear-gradient(100deg, color-mix(in srgb, var(--t3-reading-ink) 55%, transparent) 0%, color-mix(in srgb, var(--t3-reading-ink) 55%, transparent) 38%, var(--t3-reading-ink) 50%, color-mix(in srgb, var(--t3-reading-ink) 55%, transparent) 62%, color-mix(in srgb, var(--t3-reading-ink) 55%, transparent) 100%) !important;
   background-size: 300% 100% !important; background-repeat: no-repeat !important; background-position: 100% 0;
@@ -1062,32 +1104,45 @@ const composerCss = `
   animation: pm-wait-sheen 2.4s linear infinite !important;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) > :last-child:not(.dither) {
-  font-size: 13px !important; letter-spacing: .01em !important; font-variant-numeric: tabular-nums;
-  color: var(--t3-reading-ink) !important; opacity: .6;
+  font-family: var(--pm-frame-font) !important; font-variant-caps: small-caps; line-height: 1.4 !important;
+  font-size: var(--pm-type-head) !important; letter-spacing: .045em !important; font-variant-numeric: normal;
+  color: var(--t3-reading-ink) !important; opacity: .5;
+}
+/* Its digits stand in spans of their own, which the row's label class would letter like the label: the timer here is
+   the one beside a tool line. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="aui_response-loading"], [data-slot="aui_turn-activity"]) > :last-child:not(.dither) span {
+  font: inherit !important; font-variant-numeric: inherit; letter-spacing: inherit !important; color: inherit !important;
 }
 /* The "Thinking" / "Thought for 12s" row reads like the tool rows and the
-   waiting indicator: reading ink for the label, the same 13px timer. */
+   waiting indicator: reading ink for the label, the same timer. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thinking-disclosure"] {
   --conversation-scaffold-text: var(--t3-reading-ink);
   --conversation-scaffold-meta: var(--t3-reading-ink);
   color: var(--t3-reading-ink) !important;
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thinking-disclosure"] :is(span, button, summary, i, svg):not([data-variant="destructive"]) { color: var(--t3-reading-ink) !important; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thinking-disclosure"] .tabular-nums { font-size: 13px !important; letter-spacing: .01em !important; opacity: .72; }
 /* The thinking row is its label, the caret and the time. The running excerpt of
    the thought is left out: opening the row is how the thought is read. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_thinking-snippet"] { display: none !important; }
 /* Every event line in the transcript ("Thought briefly", "Ran …", run
    summaries) takes the waiting indicator's lettering: small caps in the label
    face, same size and tracking, in a steady grey with no sheen. The app marks
-   all of them with one label class. Commands and paths inside a line stay in
-   the mono face at normal case so they remain readable as code. */
+   them with one label class, but that class is a colour: a line that is running,
+   failed, warned or a saved memory gets another in its place. So a tool's title
+   and a helper's steps are also named by what they are, which no state changes.
+   Commands and paths inside a line stay in the mono face at normal case so they
+   remain readable as code. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-conversation-scaffold] { opacity: 1 !important; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="tool-title"] > span, [data-slot="aui_work-task-activity"] > p),
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"], :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"] :is(span, div, p, button, a, strong, em) {
   font-family: var(--pm-frame-font) !important;
   font-size: var(--pm-type-head) !important; line-height: 1.4 !important; font-variant-caps: small-caps; letter-spacing: .045em !important;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="tool-title"] > span, [data-slot="aui_work-task-activity"] > p)[class*="text-(--conversation-scaffold-meta)"],
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"], :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"] :is(span, div, p, button, a, strong, em) {
   color: color-mix(in srgb, var(--t3-reading-ink) 58%, transparent) !important;
 }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="tool-title"] > span, [data-slot="aui_work-task-activity"] > p)[class*="text-(--conversation-scaffold-meta)"] { opacity: 1; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"] :is(code, kbd, .font-mono, [class*="font-mono"]), :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class*="text-(--conversation-scaffold-text)"] :is(code, kbd, .font-mono, [class*="font-mono"]) :is(span, code) {
   font-family: var(--dt-font-mono, ui-monospace, monospace) !important;
   font-size: 13px !important; font-variant-caps: normal; letter-spacing: 0 !important;
@@ -1096,6 +1151,20 @@ const composerCss = `
   font-size: 13px !important; letter-spacing: .01em !important; font-variant-numeric: tabular-nums;
   color: var(--t3-reading-ink) !important; opacity: .6;
 }
+/* What stands beside an event line's label (its time first of all, and a count or an outcome before it) is lettered like
+   the label, a little dimmer, and on the same foot: "22ms" reads like the "31s" in "Thought for 31s". Not on an app's
+   connection card nor on a result that came back by itself: their names are in another face, and keep their quiet 13px. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-conversation-scaffold] [data-slot="disclosure-row"]:not(:is([data-slot="connector-card"], [data-slot="aui_background-result"]) *) {
+  /* Label and time have the same line now, so both begin at the top of the row. Not 'baseline': an empty place for a time, or a warning's mark, has one of its own. */
+  & > span:not([class~="ml-auto"]) { height: auto; align-items: flex-start; }
+  & [class*="text-(--conversation-scaffold-meta)"]:not([data-slot="tool-title"] > *, button) {
+    font-family: var(--pm-frame-font) !important; font-variant-caps: small-caps; line-height: 1.4 !important;
+    font-size: var(--pm-type-head) !important; letter-spacing: .045em !important; font-variant-numeric: normal; opacity: .5;
+  }
+}
+/* A running time has a cell of one digit's width for each character, for faces whose digits differ. Rockwell's are all
+   as wide, and the cells left no room for the label's spacing. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-conversation-scaffold] [data-slot="activity-timer"] > span { width: auto; }
 /* Event lines carry no leading icon (the magnifier on "Searched", the terminal
    on "Ran", file-type marks, the running spinner): the small-caps word is the
    whole line. The app puts every such icon in one fixed cell. The cell stays
@@ -1118,8 +1187,11 @@ const composerCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-active="true"]:not(:has([data-preview-lead])) { box-shadow: none; }
 /* A page of the Browser, or of Artifacts beside it, is called by its own title: as written, not in small capitals, which
    break up names, figures and marks ("Release 1.16 - API"). */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"], :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) [data-slot="pane-tab-label"] span {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"]:has([data-preview-lead]) { --pm-page-tab: 1; }
+@container style(--pm-page-tab: 1) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-slot] [data-slot="pane-tab-label"], :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-zone-tabstrip] [data-slot="pane-tab"][data-slot] [data-slot="pane-tab-label"] span {
   line-height: 1.25; font-variant-caps: normal; letter-spacing: 0 !important; font-variant-numeric: lining-nums;
+}
 }
 /* A full page (Artifacts, Media) has one unnamed tab as wide as the window; its underline marks nothing. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-panel-page-header] > * { box-shadow: none; }
@@ -1180,8 +1252,7 @@ const readingCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is(
   .hermes-rss .rss-detail,
   .hermes-rss .rss-nav :is(.rss-nav-view, .rss-feed-open)[aria-current="true"],
-  .hermes-rss .rss-card[aria-selected="true"],
-  [data-slot="aui_changed-files"]
+  .hermes-rss .rss-card[aria-selected="true"]
 ) {
   background: var(--t3-frost-fill);
 }
@@ -1227,19 +1298,34 @@ const readingCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) .tooltip-bubble[data-slot="tooltip-content"][style*="text-align: right"] [data-slot="tooltip-arrow"] {
   fill: var(--t3-frost-fill);
 }
-/* The inline changed-files card wears the composer's glass: one 22px corner and
-   the same hairline. Inset, so the shell's padding and every row stay exactly
-   where the native layout puts them. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_changed-files"] {
-  border-radius: calc(22px * var(--pm-corner-k, 1));
-  box-shadow: inset 0 0 0 1px var(--t3-frost-edge);
+/* The files a reply changed are the end of that reply, not a card: no box, on
+   the reply's own left edge (its 20px inset), in its face, by the Workspace
+   column's measures (a mark in 16px, words from 24px, rows of 28px). The counts
+   stand beside the name; one file needs no heading, its row opens the changes.
+   Twice :root, over the redesigned look's own card rule. */
+:root:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_changed-files"] {
+  margin-block-start: 2px; padding: 0; padding-inline-start: 20px;
+  border: 0; border-radius: 0; background: none; box-shadow: none;
+  font-family: 'Michelangelus', Georgia, serif;
+  font-size: calc(var(--conversation-text-font-size) * .9);
+  & > :first-child { gap: 12px; min-height: 28px; }
+  & > :first-child > span { flex: 0 1 auto; color: #818181; }
+  &:has(> :last-child > button:only-child) > :first-child { display: none; }
+  & > :last-child { margin-block-start: 0; }
+  & > :last-child > button {
+    align-self: flex-start; max-width: 100%; min-height: 28px; gap: 8px; padding: 0; background: none;
+    & > :first-child { margin-inline: 1px; color: #a3a3a3; transition: color .12s ease; }
+    & > :nth-child(2) { flex: 0 1 auto; }
+    & > :nth-child(3) { margin-inline-start: 4px; }
+    &:is(:hover, :focus-visible) > :first-child { color: #fff; }
+  }
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="composer-root"], [data-slot="composer-status-stack"]) {
-  --composer-fill: var(--t3-frost-fill);
-}
-/* The chat input uses the selected-conversation colour and
-   the dock owns its hairline. The status stack keeps the frost. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-root"] { --composer-fill: var(--ui-row-active-background); }
+/* The message box is the sent message's shape: the same fill, solid, and no
+   outline. So is the status stack where it stands over it as its own card. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="composer-root"], [data-slot="composer-status-stack"]),
+/* The app has a rule of its own for a box clicked into while the chat is scrolled up; it made the box darker than the stack on it. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-dock"]:not([data-redesigned-composer]) [data-slot="composer-root"][data-thread-scrolled-up] { --composer-fill: var(--pm-chat-fill); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-status-stack"] > div:is(*, :hover, :focus-within) { border-color: transparent; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-surface"],
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="composer-surface"] [data-slot="composer-fade"] { border-color: transparent !important; }
 /* Disable history completion in this theme. Hermes checks the suffix's
@@ -1302,7 +1388,11 @@ const kanbanCss = `
   --pm-board-card: color-mix(in srgb, var(--t3-frost-fill) 89%, #788691);
   --pm-board-rule: color-mix(in srgb, var(--t3-fg) 18%, transparent);
   --pm-board-selected: color-mix(in srgb, var(--ui-accent) 60%, var(--t3-fg));
-
+  --pm-board: 1;
+}
+@container style(--pm-board: 1) {
+:where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])
+  div.relative.flex.h-full.flex-col.overflow-hidden[class~="bg-(--ui-surface-background)"]):not([data-pm-none]) {
   & > header {
     padding-block: clamp(.875rem, 1.3vw, 1.375rem) clamp(.75rem, 1.08vw, 1.125rem);
     padding-inline: clamp(.875rem, 1.5vw, 1.5rem);
@@ -1329,8 +1419,8 @@ const kanbanCss = `
     padding: .18rem .5rem;
     background-color: var(--t3-frost-fill);
   }
-  & > header > div:has(> input[placeholder]) input { flex: 1; min-width: 0; }
-  & > header > div:has(> input[placeholder]) input::placeholder { color: var(--pm-board-ink); }
+  & > header > div:not(pm-no) > input[placeholder] { flex: 1; min-width: 0; }
+  & > header > div:not(pm-no) > input[placeholder]::placeholder { color: var(--pm-board-ink); }
   & > header > div:has(> input[placeholder]):focus-within { border-color: var(--pm-board-selected); }
   & > header > .ml-auto > button:has(.codicon-add) {
     min-height: 2rem;
@@ -1418,6 +1508,7 @@ const kanbanCss = `
   }
   & > .overflow-x-auto > [class~="group/col"] > .overflow-y-auto { gap: .625rem; }
 }
+}
 `
 
 // The native Artifacts table, in All, Files, and Links. One backing for the
@@ -1426,6 +1517,7 @@ const artifactCatalogCss = `
 /* Was an @scope block. A scope root that uses :has() is re-matched for the whole
    document on every DOM change, so the same rules are written out unscoped. */
   :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)):not([data-pm-none]) {
+    --pm-catalog: 1;
     --catalog-inset: .75rem;
     --catalog-rule: color-mix(in srgb, var(--t3-fg) 13%, transparent);
     --catalog-meta: color-mix(in srgb, var(--t3-fg) 76%, var(--t3-surface));
@@ -1435,104 +1527,104 @@ const artifactCatalogCss = `
     background: color-mix(in srgb, var(--t3-frost-fill) 66%, var(--t3-surface));
     overflow: clip;
   }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) table {
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) table {
     min-inline-size: 0;
     font-family: var(--t3-label-font);
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) thead {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) thead {
     background: transparent;
     border-color: var(--catalog-rule);
     color: var(--catalog-meta);
     font-size: .75rem;
     letter-spacing: .02em;
     text-transform: none;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) th {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) th {
     padding: .55rem var(--catalog-inset);
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) th:first-child { inline-size: 42%; padding-inline-start: calc(var(--catalog-inset) + 1.5rem); }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) th:nth-child(2) { inline-size: 33%; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) th:last-child { inline-size: 25%; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody tr + tr {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) th:first-child { inline-size: 42%; padding-inline-start: calc(var(--catalog-inset) + 1.5rem); } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) th:nth-child(2) { inline-size: 33%; } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) th:last-child { inline-size: 25%; } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody tr + tr {
     border-block-start: 1px solid color-mix(in srgb, var(--t3-fg) 9%, transparent);
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody tr:is(:hover,:focus-within) {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody tr:is(:hover,:focus-within) {
     background: color-mix(in srgb, var(--t3-fg) 5%, transparent);
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td > :is(button,a) {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td > :is(button,a) {
     min-block-size: 2.375rem;
     padding: .35rem var(--catalog-inset);
     color: var(--t3-fg);
     font-family: inherit;
     font-size: .8125rem;
     line-height: 1.25;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td > :is(button,a):hover { color: var(--t3-fg); }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:first-child > a.ref {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td > :is(button,a):hover { color: var(--t3-fg); } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:first-child > a.ref {
     --ref-color: color-mix(in srgb, var(--ui-accent) 40%, var(--t3-fg));
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td :is(button,a):focus-visible {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td :is(button,a):focus-visible {
     outline: 2px solid var(--ui-accent);
     outline-offset: -2px;
     border-radius: .25rem;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:first-child > :is(button,a) > span:first-child {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:first-child > :is(button,a) > span:first-child {
     inline-size: 1rem;
     block-size: 1rem;
     margin: 0;
     align-self: center;
     background: transparent;
     color: var(--catalog-meta);
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:first-child > :is(button,a) > span:last-child {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:first-child > :is(button,a) > span:last-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:first-child a:hover > span:last-child {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:first-child a:hover > span:last-child {
     text-decoration: underline;
     text-decoration-color: var(--ui-accent);
     text-underline-offset: .2em;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:nth-child(2) { padding: .2rem var(--catalog-inset); }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:nth-child(2) .truncate,
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:last-child > button > span > span:last-child {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:nth-child(2) { padding: .2rem var(--catalog-inset); } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:nth-child(2) .truncate,
+  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:last-child > button > span > span:last-child {
     color: var(--catalog-meta);
     font-family: inherit;
     font-size: .75rem;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:nth-child(2) button {
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:nth-child(2) button {
     min-inline-size: 1.625rem;
     min-block-size: 1.625rem;
     opacity: .7;
-  }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:nth-child(2) button:is(:hover,:focus-visible) { opacity: 1; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) td:last-child > button > span { inline-size: 100%; }
+  } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:nth-child(2) button:is(:hover,:focus-visible) { opacity: 1; } }
+  @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) td:last-child > button > span { inline-size: 100%; } }
 
   @container pm-artifact-catalog (max-width: 37rem) {
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) table,
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody,
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td { display: block; }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) table,
+  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody,
+  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td { display: block; } }
     /* Keep the column headings in the accessibility tree. */
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) thead {
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) thead {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
       clip-path: inset(50%);
       overflow: hidden;
       white-space: nowrap;
-    }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody tr { display: block; padding: .25rem var(--catalog-inset); }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td > :is(button,a) { padding: .15rem 0; }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td:nth-child(n+2) { padding: 0; padding-inline-start: 1.5rem; }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td:last-child > button { min-block-size: 2rem; color: var(--catalog-meta); }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td:last-child > button > span {
+    } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody tr { display: block; padding: .25rem var(--catalog-inset); } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td > :is(button,a) { padding: .15rem 0; } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td:nth-child(n+2) { padding: 0; padding-inline-start: 1.5rem; } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td:last-child > button { min-block-size: 2rem; color: var(--catalog-meta); } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td:last-child > button > span {
       flex-flow: row wrap;
       align-items: baseline;
       justify-content: space-between;
       gap: .125rem .5rem;
-    }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)) tbody td:last-child > button > span > span:first-child { min-inline-size: 0; }
+    } }
+    @container style(--pm-catalog: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) tbody td:last-child > button > span > span:first-child { min-inline-size: 0; } }
   }
   @media (prefers-reduced-transparency: reduce) {
     :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> table)):not([data-pm-none]) { background: var(--t3-surface); }
@@ -1542,17 +1634,18 @@ const artifactCatalogCss = `
 /* Only the list's own pager, which is separate from the image toolbar in All. */
 /* Was an @scope block. A scope root that uses :has() is re-matched for the whole
    document on every DOM change, so the same rules are written out unscoped. */
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])):not([data-pm-none]) { margin-block: .375rem .25rem; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])):not([data-pm-none]) > div { inline-size: 100%; justify-content: space-between; margin-inline: 0; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])):not([data-pm-none]) > div > div { color: var(--ui-text-secondary); font-size: .75rem; }
-  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])) button[aria-current="page"] {
+  :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table)) { --pm-filelist: 1; }
+  @container style(--pm-filelist: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div:has(> div > [data-slot="pagination"])):not([data-pm-none]) { --pm-pager: 1; margin-block: .375rem .25rem; } }
+  @container style(--pm-pager: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div):not([data-pm-none]) > div { inline-size: 100%; justify-content: space-between; margin-inline: 0; } }
+  @container style(--pm-pager: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div):not([data-pm-none]) > div > div { color: var(--ui-text-secondary); font-size: .75rem; } }
+  @container style(--pm-pager: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) button[aria-current="page"] {
     border-color: color-mix(in srgb, var(--ui-accent) 70%, transparent);
     background: var(--t3-frost-fill);
     box-shadow: none;
-  }
+  } }
   @container (max-width: 28rem) {
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])) [data-slot="pagination-item"]:has([data-active="false"], [data-slot="pagination-ellipsis"]) { display: none; }
-    :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section:has(> div > table) > div:has(> div > [data-slot="pagination"])) :is([data-slot="pagination-previous"], [data-slot="pagination-next"]) > span:not(.codicon) { display: none; }
+    @container style(--pm-pager: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) [data-slot="pagination-item"]:has([data-active="false"], [data-slot="pagination-ellipsis"]) { display: none; } }
+    @container style(--pm-pager: 1) { :where(:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="artifacts-scroll"] section > div) :is([data-slot="pagination-previous"], [data-slot="pagination-next"]) > span:not(.codicon) { display: none; } }
   }
 
 `
@@ -1631,8 +1724,9 @@ const scheduledJobsCss = `
   .panel-detail > div { padding: 0 0 2.5rem; max-inline-size: 74rem; }
   .panel-detail > div > * { margin-block: 0; }
   .panel-detail > div > * + * { margin-block-start: 30px; }
-  header:has(> dl) > div:first-child { align-items: center; gap: 8px 20px; min-block-size: 32px; }
-  header:has(> dl) > div:first-child > div:first-child { flex: 1 1 14rem; align-items: baseline; gap: 4px 14px; }
+  header:has(> dl) { --pm-job-head: 1; }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child { align-items: center; gap: 8px 20px; min-block-size: 32px; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:first-child { flex: 1 1 14rem; align-items: baseline; gap: 4px 14px; } }
   h3 { font: 400 1.75rem/1.15 var(--job-read); letter-spacing: 0; overflow-wrap: anywhere; color: var(--ui-text-primary); }
   h3 ~ span::first-letter { text-transform: uppercase; }
   h3 ~ span {
@@ -1642,19 +1736,20 @@ const scheduledJobsCss = `
   h3 ~ span[class~="text-destructive"] { color: var(--pm-state-failed); }
 
   /* Edit, Stop, Pause and Star are signs; running a job now says so in words. */
-  header:has(> dl) > div:first-child > div:last-child { gap: 2px; }
-  header:has(> dl) > div:first-child > div:last-child > button {
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child { gap: 2px; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button {
     inline-size: 32px; block-size: 32px; padding: 0; gap: 0; border-radius: 8px; font-size: 0; color: #a8a8a8 !important; background: none; box-shadow: none;
-  }
-  header:has(> dl) > div:first-child > div:last-child > button > svg { inline-size: 16px; block-size: 16px; stroke-width: 1.2; }
-  header:has(> dl) > div:first-child > div:last-child > button[data-pm-job-star] > span { font-size: 0; }
-  header:has(> dl) > div:first-child > div:last-child > button:is(:hover, :focus-visible), .panel-list > div:last-child > button:is(:hover, :focus-visible) { color: #ededed !important; background: var(--job-fill); }
-  header:has(> dl) > div:first-child > div:last-child > button[aria-pressed="true"] { color: #ededed !important; }
-  header:has(> dl) > div:first-child > div:last-child > button:last-child {
+  } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button > svg { inline-size: 16px; block-size: 16px; stroke-width: 1.2; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button[data-pm-job-star] > span { font-size: 0; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button:is(:hover, :focus-visible) { color: #ededed !important; background: var(--job-fill); } }
+  .panel-list > div:last-child > button:is(:hover, :focus-visible) { color: #ededed !important; background: var(--job-fill); }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button[aria-pressed="true"] { color: #ededed !important; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button:last-child {
     inline-size: auto; margin-inline-start: 8px; padding: 3px 14px 0 11px; gap: 8px; font-size: var(--pm-type-row); font-weight: 400 !important; line-height: 1; color: #ededed !important; background: var(--job-fill);
-  }
-  header:has(> dl) > div:first-child > div:last-child > button:last-child:is(:hover, :focus-visible) { color: #fff !important; background: #1f1f20; }
-  header:has(> dl) > div:first-child > div:last-child > button:last-child > .codicon { translate: 0 -2px; }
+  } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button:last-child:is(:hover, :focus-visible) { color: #fff !important; background: #1f1f20; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child > button:last-child > .codicon { translate: 0 -2px; } }
   .codicon-edit { --sign: ${jobSign('M10.6 3.1l2.3 2.3-7.3 7.3-2.9.6.6-2.9z M9.2 4.5l2.3 2.3')}; }
   .codicon-debug-pause { --sign: ${jobSign('M5.8 3.6v8.8 M10.2 3.6v8.8')}; }
   .codicon-play { --sign: ${jobSign('M5.2 3.4l7 4.6-7 4.6z')}; }
@@ -1666,16 +1761,16 @@ const scheduledJobsCss = `
   .codicon:is(.codicon-add, .codicon-rocket, .codicon-edit, .codicon-debug-pause, .codicon-play, .codicon-debug-stop, .codicon-zap)::before { content: none; }
 
   /* Its facts stand side by side, each under its name. */
-  header:has(> dl) > * + * { margin-block-start: 16px; }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > * + * { margin-block-start: 16px; } }
   dl { display: flex; flex-wrap: wrap; gap: 12px 40px; }
   dl > div { display: block; min-inline-size: 0; }
   dt { margin-block-end: 3px; font-size: var(--pm-type-note); line-height: 1.3; color: var(--job-quiet); }
   dd { font-size: var(--pm-type-row); line-height: 1.4; color: var(--job-ink); }
   [data-slot="cron-last-cancelled"] { font-size: var(--pm-type-note); color: var(--job-quiet); }
-  header:has(> dl) > div[class~="text-destructive"] { padding: 0; border-radius: 0; background: none; font-size: var(--pm-type-row); line-height: 1.4; color: var(--pm-state-failed); }
-  header:has(> dl) > div[class~="text-destructive"] svg { inline-size: 14px; block-size: 14px; margin-block-start: 1px; }
-  header:has(> dl) > div[class~="text-destructive"] button { block-size: 32px; padding: 0 10px; margin-inline-start: -4px; gap: 8px; border-radius: 8px; font-size: var(--pm-type-row); font-weight: 400; color: var(--job-ink); }
-  header:has(> dl) > div[class~="text-destructive"] button:hover { background: var(--job-fill); }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div[class~="text-destructive"] { padding: 0; border-radius: 0; background: none; font-size: var(--pm-type-row); line-height: 1.4; color: var(--pm-state-failed); } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div[class~="text-destructive"] svg { inline-size: 14px; block-size: 14px; margin-block-start: 1px; } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div[class~="text-destructive"] button { block-size: 32px; padding: 0 10px; margin-inline-start: -4px; gap: 8px; border-radius: 8px; font-size: var(--pm-type-row); font-weight: 400; color: var(--job-ink); } }
+  @container style(--pm-job-head: 1) { header:not(pm-no) > div[class~="text-destructive"] button:hover { background: var(--job-fill); } }
 
   /* The prompt is a text to read: the chat's face and size, on the page itself. */
   [data-slot="cron-prompt-preview"] { padding: 0; border: 0; border-radius: 0; background: none; max-block-size: min(50vh, 30rem); scrollbar-gutter: auto; }
@@ -1687,12 +1782,13 @@ const scheduledJobsCss = `
   /* The edit form: small grey names over soft fields, one face throughout. */
   form { gap: 18px; }
   form label, form label > span, form [data-slot="label"], form [id$="-label"] { font-size: var(--pm-type-note); font-weight: 400 !important; color: var(--job-quiet) !important; }
-  form label:has([role="checkbox"]), form label:has([role="checkbox"]) > span { font-size: var(--pm-type-row); color: var(--job-ink) !important; }
+  form label:has([role="checkbox"]) { font-size: var(--pm-type-row); color: var(--job-ink) !important; --pm-check: 1; }
+  @container style(--pm-check: 1) { form label:not([data-pm-no]) > span { font-size: var(--pm-type-row); color: var(--job-ink) !important; } }
   form button { font-weight: 400 !important; }
   form :is(input:not([type="checkbox"]), [data-slot="select-trigger"]) { block-size: 36px; padding-block: 0; }
   form [data-slot="select-trigger"] { padding-block-start: 3px; }
-  form > div:has(> div > span[class~="font-mono"]) { padding: 0; background: none; }
-  form > div:has(> div > span[class~="font-mono"]) span { font-size: var(--pm-type-row); font-weight: 400; color: var(--job-quiet); }
+  form > div:has(> div > span[class~="font-mono"]) { padding: 0; background: none; --pm-code-note: 1; }
+  @container style(--pm-code-note: 1) { form > div:not(i[data-pm-no]):not(i) span { font-size: var(--pm-type-row); font-weight: 400; color: var(--job-quiet); } }
   form :is(input:not([type="checkbox"]), textarea, [data-slot="select-trigger"]), form [role="group"] {
     border: 0; border-radius: 8px; background: var(--job-fill); box-shadow: none; font-size: var(--pm-type-row); color: #ededed;
   }
@@ -1717,11 +1813,12 @@ const scheduledJobsCss = `
     .panel-detail > div:has(> header > dl):has(> section) {
       display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); column-gap: clamp(2rem, 6cqi, 5rem); align-items: start;
     }
-    .panel-detail > div:has(> section) > header:has(> dl) { grid-column: 1 / -1; }
+    .panel-detail > div:has(> section) { --pm-job-runs: 1; }
+    @container style(--pm-job-runs: 1) { .panel-detail > div:not(pm-no) > header:has(> dl) { grid-column: 1 / -1; } }
     [data-slot="cron-prompt-preview"] { max-block-size: none; }
   }
   /* Too narrow for the signs beside the title: under it, the first stands on the text's edge. */
-  @container pm-job (max-width: 31rem) { header:has(> dl) > div:first-child > div:last-child { margin-inline-start: -8px; } }
+  @container pm-job (max-width: 31rem) { @container style(--pm-job-head: 1) { header:not(pm-no) > div:first-child > div:last-child { margin-inline-start: -8px; } } }
   @container pm-scheduled-jobs (max-width: 47.49rem) {
     [class~="overflow-hidden"]:has(> .panel-list) { flex-direction: column; gap: 20px; }
     .panel-list { inline-size: 100%; max-block-size: 38%; }
@@ -1937,11 +2034,18 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is(div[class~="group/section"], [data-hermes-catalogue] .hc-header):hover :is(.dither[aria-hidden="true"] + span.truncate, .hc-panel-label, .hc-panel-label > span) { color: #c4c4c4 !important; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-hermes-catalogue] .hc-row { font-size: var(--pm-type-row); color: #dcdcdc; transition: color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-hermes-catalogue] .hc-row:is(:hover, [aria-current="page"]) { color: #fff; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-session-pin-drop] div.min-h-7:has(> span > .codicon-pin) > span:last-child { font-size: var(--pm-type-row); color: var(--pm-head-ink); }
+/* New project, New session in a project, and All projects are rows of the Projects list: the names' grey, size and column,
+   the mark under the arrows. White there is the project you are in, so these are white only when pointed at (or open). */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-new-row] { margin-left: 0; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-pj-open] { padding-left: 8px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is([data-new-row] button, [data-new-row] button > span, [data-new-row] button > span > span, [data-pj-open]) { font-size: .8125rem; color: var(--ui-text-secondary); transition: color var(--motion-fast) var(--motion-ease); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-pj-open] > svg { opacity: 1; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is([data-new-row] button:is(:hover, :focus-visible), [data-new-row] button:is(:hover, :focus-visible) > span, [data-new-row] button:is(:hover, :focus-visible) > span > span, [data-pj-open]:is(:hover, :focus-visible, [aria-current="page"])) { color: #fff; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] [data-sessions-mode] [data-session-pin-drop] div.min-h-7 > span[class~="w-3.5"] + span:last-child { font-size: var(--pm-type-row); color: var(--pm-head-ink); }
 
 /* Words beside an icon take the cut of Rockwell whose line is centred on its capitals (pm-field-font), so the icon stands
    on their middle at any size: never a pixel nudge of one or the other. tests/app/icons.mjs measures every pair. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is([data-hermes-catalogue] .hc-row > span, [data-session-pin-drop] div.min-h-7:has(> span > .codicon-pin) > span:last-child, [data-slot="profile-rail"], [data-slot="profile-rail"] span:not(.codicon)) { font-family: var(--pm-field-font); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] :is([data-hermes-catalogue] .hc-row > span, [data-new-row] button > span:last-child, [data-session-pin-drop] div.min-h-7 > span[class~="w-3.5"] + span:last-child, [data-slot="profile-rail"], [data-slot="profile-rail"] span:not(.codicon)) { font-family: var(--pm-field-font); }
 /* The app's own icons beside words in the system face, whose capitals stand a pixel under the middle of their line. */
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="overlay-split"] aside [class~="row-hover"], ul > li > [class~="row-hover"]) > :is(svg, .codicon, span[class~="inline-grid"]:has(> svg)):not([class*="chevron"]) { translate: 0 1px; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [class~="max-w-2xl"] > header[class~="items-start"] > span[class~="inline-grid"]:has(> svg) { translate: 0 -2px; }
@@ -1969,19 +2073,19 @@ const calmCss = `
 /* Session rows: the title, with the time on its line. The model line waits underneath and
    shows on hover or keyboard focus while the title lifts to make room, so the row keeps
    its height. Cards (Inbox style) keep their own layout. */
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > [data-row-actions] { position: relative; align-items: center; padding: 0 8px 0 0; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type { align-items: center; gap: 4px; min-height: 38px; padding: 0 4px 0 10px; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type > span[class~="flex-1"] { position: relative; display: block; align-self: center; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type > span[class~="flex-1"] > [data-slot="row-button"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:first-of-type:not([class~="flex-col"]) ~ [data-row-actions] { position: relative; align-items: center; padding: 0 8px 0 0; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) { align-items: center; gap: 4px; min-height: 38px; padding: 0 4px 0 10px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] { position: relative; display: block; align-self: center; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > [data-slot="row-button"] {
   padding-right: 0 !important; transition: translate var(--motion-base) var(--motion-ease);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])) > div:first-of-type > span[class~="flex-1"] > span[class~="mt-0.5"] {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > span[class~="mt-0.5"] {
   position: absolute; inset: calc(50% + 1px) 0 auto; margin: 0; padding-right: 0 !important; font-size: var(--pm-type-note); line-height: 1.3; color: var(--pm-head-ink);
   opacity: 0; translate: 0 4px; pointer-events: none;
   transition: opacity var(--motion-fast) var(--motion-ease), translate var(--motion-base) var(--motion-ease);
 }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])):is(:hover, :focus-within) > div:first-of-type > span[class~="flex-1"]:has(> span[class~="mt-0.5"]) > [data-slot="row-button"] { translate: 0 -9px; }
-:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type:not([class~="flex-col"])):is(:hover, :focus-within) > div:first-of-type > span[class~="flex-1"] > span[class~="mt-0.5"] { opacity: 1; translate: none; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:is(:hover, :focus-within) > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > [data-slot="row-button"]:has(~ span.mt-0\\.5) { translate: 0 -9px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:is(:hover, :focus-within) > div:is(div):first-of-type:first-of-type:not([class~="flex-col"]) > span[class~="flex-1"] > span[class~="mt-0.5"] { opacity: 1; translate: none; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover [data-slot="row-button"] .hover-marquee {
   font-size: var(--pm-type-row); line-height: 1.35; color: #e6e6e6; text-overflow: clip;
   position: relative; top: 1.5px; /* the face sits high in its line box */
@@ -1993,15 +2097,44 @@ const calmCss = `
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover [data-row-actions] span[class~="whitespace-nowrap"],
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover .session-row-tail { font-size: var(--pm-type-note); color: #767676; }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"] .session-row-tail { color: var(--pm-state-working); }
+/* A result that comes back by itself (a side chat, a subagent) reads like the chat it stands in, on the same edge: an
+   arrow that arrives, who it is from, and what was written behind a press, beside a hairline. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] { padding-inline-start: 20px; padding-block: 14px 2px; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"] { align-items: center; gap: 6px; color: color-mix(in srgb, var(--t3-fg) 70%, transparent); transition: color .14s ease; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"]:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--t3-fg); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"]:not(:has(.codicon-terminal))::before {
+  content: ""; flex: none; width: 18px; height: 18px; margin-inline-end: 4px; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 5.500v5.500a3.500 3.500 0 0 0 3.500 3.500h9.500M14.800 10.700l3.800 3.800l-3.800 3.800'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"] [class*="text-(--conversation-scaffold-text)"] {
+  font: 400 var(--conversation-text-font-size)/22px 'Michelangelus', Georgia, serif !important; font-variant-caps: normal !important; letter-spacing: normal !important; color: inherit !important;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"] .codicon-chevron-right { translate: none; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-result"] [data-slot="disclosure-row-toggle"] > span:has(> .codicon-chevron-right) { height: 22px; opacity: .7; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-report"]:not(.font-mono) { margin: 8px 0 6px 9px; padding-inline-start: 19px; border-inline-start: 1px solid color-mix(in srgb, var(--t3-fg) 16%, transparent); color: color-mix(in srgb, var(--t3-fg) 82%, transparent); }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-slot="aui_background-report"]:not(.font-mono) :is(.aui-md, p, li, h1, h2, h3, h4) { font-family: 'Michelangelus', Georgia, serif; }
+
+/* A chat that waits for an answer is not working: Hermes knows, and the row says so in the colour of its card. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail { color: var(--pm-state-needs); font-weight: 600; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail time { font-size: 0; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover[data-working="true"]:has([role="status"][class~="bg-ds-warning"]) .session-row-tail time::before { content: "Needs you"; font-size: var(--pm-type-note); }
+
+/* The branch from a chat to those under it is drawn, not typed: one line down, a round turn to each name. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover > div:first-of-type span[aria-hidden="true"][class~="font-mono"] { visibility: hidden; }
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type span[aria-hidden="true"][class~="font-mono"])::before {
+  content: ""; position: absolute; z-index: 1; pointer-events: none; left: 14px; top: -1px; width: 9px; height: calc(50% + 1px);
+  border: solid color-mix(in srgb, var(--t3-fg) 24%, transparent); border-width: 0 0 1px 1px; border-end-start-radius: 7px;
+}
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-tour="sessions-sidebar"] .row-hover:has(> div:first-of-type span[aria-hidden="true"][class~="font-mono"]):has(+ .row-hover > div:first-of-type span[aria-hidden="true"][class~="font-mono"])::after {
+  content: ""; position: absolute; z-index: 1; pointer-events: none; left: 14px; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--t3-fg) 24%, transparent);
+}
 
 @keyframes pm-title-fade { from, to { mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); } }
 
-/* A chat fades in once its rows are placed (the app's own switching hook). It hides at once,
-   so the jump to the restored position never paints, and never takes the pointer or focus. */
-@media (prefers-reduced-motion: no-preference) {
-  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-chat-surface] [data-slot="aui_thread-viewport"] { transition: opacity 160ms var(--motion-ease); }
-  :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-chat-surface][data-session-switching] [data-slot="aui_thread-viewport"] { opacity: 0; transition: none; }
-}
+/* A chat shows the moment its rows are placed (the app's own switching hook). Until then it is hidden,
+   so the jump to the restored position never paints; that takes no pointer or focus. It used to fade in
+   over 160ms, which was a third of the wait at every switch. */
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) [data-chat-surface][data-session-switching] [data-slot="aui_thread-viewport"] { opacity: 0; }
 `
 
 const mediaShellCss = `
@@ -2026,8 +2159,8 @@ const squircleCss = `
    --pm-corner-k follows the switch (1.2 with squircle, 1 with round). A
    squircle reads tighter than a circular corner of the same radius, so the
    large theme surfaces multiply their radius by it where they are declared:
-   composer 22px, changed-files card 22px, expanded activity shell 22px,
-   user bubble 16px (to 18px only: 19px would make a one-line bubble a pill),
+   composer 22px, expanded activity shell 22px,
+   user bubble 18px (to 22px),
    confirm dialog 18px (and its footer), clarify card 18px,
    menus and popovers 10px, timeline tooltip 10px, the app's code card 10px
    (set here), pm-settings-frost's Settings card 18px and pm-session-details'
@@ -2072,7 +2205,6 @@ const squircleCss = `
   [data-slot="composer-surface"] > [aria-hidden="true"],
   [data-slot="composer-fade"],
   .composer-human-message,
-  [data-slot="aui_changed-files"],
   [data-slot="code-card"],
   [data-slot="dialog-content"],
   [data-slot="dropdown-menu-content"],
@@ -2611,6 +2743,10 @@ const menusCss = `
   --t3-label-font: var(--pm-field-font);
   border-radius: calc(10px * var(--pm-corner-k, 1)); border: 1px solid rgb(245 245 245 / 10%);
   font-family: var(--pm-field-font); /* its line is centred on the capitals, so words and icons share a middle */
+  --pm-menu: 1;
+}
+@container style(--pm-menu: 1) {
+:root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"]) :is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"], [data-slot="select-content"]):not([data-pm-no]) {
   & :is([data-slot$="-menu-item"], [data-slot$="-menu-sub-trigger"], [data-slot$="-menu-radio-item"], [data-slot$="-menu-checkbox-item"], [data-slot="select-item"]) {
     min-height: 30px; padding-block: 6px; border-radius: 8px;
     font-family: var(--pm-field-font) !important; font-size: 13px !important; font-weight: 400 !important; line-height: 18px;
@@ -2618,6 +2754,7 @@ const menusCss = `
   & :is([data-slot$="-menu-label"], [data-slot="select-label"]) {
     font-family: var(--pm-field-font) !important; font-size: 12px; font-weight: 400 !important; color: #a3a3a3;
   }
+}
 }
 /* The browser's own dropdown lists. By default macOS draws these; Chromium 135+
    can hand the whole list to CSS. It stays a real select: keyboard, typing to

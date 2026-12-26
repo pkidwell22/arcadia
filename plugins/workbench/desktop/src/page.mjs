@@ -367,7 +367,7 @@ export function PageView({pageId, rev}) {
         h('span',null,row.op === 'same' ? null : h('span',{className:'wb-sr'},row.op === 'added' ? 'Added: ' : 'Removed: '),row.text)))));
   } else body = h(Read,{revision:shown, from:here});
 
-  return h('div',{className:'wb__inner', onKeyDown:key},
+  return h('div',{className:'wb__inner wb__inner--page', onKeyDown:key},
     h(Crumbs,{trail:node.breadcrumb, current:node.title}),
     h('div',{className:'wb-page', 'data-side':side ?? undefined},
       h('div',{className:'wb-page__main'},

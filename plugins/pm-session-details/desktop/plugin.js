@@ -321,6 +321,8 @@ const CSS = `
 const CONTEXT_WIDTH = '248px'
 // The right column's track in the unified row.
 const RIGHT_TRACK='[data-tree-split]>div:has(>[data-tree-split="pm-right-column"])'
+// The column in that track, without the :has() (nothing may stand under one), with the same weight.
+const RIGHT_COLUMN='[data-tree-split]>div>[data-tree-split="pm-right-column"][data-tree-split]'
 const ISLAND_CSS = `
 /* The Workspace disclosure replaces the native sidebar toggle in this header only. */
 :root[data-pm-session-chat="true"][data-pm-tools-active="true"] [data-titlebar-cluster="right"] > button:is([aria-label="Layout editor"],[aria-label="HUD mode"],[aria-label="Swap sidebar sides"],[data-tour="right-pane-toggle"]) {display:none!important}
@@ -357,11 +359,17 @@ const ISLAND_CSS = `
   font-family:var(--t3-label-font);font-variant-caps:small-caps;letter-spacing:.045em;color:color-mix(in srgb,var(--t3-fg) 78%,transparent);border-bottom:1px solid color-mix(in srgb,var(--t3-fg) 12%,transparent)
 }
 :root:is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])[data-pm-controls-active="true"] [data-slot="statusbar"] {
-  & button:has(.font-mono.tabular-nums) .font-mono, & button:has(.font-semibold) > .font-semibold {font-family:var(--t3-label-font)!important;font-size:12px!important;font-weight:400!important}
-  & button:has(.font-mono.tabular-nums) .font-mono {text-align:left;width:auto!important}
-  & button.text-primary:has(> .truncate) {color:var(--t3-fg)!important}
-  & button.text-primary:has(> .truncate) > svg {color:var(--ui-accent,var(--t3-primary))}
-  & button.text-primary:has(> .truncate):hover > .truncate {text-decoration:underline;text-underline-offset:3px}
+  /* No rule may reach down from a :has(), so the button that has one says so to its children. */
+  & button:has(.font-mono.tabular-nums) {--pm-reading:1}
+  & button > .font-semibold.font-semibold {font-family:var(--t3-label-font)!important;font-size:12px!important;font-weight:400!important}
+  @container style(--pm-reading:1) {
+    & button .font-mono.font-mono.font-mono {font-family:var(--t3-label-font)!important;font-size:12px!important;font-weight:400!important;text-align:left;width:auto!important}
+  }
+  & button.text-primary:has(> .truncate) {color:var(--t3-fg)!important;--pm-picked:1}
+  @container style(--pm-picked:1) {
+    & button.text-primary.text-primary > svg {color:var(--ui-accent,var(--t3-primary))}
+  }
+  & button.text-primary.text-primary:hover > .truncate {text-decoration:underline;text-underline-offset:3px}
 }
 [data-tree-split="pm-right-column"]:hover {
   border-color:color-mix(in srgb,var(--t3-fg,#f5f5f5) 24%,transparent);
@@ -603,11 +611,16 @@ function InlineSettings(){
         else put(node,'data-pm-setting',label)
         put(node,'data-pm-value',value);put(node,'data-pm-update',update);named.add(node)
       }
-      layout()
     }
-    const meter=new MutationObserver(sync)
+    const meter=new MutationObserver(()=>{sync();layout()})
     const resize=new ResizeObserver(layout);resize.observe(body);resize.observe(slot)
-    for(const section of body.children)resize.observe(section)
+    // The chat's own sections are built anew for every chat, while these rows stay: watch the ones that are there.
+    const sections=new Set()
+    const watchSections=()=>{
+      for(const section of sections)if(section.parentElement!==body){resize.unobserve(section);sections.delete(section)}
+      for(const section of body.children)if(!sections.has(section)){sections.add(section);resize.observe(section)}
+    }
+    const arrivals=new MutationObserver(watchSections);arrivals.observe(body,{childList:true});watchSections()
     const focus=event=>{
       if(slot.dataset.active!=='true')return
       const item=event.target?.closest?.('[data-slot="statusbar"]>div>*')
@@ -627,11 +640,13 @@ function InlineSettings(){
     const bind=()=>{
       mount.disconnect();meter.disconnect();release();bar=document.querySelector(selector)
       if(bar){resize.observe(bar);bar.addEventListener('focusin',focus);meter.observe(bar,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['data-pm-native-control']});for(let n=bar.parentElement;n;n=n.parentElement)mount.observe(n,{childList:true})}
-      else mount.observe(document.body,{subtree:true,childList:true})
+      else{mount.observe(document.body,{subtree:true,childList:true});layout()}
+      // A bar just observed is measured by the observer itself, in this same frame once the page is laid out and
+      // before it is drawn. Measuring it here would lay the whole window out in the middle of building it.
       sync()
     }
     body.addEventListener('scroll',layout,{passive:true});bind()
-    return()=>{holdRootFlag('data-pm-controls-active',slot,false);body.removeEventListener('scroll',layout);release();resize.disconnect();mount.disconnect();meter.disconnect();tagged.forEach(node=>node.removeAttribute('data-pm-context-duplicate'));named.forEach(node=>['data-pm-setting','data-pm-setting-wrap','data-pm-value','data-pm-update'].forEach(key=>node.removeAttribute(key)))}
+    return()=>{holdRootFlag('data-pm-controls-active',slot,false);body.removeEventListener('scroll',layout);release();arrivals.disconnect();resize.disconnect();mount.disconnect();meter.disconnect();tagged.forEach(node=>node.removeAttribute('data-pm-context-duplicate'));named.forEach(node=>['data-pm-setting','data-pm-setting-wrap','data-pm-value','data-pm-update'].forEach(key=>node.removeAttribute(key)))}
   },[])
   return jsxs('div',{className:'pm-controls-wrap',children:[
     jsxs('button',{type:'button',className:'pm-controls-heading','aria-expanded':open,onClick:event=>{markFold(event);toggle()},children:[jsx('span',{children:'App settings'}),jsx('svg',{width:10,height:10,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:'m6 9 6 6 6-6'})})]}),
@@ -716,7 +731,7 @@ function useRowVisibility(ref,active=true){
   },[active])
   return visible
 }
-const sidebarStates=new Map()
+const sidebarStates=new Map(),freshSidebar={view:'workspace',workspace:false,files:false,terminal:false}
 const sidebarTabs=[['workspace','Workspace'],['files','Files & Review'],['terminal','Terminal']]
 // Files and Terminal are drawn, beside the browser's button; their names stay for the tooltip and assistive tech.
 const TAB_ICONS={
@@ -796,7 +811,7 @@ function moveRightColumn(hide){
 let foldGap=21
 try{foldGap=Number(localStorage.getItem('pm-right-fold-gap'))||21}catch{}
 function WorkspaceTools({active,scope,onWorkspace}) {
-  const [state,setState]=useState(()=>sidebarStates.get(scope)||{view:'workspace',workspace:false,files:false,terminal:false})
+  const [state,setState]=useState(()=>sidebarStates.get(scope)||freshSidebar)
   const ref=useRef(null),visible=useRowVisibility(ref,active),[base,setBase]=useState(null)
   const terminalVisibility=host.paneVisibility('terminal')
   const terminalOpen=useValue(terminalVisibility),terminalReady=Boolean(active&&base?.terminal)
@@ -804,6 +819,9 @@ function WorkspaceTools({active,scope,onWorkspace}) {
   // `left`: the user chose another tab while the host still reports the terminal
   // on screen (its toggle can be a no-op). The tab choice wins until Terminal is picked again.
   const [left,setLeft]=useState(false)
+  // The header stays from one chat to the next; which tab was open belongs to the chat.
+  const [shownScope,setShownScope]=useState(scope)
+  if(shownScope!==scope){setShownScope(scope);setState(sidebarStates.get(scope)||freshSidebar);setLeft(false)}
   const view=terminalReady&&terminalOpen&&!left?'terminal':state.view,folded=false
   const update=fn=>setState(previous=>{const next=fn(previous);sidebarStates.delete(scope);sidebarStates.set(scope,next);if(sidebarStates.size>64)sidebarStates.delete(sidebarStates.keys().next().value);return next})
   const focusTerminal=()=>requestAnimationFrame(()=>{
@@ -873,10 +891,16 @@ function WorkspaceTools({active,scope,onWorkspace}) {
     // with its content held at the open width, then rests under content-visibility:hidden, so the
     // column comes back as it was instead of being laid out again. What is pinned over it (the app's
     // footer and titlebar icons) goes only then: it slides out with the column.
+    // The Files, Review and Terminal views are kept outside the layout and follow a place in the column. Folded, that
+    // place is gone and they would fall to the window's top left corner: they are out of sight until it is back.
+    const kept=[...new Set(['pm-files-group','pm-review-group','pm-terminal-group',...[...document.querySelectorAll(`${RIGHT_TRACK} [data-tree-group]`)].map(group=>group.dataset.treeGroup)])].map(id=>`[data-tree-group=${JSON.stringify(id)}]`).join()
     style.textContent=`:root:root ${RIGHT_TRACK}{flex:0 0 0px!important;min-width:0!important;overflow:clip!important}
-:root:root ${RIGHT_TRACK}>[data-tree-split="pm-right-column"]{flex:none!important;width:var(--pm-right-open-w,${CONTEXT_WIDTH})!important;min-width:0!important}
-:root:not([data-pm-right-motion]) ${RIGHT_TRACK}>[data-tree-split="pm-right-column"]{content-visibility:hidden}
+:root:root ${RIGHT_COLUMN}{flex:none!important;width:var(--pm-right-open-w,${CONTEXT_WIDTH})!important;min-width:0!important}
+:root:not([data-pm-right-motion]) ${RIGHT_COLUMN}{content-visibility:hidden}
 :root:not([data-pm-right-motion]) [data-titlebar-cluster="right"],:root:root:root:root:not([data-pm-right-motion]) [data-pm-native-control]{visibility:hidden!important}
+:root:not([data-pm-right-motion]) [data-pane-host]:is(${kept}){visibility:hidden!important}
+:root:not([data-pm-right-motion]):has([data-pane-host="terminal"]:is(${kept})){--pm-terminal-kept:1}
+@container style(--pm-terminal-kept:1){:root:root:root:not([data-pm-right-motion]) [data-persistent-terminal]{visibility:hidden!important}}
 :root:not([data-pm-right-motion]) [data-slot="statusbar"]{height:0!important;min-height:0!important;padding:0!important;border:0!important;overflow:hidden!important}`
     root.setAttribute('data-pm-right-hidden','true');document.head.appendChild(style)
     return()=>{style.remove();root.removeAttribute('data-pm-right-hidden')}
@@ -902,6 +926,14 @@ function WorkspaceTools({active,scope,onWorkspace}) {
     holdRootFlag('data-pm-tools-active',token,!!active)
     return()=>holdRootFlag('data-pm-tools-active',token,false)
   },[active])
+  // Set before anything below measures: a flag written after a measurement makes the next one restyle the whole window.
+  // Only what changed is written, and nothing comes off before the header goes: a flag taken off and put back with the
+  // same value restyles as much as one that changes.
+  useLayoutEffect(()=>{
+    const root=document.documentElement,flags={ready:!!(active&&base?.ready),terminal:terminalReady,view,folded,rows:base?.rows||2,corner:base?.corner!==false}
+    for(const [key,value] of Object.entries(flags))if(root.getAttribute(`data-pm-sidebar-${key}`)!==String(value))root.setAttribute(`data-pm-sidebar-${key}`,String(value))
+  },[active,base?.ready,base?.rows,base?.corner,view,folded,terminalReady])
+  useLayoutEffect(()=>()=>{['ready','terminal','view','folded','rows','corner'].forEach(key=>document.documentElement.removeAttribute(`data-pm-sidebar-${key}`))},[])
   useLayoutEffect(()=>{
     if(!active)return
     const container=ref.current?.closest('.pm-details')
@@ -960,13 +992,6 @@ function WorkspaceTools({active,scope,onWorkspace}) {
     measure()
     return()=>{alive=false;cancelAnimationFrame(frame);resize.disconnect();mutation.disconnect();document.removeEventListener('hermes:side-glide',onGlide);window.removeEventListener('resize',scheduleMeasure);window.removeEventListener('pointerup',onPointerUp,true)}
   },[active])
-  useLayoutEffect(()=>{
-    const root=document.documentElement,ready=active&&base?.ready
-    root.setAttribute('data-pm-sidebar-ready',String(!!ready))
-    root.setAttribute('data-pm-sidebar-terminal',String(terminalReady))
-    root.setAttribute('data-pm-sidebar-view',view);root.setAttribute('data-pm-sidebar-folded',String(folded));root.setAttribute('data-pm-sidebar-rows',String(base?.rows||2));root.setAttribute('data-pm-sidebar-corner',String(base?.corner!==false))
-    return()=>{['ready','terminal','view','folded','rows','corner'].forEach(key=>root.removeAttribute(`data-pm-sidebar-${key}`))}
-  },[active,base?.ready,base?.rows,base?.corner,view,folded,terminalReady])
   useLayoutEffect(()=>{
     if(!terminalReady)return
     const group=sidebarGroups()?.terminal
@@ -1028,7 +1053,10 @@ function McpServerRow({server}) {
 }
 function NativeSlot({kind,fallback,height=30,onAvailability}){
   const ref=useRef(null),[node,setNode]=useState(null),visible=useRowVisibility(ref)
+  // The app's control is this sidebar's only while the sidebar is on screen; behind a page it is the footer's again.
+  const shown=useValue(host.paneVisibility(`${ID}:panel`))
   useLayoutEffect(()=>{
+    if(!shown)return
     let element=null
     const discover=()=>{
       const next=document.querySelector(nativeSelector[kind])
@@ -1038,7 +1066,7 @@ function NativeSlot({kind,fallback,height=30,onAvailability}){
     }
     const stop=watchStatusbar(discover)
     return()=>{stop();element?.removeAttribute('data-pm-native-control')}
-  },[kind,onAvailability])
+  },[kind,onAvailability,shown])
   const anchor=`--pm-native-${kind}`
   const selector=`:root:not([data-pm-session-chat="false"])[data-pm-details="true"] [data-pm-native-control="${kind}"]`
   const css=!node?'':`${selector}{position:fixed!important;position-anchor:${anchor}!important;position-visibility:anchors-visible;inset:auto!important;left:anchor(left)!important;top:anchor(top)!important;width:anchor-size(width)!important;height:anchor-size(height)!important;min-height:0!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;padding:0 7px!important;display:flex!important;align-items:center;justify-content:flex-start;background:transparent!important;border:0!important;z-index:71!important;visibility:${visible?'visible':'hidden'}!important;pointer-events:${visible?'auto':'none'}!important;}`
@@ -1227,7 +1255,7 @@ function UsageSection(){
   useEffect(()=>{const look=()=>setBridge(planUsage());window.addEventListener(PLAN_USAGE,look);look();return()=>window.removeEventListener(PLAN_USAGE,look)},[])
   return bridge&&jsx(FoldSection,{id:'plan-usage',label:'Usage left',className:'pd-plan-usage pd-tight',children:jsx(bridge.Section,{})})
 }
-function Environment({owner}){
+function Environment(){
   const [open,toggle]=useFold('environment',false)
   return jsxs('section',{className:'pd-section pd-environment pd-tight',children:[
     jsxs('div',{className:'pd-group','data-open':String(open),children:[
@@ -1480,12 +1508,9 @@ function ActivityMount({sid,storedId,registerActivity,registerPreview,registerCh
     jsx('div',{ref:changesRef,'data-slot':'workspace-changes-mount'})
   ]})
 }
-function DetailsPanel({sid,storedId,owner,lifecycle,openExternal,registerActivity,registerPreview,registerChanges}) {
+// What belongs to one chat, built anew for each so that no reading of one is ever shown in another.
+function ChatSections({sid,storedId,owner,visible,lifecycle,openExternal,registerActivity,registerPreview,registerChanges}) {
   const busy=useValue(host.state.busy)
-  const [workspace,setWorkspace]=useState(false)
-  const foreground=useSyncExternalStore(subscribeVisibility,()=>!document.hidden)
-  const visible=workspace&&foreground
-  const detailsVisible=useValue(host.paneVisibility(`${ID}:panel`))
   const client=useQueryClient(),scope=JSON.stringify([owner?.connectionId,owner?.profile,sid])
   const alive=useRef(true)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
@@ -1604,51 +1629,68 @@ function DetailsPanel({sid,storedId,owner,lifecycle,openExternal,registerActivit
     {key:'skills',label:'Skills',val:skillsStatus==='ready'?String(skillRows.length):'—'}
   ]
   return jsxs(Fragment,{children:[
-    jsx('div',{className:'pd-workspace-frame',children:jsx(WorkspaceTools,{active:detailsVisible,scope,onWorkspace:setWorkspace})}),
-    jsxs('div',{className:'pd-scroll-body',id:'pm-sidebar-workspace-body',role:'tabpanel','aria-labelledby':'pm-sidebar-workspace-tab',children:[
-      jsxs(SectionBody,{fold:contextFold,label:'Context',children:[
-        contextModel&&jsx('div',{className:'pd-ctx-model',title:contextModel,children:modelLabel(contextModel)},'context-model'),
-        pendingLabel&&nextModel&&jsx('div',{className:'pd-note-compact',style:{marginTop:0,marginBottom:4},children:`${pendingLabel}: ${modelLabel(nextModel)}`},'deferred-model'),
-        percent===null?jsx('p',{className:'pd-context-empty',children:!enabled?'Usage appears after your first message.':breakdown.isError?'Context unavailable.':breakdown.isFetching?'Checking context…':'Context size not reported.'})
-        :jsxs(Fragment,{children:[
-          jsxs('div',{className:'pd-ctx-head',children:[
-            jsx('span',{children:`${Math.round(percent)}% used`}),
-            jsx('span',{className:'pd-ctx-nums',children:`${count(used)} / ${count(max)}`})
-          ]}),
-          jsx('div',{className:'pd-meter-v2',role:'meter','aria-label':'Context used','aria-valuenow':Math.round(percent),'aria-valuemin':0,'aria-valuemax':100,
-            children:jsx('div',{style:{width:`${percent}%`},children:sum?categories.filter(c=>c.tokens>0).map(c=>jsx('span',{title:`${c.label} · ${count(c.tokens)}`,style:{flex:c.tokens,background:c.color}},c.id)):null})}),
-          (breakdown.isError||(!breakdown.isFetching&&!hasContextWindow(reading)))&&jsx('p',{className:'pd-note-compact',children:'Last reported usage'})
+    jsxs(SectionBody,{fold:contextFold,label:'Context',children:[
+      contextModel&&jsx('div',{className:'pd-ctx-model',title:contextModel,children:modelLabel(contextModel)},'context-model'),
+      pendingLabel&&nextModel&&jsx('div',{className:'pd-note-compact',style:{marginTop:0,marginBottom:4},children:`${pendingLabel}: ${modelLabel(nextModel)}`},'deferred-model'),
+      percent===null?jsx('p',{className:'pd-context-empty',children:!enabled?'Usage appears after your first message.':breakdown.isError?'Context unavailable.':breakdown.isFetching?'Checking context…':'Context size not reported.'})
+      :jsxs(Fragment,{children:[
+        jsxs('div',{className:'pd-ctx-head',children:[
+          jsx('span',{children:`${Math.round(percent)}% used`}),
+          jsx('span',{className:'pd-ctx-nums',children:`${count(used)} / ${count(max)}`})
         ]}),
-        enabled&&jsxs('div',{className:'pd-ctx-actions',children:[
-          jsx(CacheBadge,{active:visible&&contextFold[0]}),
-          jsxs('button',{type:'button',className:'pd-btn-quiet',disabled:!enabled||busy||compacting,onClick:()=>{if(current())setConfirm(true)},children:[
-            jsx('svg',{width:13,height:13,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:'M4 9h5V4M20 15h-5v5M9 9 3.5 3.5M15 15l5.5 5.5'})}),
-            compacting?'Compacting…':'Compact'
-          ]})
-        ]}),
-        confirm&&jsxs('div',{className:'pd-confirm',children:['Summarize this conversation to free context? The detailed history may no longer be in the active prompt.',jsxs('div',{children:[jsx('button',{onClick:compact,children:'Compact'}),jsx('button',{onClick:()=>setConfirm(false),children:'Cancel'})]})]}),
-        notice&&jsx('p',{className:'pd-note-compact',role:'status',children:notice}),
-        (categories.length>0||free!==null)&&jsxs('div',{className:'pd-bd-card',title:contextNote,children:[
-          ...categories.map(c=>jsx(MeterRow,{...c,max},c.id)),
-          free!==null&&jsx('div',{className:'pd-bd-free',children:jsx(MeterRow,{label:'Free space',tokens:free,color:'color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 26%,transparent)',max})})
+        jsx('div',{className:'pd-meter-v2',role:'meter','aria-label':'Context used','aria-valuenow':Math.round(percent),'aria-valuemin':0,'aria-valuemax':100,
+          children:jsx('div',{style:{width:`${percent}%`},children:sum?categories.filter(c=>c.tokens>0).map(c=>jsx('span',{title:`${c.label} · ${count(c.tokens)}`,style:{flex:c.tokens,background:c.color}},c.id)):null})}),
+        (breakdown.isError||(!breakdown.isFetching&&!hasContextWindow(reading)))&&jsx('p',{className:'pd-note-compact',children:'Last reported usage'})
+      ]}),
+      enabled&&jsxs('div',{className:'pd-ctx-actions',children:[
+        jsx(CacheBadge,{active:visible&&contextFold[0]}),
+        jsxs('button',{type:'button',className:'pd-btn-quiet',disabled:!enabled||busy||compacting,onClick:()=>{if(current())setConfirm(true)},children:[
+          jsx('svg',{width:13,height:13,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,children:jsx('path',{d:'M4 9h5V4M20 15h-5v5M9 9 3.5 3.5M15 15l5.5 5.5'})}),
+          compacting?'Compacting…':'Compact'
         ]})
       ]}),
-      enabled&&jsx(LiveActivityCard,{visible,sid,storedId,owner,scope,current,busy,registerActivity,registerPreview,registerChanges}),
-      enabled&&jsxs(SectionBody,{fold:sourcesFold,label:'Sources',className:'pd-divider',children:[
-        jsx('div',{className:'pd-source-list',children:sourceItems.map(item=>jsxs(Fragment,{children:[
-          jsxs('button',{type:'button',className:'pd-source-item','aria-expanded':activeSource===item.key,onClick:()=>toggleSource(item.key),children:[
-            jsx('span',{className:'pd-source-icon',children:sourceIcons[item.key]}),
-            jsx('span',{className:'pd-source-item-label',children:item.label}),
-            jsx('span',{className:'pd-source-item-val',children:item.val})
-          ]}),
-          activeSource===item.key&&renderSourcesDrawer()
-        ]},item.key))})
-      ]}),
-      jsx(ThisChatDrive,{sid,visible}),
-      jsx(Environment,{owner}),
-      jsx(AudioSection,{}),
-      jsx(UsageSection,{}),
-      jsx(FoldSection,{id:'terminal',label:'Terminal',defaultOpen:false,className:'pd-terminal-launcher pd-tight',children:[jsx(NativeSlot,{kind:'terminal',fallback:'Native terminal control not available.'},'slot')]})
+      confirm&&jsxs('div',{className:'pd-confirm',children:['Summarize this conversation to free context? The detailed history may no longer be in the active prompt.',jsxs('div',{children:[jsx('button',{onClick:compact,children:'Compact'}),jsx('button',{onClick:()=>setConfirm(false),children:'Cancel'})]})]}),
+      notice&&jsx('p',{className:'pd-note-compact',role:'status',children:notice}),
+      (categories.length>0||free!==null)&&jsxs('div',{className:'pd-bd-card',title:contextNote,children:[
+        ...categories.map(c=>jsx(MeterRow,{...c,max},c.id)),
+        free!==null&&jsx('div',{className:'pd-bd-free',children:jsx(MeterRow,{label:'Free space',tokens:free,color:'color-mix(in srgb,var(--ui-text-primary,#f5f5f5) 26%,transparent)',max})})
+      ]})
+    ]}),
+    enabled&&jsx(LiveActivityCard,{visible,sid,storedId,owner,scope,current,busy,registerActivity,registerPreview,registerChanges}),
+    enabled&&jsxs(SectionBody,{fold:sourcesFold,label:'Sources',className:'pd-divider',children:[
+      jsx('div',{className:'pd-source-list',children:sourceItems.map(item=>jsxs(Fragment,{children:[
+        jsxs('button',{type:'button',className:'pd-source-item','aria-expanded':activeSource===item.key,onClick:()=>toggleSource(item.key),children:[
+          jsx('span',{className:'pd-source-icon',children:sourceIcons[item.key]}),
+          jsx('span',{className:'pd-source-item-label',children:item.label}),
+          jsx('span',{className:'pd-source-item-val',children:item.val})
+        ]}),
+        activeSource===item.key&&renderSourcesDrawer()
+      ]},item.key))})
+    ]}),
+    jsx(ThisChatDrive,{sid,visible})
+  ]})
+}
+// The sidebar around them stays from chat to chat. It holds the flags on the page's root and lays the app's own
+// controls over its rows: built anew at every switch, it restyled the whole window over and over.
+function DetailsPanel({chat,sid,owner,...rest}) {
+  const [workspace,setWorkspace]=useState(false),body=useRef(null),scrolled=useRef(false),last=useRef(chat)
+  const foreground=useSyncExternalStore(subscribeVisibility,()=>!document.hidden)
+  const visible=workspace&&foreground
+  const detailsVisible=useValue(host.paneVisibility(`${ID}:panel`))
+  // Each chat starts at the top. Asked only of a list that was scrolled: moving it lays the page out.
+  useLayoutEffect(()=>{
+    if(last.current===chat)return
+    last.current=chat
+    if(scrolled.current){scrolled.current=false;body.current.scrollTop=0}
+  },[chat])
+  return jsxs(Fragment,{children:[
+    jsx('div',{className:'pd-workspace-frame',children:jsx(WorkspaceTools,{active:detailsVisible,scope:JSON.stringify([owner?.connectionId,owner?.profile,sid]),onWorkspace:setWorkspace})}),
+    jsxs('div',{ref:body,className:'pd-scroll-body',id:'pm-sidebar-workspace-body',role:'tabpanel','aria-labelledby':'pm-sidebar-workspace-tab',onScroll:()=>{scrolled.current=true},children:[
+      jsx(ChatSections,{sid,owner,visible,...rest},chat),
+      jsx(Environment,{},'environment'),
+      jsx(AudioSection,{},'audio'),
+      jsx(UsageSection,{},'usage'),
+      jsx(FoldSection,{id:'terminal',label:'Terminal',defaultOpen:false,className:'pd-terminal-launcher pd-tight',children:[jsx(NativeSlot,{kind:'terminal',fallback:'Native terminal control not available.'},'slot')]},'terminal')
     ]})
   ]})
 }
@@ -1665,10 +1707,14 @@ function Panel({lifecycle,openExternal,registerActivity,registerPreview,register
     holdRootFlag('data-pm-details',token,true)
     return()=>holdRootFlag('data-pm-details',token,false)
   },[visible])
-  if(!visible)return null
+  // Folded away behind a page it is not visible either, but it comes back with the chat: it stays built.
+  const drawn=useRef(false)
+  if(visible)drawn.current=true
+  else if(document.documentElement.getAttribute('data-page-columns')!=='kept')drawn.current=false
+  if(!drawn.current)return null
   return jsxs('aside',{className:'pm-details','aria-label':'Session details',children:[
     jsx('style',{children:CSS+ISLAND_CSS}),
-    jsx(DetailsPanel,{sid,storedId,owner:focusedOwner,lifecycle,openExternal,registerActivity,registerPreview,registerChanges},JSON.stringify([ownerKey(focusedOwner),sid,storedId,generation]))
+    jsx(DetailsPanel,{chat:JSON.stringify([ownerKey(focusedOwner),sid,storedId,generation]),sid,storedId,owner:focusedOwner,lifecycle,openExternal,registerActivity,registerPreview,registerChanges})
   ]})
 }
 // The SDK exposes no route-classifier atom. Native render slots supply the
@@ -1685,7 +1731,10 @@ function legacyRail(ctx, markers, visible, paneOf){
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(sizes))}catch{}}
   const group=t=>t.querySelector(':scope > [data-tree-group],:scope > [data-tree-split]')
   const id=t=>{const g=group(t);return g?.dataset.treeSplit||g?.dataset.treeGroup||''}
-  const sel=t=>{const g=group(t);return `${rootSel} > div:has(> [${g.dataset.treeSplit?'data-tree-split':'data-tree-group'}="${globalThis.CSS.escape(id(t))}"])`}
+  const own=t=>{const g=group(t);return `[${g.dataset.treeSplit?'data-tree-split':'data-tree-group'}="${globalThis.CSS.escape(id(t))}"]`}
+  const sel=t=>`${rootSel} > div:has(> ${own(t)})`
+  // A track's resize handle, by a :has() on the handle itself: nothing may stand under one.
+  const sash=t=>`${rootSel} > div > [data-sash-overlap]:is(${own(t)} ~ *, :has(~ ${own(t)}))`
   // Inline panes carry no data-pane-id on the packaged renderer. Chat surfaces
   // do carry the same data-composer-target the app uses to route input.
   const targetOf=n=>n?.closest?.('[data-composer-target]')?.getAttribute('data-composer-target')||''
@@ -1732,7 +1781,7 @@ function legacyRail(ctx, markers, visible, paneOf){
       const track=sel(t);let v=id(t)===RAIL?{fixed:true,n:parseFloat(CONTEXT_WIDTH)}:sizes[id(t)]
       if(rest.includes(t)){if(!all)v=still.length?{n:nativeGrow(t)*1000}:null;else if(still.length&&v.fixed)v={n:v.n}}
       return `${track}{order:${i}!important}\n`+(usable(v)?`${pinned(t)}${track}:not([data-side-closed]):not(:has(> [data-tree-group] ${verticalRail})){flex:${flexOf(v)}!important}\n`:'')
-    }).join('')+(beyond(m.order.filter(t=>nativeGrow(t)>0||id(t)===RAIL))?'':`${sel(m.order.find(t=>id(t)===RAIL))} > [data-sash-overlap]{pointer-events:none!important}\n`)
+    }).join('')+(beyond(m.order.filter(t=>nativeGrow(t)>0||id(t)===RAIL))?'':`${sash(m.order.find(t=>id(t)===RAIL))}{pointer-events:none!important}\n`)
   }
   const paint=()=>{
     frame=0;if(dead)return
@@ -1890,12 +1939,15 @@ function sessionLifecycle(ctx) {
     const orphanStr=String(orphan)
     if(root.getAttribute('data-pm-terminal-orphan')!==orphanStr)root.setAttribute('data-pm-terminal-orphan',orphanStr)
     if(next===active)return
+    // Behind a page the app folds this column away and keeps it, if it can (`kept`). Taken out and put back, it was built
+    // again on every way back to a chat.
+    if(!next&&unregister.length&&root.getAttribute('data-page-columns')==='kept'){active=next;return}
     active=next;bump()
-    if(next){
+    if(next&&!unregister.length){
       unregister=[
-        ctx.register({id:'panel',area:'panes',title:'Session details',data:{placement:'right',width:CONTEXT_WIDTH,minWidth:CONTEXT_WIDTH,maxWidth:CONTEXT_WIDTH,dock:{pane:'workspace',pos:'right'}},render:()=>jsx(Panel,{lifecycle,openExternal,registerActivity,registerPreview,registerChanges})})
+        ctx.register({id:'panel',area:'panes',title:'Session details',data:{placement:'right',width:CONTEXT_WIDTH,minWidth:CONTEXT_WIDTH,maxWidth:CONTEXT_WIDTH,dock:{pane:'workspace',pos:'right'},chatSide:true},render:()=>jsx(Panel,{lifecycle,openExternal,registerActivity,registerPreview,registerChanges})})
       ]
-    }else{const stops=unregister;unregister=[];stops.forEach(stop=>stop())}
+    }else if(!next){const stops=unregister;unregister=[];stops.forEach(stop=>stop())}
   }
   const schedule=()=>{if(!disposed&&!timer)timer=setTimeout(sync,0)}
   function Marker({kind}){
@@ -1912,7 +1964,9 @@ function sessionLifecycle(ctx) {
   ctx.register({id:'chat-lifecycle',area:'composer.top',render:()=>jsx(Marker,{kind:'chat'})})
   ctx.register({id:'page-lifecycle',area:'workspace.pageHeader',render:()=>jsx(Marker,{kind:'page'})})
   ctx.register({id:'shell-lifecycle',area:'titleBar.center',render:()=>jsx(Marker,{kind:'shell'})})
-  const observer=new MutationObserver(changes=>{if(pmOutsideTranscript(changes))schedule()})
+  // At once, before the frame is measured: said a moment later, the window was laid out without the column first and
+  // then with it, and each time everything in it was restyled.
+  const observer=new MutationObserver(changes=>{if(!disposed&&pmOutsideTranscript(changes)){clearTimeout(timer);sync()}})
   observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-pane-hidden','inert','hidden']})
   const stopPane=focusedPane?.listen(schedule)
   const focusSignature=()=>JSON.stringify([host.state.focusedSessionId.get(),host.state.focusedStoredSessionId?.get(),ownerKey(host.state.focusedSessionOwner?.get())])

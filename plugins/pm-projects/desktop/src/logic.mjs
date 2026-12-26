@@ -67,3 +67,12 @@ export function problem(error) {
   try { const d = JSON.parse(m[2]).detail; if (d?.safeMessage) return {code:d.code, text:d.safeMessage} } catch { /* not ours */ }
   return m?.[1] === '404' ? {code:'no_backend', text:'Projects needs Hermes to restart once before it can open.'} : {code:'offline', text:text && !m ? text : 'Hermes did not answer. Try again.'};
 }
+
+// New project. A name is one line with single spaces; `setIn` puts the page's line break where a space was.
+export const nameOf = text => String(text ?? '').replace(/\s+/g,' ').replace(/^ /,'');
+export const setIn = (name, lines) => lines.length < 2 ? name : `${name.slice(0,lines[0].length)}\n${name.slice(lines[0].length + 1)}`;
+// The first line of an idea is the project's short description, unless it is a whole paragraph.
+export function aboutOf(idea) {
+  const line = String(idea ?? '').split('\n').map(l => l.replace(/^[\s#>*-]+/,'').replace(/\*\*|__|`/g,'').trim()).find(Boolean) ?? '';
+  return line.length > 200 ? '' : line;
+}

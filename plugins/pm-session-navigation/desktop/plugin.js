@@ -6,17 +6,30 @@ const CONTENT = S + ' > [data-slot="sidebar-content"]'
 const LABEL = '[data-tour^="sidebar-nav-"]'
 const NEW = '[data-tour="sidebar-nav-new-session"]'
 // The destinations group is the one sidebar group whose menu holds the nav labels.
-const G = CONTENT + ' > [data-slot="sidebar-group"]:has(> [data-slot="sidebar-group-content"] > [data-slot="sidebar-menu"] ' + LABEL + ')'
+// Nothing here may stand under a :has(): Chrome would restyle all it could reach at every change anywhere in the window.
+// So the elements a :has() would pick are marked in place() (MARKS, below), and a mark written twice or three times
+// keeps the weight the :has() had.
+const G = CONTENT + ' > [data-slot="sidebar-group"]' + '[data-pm-rail-group]'.repeat(3)
 const M = G + ' [data-slot="sidebar-menu"]'
 const I = M + ' > li'
-const BUTTON = ' button:has(> ' + LABEL + ')'
+const BUTTON = ' button[data-pm-rail-button]'
 const B = I + BUTTON
 // The rail docked at the window's top, with no tab strip of its own over it.
-const TOP = THEME + ' [data-tree-group][data-window-top]:not([data-zone-header]):has(> [data-panel-header] ~ * [data-tour="sessions-sidebar"])'
-const N = B + ':has(> ' + NEW + ')'
+const TOP = THEME + ' [data-tree-group][data-window-top]:not([data-zone-header])' + '[data-pm-rail-top]'.repeat(2)
+const N = B + '[data-pm-rail-new]'
 const DOCKED = S + ':not([data-narrow-overlay] *)'
-const SEARCH_ROW = S + ' div:has(> div > input[placeholder]):has(+ [data-sessions-mode])'
-const SEARCH = SEARCH_ROW + ' > div:has(> input[placeholder])'
+const ROW = 'div[data-pm-search-row][data-pm-search-row]:not(pm-none pm-none)'
+const SEARCH_ROW = S + ' ' + ROW
+const SEARCH = SEARCH_ROW + ' > div[data-pm-search-field]:not(pm-none)'
+// What each mark stands for, in this order: the later ones look for the earlier ones.
+const MARKS = [
+  ['data-pm-rail-group', '[data-tour="sessions-sidebar"] > [data-slot="sidebar-content"] > [data-slot="sidebar-group"]:has(> [data-slot="sidebar-group-content"] > [data-slot="sidebar-menu"] ' + LABEL + ')'],
+  ['data-pm-rail-button', '[data-pm-rail-group] [data-slot="sidebar-menu"] > li button:has(> ' + LABEL + ')'],
+  ['data-pm-rail-new', '[data-pm-rail-button]:has(> ' + NEW + ')'],
+  ['data-pm-search-row', '[data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode])'],
+  ['data-pm-search-field', '[data-pm-search-row] > div:has(> input[placeholder])'],
+  ['data-pm-rail-top', '[data-tree-group]:has(> [data-panel-header] ~ * [data-tour="sessions-sidebar"])']
+]
 const ON = ':is(:hover,:focus-visible,[class~="bg-(--ui-control-active-background)"],[aria-current="page"])'
 // The top line's icons are one set with the theme's corner buttons: 16px, a 1.2 line, one grey, brighter when used.
 const line = d => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='${d}'/%3E%3C/svg%3E")`
@@ -45,13 +58,13 @@ ${CONTENT}{padding:calc(var(--titlebar-height,34px) + 6px) 8px 0}
 /* One line across the window top, set by the chat tab strip (34px, centred 17px down): the search
    row moves up into the rail's empty titlebar band, beside the window controls. Their room is the
    app's own measurement (--panel-titlebar-left, traffic lights included); the row drags the window
-   as the band did. It starts after the sidebar button and ends before New session (margins, not padding):
-   both come earlier in the document, and a later drag area takes the clicks of anything under it, no-drag or not. Without a search row the band's height stays clear of the list. */
+   as the band did. It starts after the sidebar button and ends before the column's edge (margins, not padding):
+   the button comes earlier in the document, and a later drag area takes the clicks of anything under it, no-drag or not. Without a search row the band's height stays clear of the list. */
 ${TOP}>[data-panel-header]{height:0!important;overflow:hidden}
 ${TOP} [data-tour="sessions-sidebar"]>[data-slot="sidebar-content"]{padding-top:1px}
 ${TOP} [data-tour="sessions-sidebar"]>[data-slot="sidebar-content"]:not(:has([data-sessions-mode])){padding-top:40px}
-${TOP} [data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode]){padding-left:0;margin-left:max(10px,calc(var(--panel-titlebar-left,112px) - 8px));padding-right:0;margin-right:34px;-webkit-app-region:drag}
-${TOP} [data-tour="sessions-sidebar"] div:has(> div > input[placeholder]):has(+ [data-sessions-mode])>*,${N}{-webkit-app-region:no-drag}
+${TOP} [data-tour="sessions-sidebar"] ${ROW}{padding-left:0;margin-left:max(10px,calc(var(--panel-titlebar-left,112px) - 8px));padding-right:0;margin-right:10px;-webkit-app-region:drag}
+${TOP} [data-tour="sessions-sidebar"] ${ROW}>*,${N}{-webkit-app-region:no-drag}
 /* A side column's tabs (the browser's) share that line instead of taking a row under it. At the
    window's end they leave room for whatever sits there: the app controls on pages without the
    right sidebar, the sidebar's own button when it is hidden or stands further in (data-pm-sidebar-corner). */
@@ -75,20 +88,19 @@ ${B}:is(:hover,:focus-visible)>${LABEL}{opacity:1}
 /* Captions at either end open inward so the rail never clips them. */
 ${I}:nth-child(-n+3)${BUTTON}>${LABEL}{left:0;translate:none}
 ${I}:nth-last-child(-n+2)${BUTTON}>${LABEL}{left:auto;right:0;translate:none}
-/* New session: a compact control at the end of the search row. Its list item
-   leaves the bar; the button follows the search row and falls back to the
-   top of the column when there is no search row (empty sidebar). */
+/* New session: a row under the search, the plus and then its words, like New artifact and New project further down. Its
+   list item leaves the bar; the button follows the search row, which keeps the room for it, and falls back to the top of
+   the column when there is no search row (empty sidebar). */
 ${I}:has(${NEW}){display:contents}
-${N}{position:absolute;z-index:2;right:10px;top:calc(var(--titlebar-height,34px) + 8px);top:calc(anchor(--pm-search-row top,calc(var(--titlebar-height,34px) + 6px)) + 2px);width:28px;height:28px;border-radius:6px;color:#a8a8a8;transition:color var(--motion-fast,120ms) ease-out}
-${N}:is(:hover,:focus-visible){background:none;color:#ededed}
+${N}{position:absolute;z-index:2;left:8px;right:8px;top:calc(var(--titlebar-height,34px) + 8px);top:calc(anchor(--pm-search-row bottom,calc(var(--titlebar-height,34px) + 6px)) + 4px);justify-content:flex-start;gap:8px;width:auto;height:28px;padding:0 9px;border-radius:6px;color:#fff;text-align:left;transition:color var(--motion-fast,120ms) ease-out}
 ${N}>:first-child{display:none}
-${N}::before{content:"";${drawn('M8 2.6v10.8M2.6 8h10.8')}}
-${N}>${NEW}{top:calc(100% + 6px);bottom:auto;left:auto;right:0;translate:none}
+${N}::before{content:"";${drawn('M8 3.5v9M3.5 8h9')};color:var(--ui-text-tertiary,#a8a8a8)}
+${N}>${NEW}{position:static;translate:none;padding:0;border:0;border-radius:0;background:none;color:inherit;font:400 var(--pm-type-row,13.5px)/18px "pm-rail-field",var(--pm-rail-font);opacity:1;transition:none}
 ${N} [data-slot="kbd-group"]{display:none}
 /* Scheduled jobs and Capabilities have their own sections above; no footer icon. */
 ${I}:has([data-tour="sidebar-nav-cron"],[data-tour="sidebar-nav-capabilities"],[data-tour="sidebar-nav-pm-extras:nav"]){display:none!important}
 /* Search: a plain row, no box. Native field, Clear button and focus stay. */
-${SEARCH_ROW}{anchor-name:--pm-search-row;display:flex;align-items:center;height:32px;box-sizing:border-box;padding:0 34px 0 10px}
+${SEARCH_ROW}{anchor-name:--pm-search-row;display:flex;align-items:center;height:32px;box-sizing:border-box;margin-bottom:44px;padding:0 10px}
 ${SEARCH}{flex:1;min-width:0;height:32px;box-sizing:border-box;padding:0;gap:10px;opacity:1;border:0;border-radius:0;background:none;box-shadow:none}
 /* Selected, the field shows its cursor and nothing else: no line under it. */
 ${SEARCH}>svg:first-child{${drawn('M11.2 6.9a4.3 4.3 0 1 1-8.6 0a4.3 4.3 0 1 1 8.6 0M9.95 9.95l3.45 3.45')};color:#a8a8a8;transition:color var(--motion-fast,120ms) ease-out}
@@ -526,7 +538,20 @@ function navSections(ctx){
       if(group.hasAttribute('data-pm-duplicate-jobs')!==own)group.toggleAttribute('data-pm-duplicate-jobs',own)
     }
   }
+  const marked=MARKS.map(()=>new Set())
+  // Asked inside the sidebar only, and of its ancestors for the rail's top, so a long chat is not searched.
+  const mark=()=>{
+    const sidebars=[...document.querySelectorAll('[data-tour="sessions-sidebar"]')]
+    const holding=selector=>sidebars.flatMap(sidebar=>{const found=[];for(let el=sidebar.parentElement;el;el=el.parentElement)if(el.matches(selector))found.push(el);return found})
+    MARKS.forEach(([attr,selector],i)=>{
+      const want=new Set(attr==='data-pm-rail-top'?holding(selector):sidebars.flatMap(sidebar=>[...sidebar.querySelectorAll(selector)]))
+      for(const el of marked[i])if(!want.has(el))el.removeAttribute(attr)
+      for(const el of want)if(!el.hasAttribute(attr))el.setAttribute(attr,'')
+      marked[i]=want
+    })
+  }
   const place=()=>{
+    mark()
     const active=document.documentElement.matches(':is([data-hermes-theme="arcadia-theme"],[data-hermes-theme^="arcadia-theme-accent-"])')
     const stacks=document.querySelectorAll('[data-tour="sessions-sidebar"] [data-sessions-mode]')
     const stack=active&&stacks.length===1?stacks[0]:null
@@ -559,7 +584,7 @@ function navSections(ctx){
     glide.watchRows(observedSidebar)
     watch.observe(document.documentElement,{attributes:true,attributeFilter:['data-hermes-theme']})
     if(sidebar){
-      watch.observe(sidebar,{childList:true,subtree:true,attributes:true,attributeFilter:['data-sessions-mode','hidden','aria-hidden','inert','data-pane-hidden']})
+      watch.observe(sidebar,{childList:true,subtree:true,attributes:true,attributeFilter:['data-sessions-mode','data-tour','hidden','aria-hidden','inert','data-pane-hidden']})
       for(let p=sidebar.parentElement;p&&p!==document.documentElement;p=p.parentElement)watch.observe(p,{childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','inert','data-pane-hidden']})
     }else{
       watch.observe(document.body,{childList:true,subtree:true})
@@ -572,7 +597,7 @@ function navSections(ctx){
     jobs.header.removeEventListener('click',onFocus)
     document.removeEventListener('pointerover',nameSign)
     window.removeEventListener('hashchange',onRoute)
-    window.removeEventListener('focus',onFocus);window.removeEventListener('hashchange',markCurrent);star.remove();markDuplicateJobs(false);stuck.section.remove();jobs.section.remove();caps.section.remove();style.remove()}
+    window.removeEventListener('focus',onFocus);window.removeEventListener('hashchange',markCurrent);star.remove();markDuplicateJobs(false);MARKS.forEach(([attr],i)=>marked[i].forEach(el=>el.removeAttribute(attr)));stuck.section.remove();jobs.section.remove();caps.section.remove();style.remove()}
 }
 export default {id:'pm-session-navigation',name:'Arcadia · Sessions navigation',register(ctx){
   const style=document.createElement('style');style.textContent=css;document.head.append(style)

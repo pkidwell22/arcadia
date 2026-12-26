@@ -7,11 +7,16 @@ from tempfile import TemporaryDirectory
 import json
 import subprocess
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from headphones import cup
 
 HERE = Path(__file__).resolve().parent
 SVG = Path.home() / '.hermes/hermes-agent/assets/nous-girl-white.svg'
 EDGE = 64
+FACE = .85       # the light on the ear cup of her headphones (headphones.py); 0 leaves the outline alone
 OUT = Path(__import__('os').environ.get('PM_GIRL_OUT', HERE))
+
+
+BAND = .3       # the dots on her headband: few, so that it stands out from the hair
 
 
 def field(x, y, cx, cy, sx, sy):
@@ -33,7 +38,7 @@ def grain(x, y):
         0.96 * field(x, y, .465, .65, .077, .107) +
         0.87 * field(x, y, .465, .858, .091, .063) +
         0.96 * field(x, y, .75, .982, .16, .104) +
-        0.68 * field(x, y, .589, .26, .081, .125) +
+        BAND * field(x, y, .589, .26, .081, .125) +
         0.68 * field(x, y, .206, .23, .10, .06) +
         0.6 * field(x, y, .16, .842, .105, .084) +
         0.56 * field(x, y, .895, .52, .1, .265)))
@@ -76,6 +81,7 @@ def main():
         raster = Path(temp) / 'official.png'
         subprocess.run(['/usr/bin/sips', '-Z', '1520', '-s', 'format', 'png', str(SVG), '--out', str(raster)], check=True)
         art = Image.open(raster).convert('RGBA').getchannel('A')
+        art = ImageChops.lighter(art, cup(art.size, FACE))
         # Use the original viewBox rather than cropping away intentional frame margins.
         w, h = art.size
         dots = dot_screen(art.size)

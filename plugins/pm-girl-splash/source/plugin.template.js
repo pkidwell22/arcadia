@@ -1,4 +1,4 @@
-import { createElement, useState } from 'react';
+import { createElement, useLayoutEffect, useRef, useState } from 'react';
 import * as sdk from '@hermes/plugin-sdk';
 
 // Its ink plates are the selected Layered depth comparison.
@@ -45,7 +45,25 @@ ${SELECTOR}[${READY}] + p { display: none !important; }
   mask-position: var(--pm-kx) var(--pm-ky), 0 0;
 }
 ${SELECTOR}[${READY}] { position: relative; z-index: 1; margin-top: calc(var(--pm-mast, 160px) * -.73) !important; }
+/* A project's new chat: its painting fragment (pm-projects) stands where she does. The painting's own dark is the page's
+   black, so it needs no cut in the name. */
+${SELECTOR}[${READY}][data-pm-figured] > canvas[data-pm-girl-canvas] { visibility: hidden; }
+${SELECTOR}[${READY}][data-pm-figured] > img[data-pm-fragment] {
+  position: absolute; inset: auto auto 0 50%; height: 100%; width: auto; max-width: var(--pm-fragment-wide, 100%); aspect-ratio: auto;
+  object-fit: contain; object-position: 50% 100%; translate: -50% 0; rotate: none; mask: none; -webkit-mask: none;
+  opacity: 1; background: none; mix-blend-mode: normal; transition: none; pointer-events: none; user-select: none;
+}
+/* One who sits, sits on the name: at its right end, over the tops of the letters, with the greeting at the left. */
+[data-pm-girl-greeting][data-pm-seated] { translate: 0 var(--pm-seat-down, 0px); }
+[data-pm-girl-greeting][data-pm-seated] > [data-pm-kicker] { width: var(--pm-seat-name, auto); max-width: 100%; margin: 0 auto; text-align: left; }
+${SELECTOR}[${READY}][data-pm-figured] > img[data-pm-fragment][data-seated] {
+  inset: var(--pm-seat-top, 0) auto auto var(--pm-seat-left, 0); height: var(--pm-seat-h, auto); width: var(--pm-seat-w, auto); max-width: none; translate: none;
+}
+${SELECTOR}[${READY}][data-pm-wait] > :is(canvas[data-pm-girl-canvas], img[data-pm-fragment]) { visibility: hidden; }
+${SELECTOR}[${READY}][data-pm-figured] > img[data-pm-fragment][data-hangs] { -webkit-mask: linear-gradient(transparent, #000 17%); mask: linear-gradient(transparent, #000 17%); }
+[data-pm-chat-greeting][hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
+  [data-pm-girl-greeting][data-pm-enter] + ${SELECTOR} > img[data-pm-fragment] { animation: pm-girl-settle .24s cubic-bezier(.22,1,.36,1) both; }
   [data-pm-girl-greeting][data-pm-enter] > [data-pm-mast] { animation: pm-girl-rise .24s cubic-bezier(.22,1,.36,1) both; }
   [data-pm-girl-greeting][data-pm-enter] > [data-pm-kicker] { animation: pm-girl-rise .24s cubic-bezier(.22,1,.36,1) both; }
   [data-pm-girl-greeting][data-pm-enter] + ${SELECTOR} > canvas[data-pm-girl-canvas] { animation: pm-girl-settle .24s cubic-bezier(.22,1,.36,1) both; }
@@ -136,6 +154,23 @@ function Settings({ first, rename }) {
   });
 }
 
+// A new chat beside others exists before its first message, and the app leaves its empty page to plugins (chat.empty). It
+// gets the same greeting as a fresh one: the app's own markup for that, which the code below dresses. Where another
+// plugin draws the page itself (a bot's face) it stands down. The theme's headline steps aside by itself.
+function ChatGreeting() {
+  const ref = useRef(null), [alone,setAlone] = useState(true);
+  useLayoutEffect(() => {
+    const me = ref.current, place = me?.parentElement;
+    if (!place) return;
+    const look = () => setAlone(![...place.children].some(other=>other!==me && !other.hasAttribute('data-t3-empty-hero')));
+    const seen = new MutationObserver(look);
+    look(); seen.observe(place,{childList:true});
+    return () => seen.disconnect();
+  },[]);
+  return createElement('div',{ref,'data-slot':'aui_intro','data-pm-chat-greeting':'',hidden:!alone,className:'pointer-events-none flex w-full min-w-0 flex-col items-center justify-center px-0.5 py-6 text-center text-muted-foreground sm:px-6 lg:px-8'},createElement('div',{className:'w-full min-w-0'},
+    createElement('div',{className:'brand-wing mb-3',role:'img','aria-label':'Hermes Agent'},createElement('span'),createElement('span'),createElement('span'))));
+}
+
 export default {
   id: ID,
   name: 'New chat greeting',
@@ -199,7 +234,7 @@ export default {
     function applyMove() {
       pointerQueued=false;
       for (const art of mounted.values()) {
-        if (!art.visible) continue;
+        if (!art.visible || art.figure) continue;
         const box = art.node.getBoundingClientRect();
         if (!box.width || !box.height) continue;
         const x = clamp(2*(pointerX-box.left)/box.width-1,-1,1);
@@ -260,6 +295,30 @@ export default {
       const size = Math.max(Math.min(56, wide * 1.08), Math.min(wide, art.wing.clientHeight * .54, 210));
       setVar(heading, '--pm-mast', `${size.toFixed(1)}px`);
       setVar(art.wing, '--pm-mast', `${size.toFixed(1)}px`);
+      const seat = art.figure?.seat || 0;
+      heading.toggleAttribute('data-pm-seated',seat > 0); art.img?.toggleAttribute('data-seated',seat > 0);
+      if (art.waiting) { heading.removeAttribute('data-pm-knock'); return; }
+      if (seat) {
+        // As wide as leaves the greeting free, and no higher than the name is long. The whole stands where the others do.
+        setVar(heading, '--pm-seat-down', '0px'); setVar(heading, '--pm-seat-name', 'max-content');
+        const said = art.kicker.getBoundingClientRect().width; setVar(heading, '--pm-seat-name', `${mast.getBoundingClientRect().width.toFixed(1)}px`);
+        const m = mast.getBoundingClientRect(), at = art.wing.getBoundingClientRect(), tall = art.figure.tall, letters = m.height * .755;
+        const w = Math.max(m.width * .3, Math.min(m.width * .68, m.width * .74 / tall, tall > .9 ? (m.width * 1.05 - said - 10) / .82 : m.width * 1.05 - said - 18)), h = w * tall;
+        const over = letters * seat, first = art.kicker.getBoundingClientRect().top;
+        const down = (first + at.bottom) / 2 - (m.top + over - h + m.top + letters) / 2;
+        setVar(heading, '--pm-seat-down', `${down.toFixed(1)}px`);
+        setVar(art.wing, '--pm-seat-w', `${w.toFixed(1)}px`); setVar(art.wing, '--pm-seat-h', `${h.toFixed(1)}px`);
+        setVar(art.wing, '--pm-seat-left', `${(m.left + m.width * 1.05 - w - at.left).toFixed(1)}px`);
+        setVar(art.wing, '--pm-seat-top', `${(m.top + down + over - h - at.top).toFixed(1)}px`);
+        heading.removeAttribute('data-pm-knock'); return;
+      }
+      if (art.figure) {
+        // A wide one is kept narrower than the name, so it stands lower and the name can be read; a very wide one is let
+        // grow until it just reaches the letters. They fill the first .755 of the name's box, the rest holds its tails.
+        const m = mast.getBoundingClientRect(), reach = art.wing.getBoundingClientRect().bottom - m.top - m.height * .755 * .88;
+        setVar(art.wing, '--pm-fragment-wide', `${Math.max(m.width * .82, reach / art.figure.tall).toFixed(1)}px`);
+        heading.removeAttribute('data-pm-knock'); return;
+      }
       const m = mast.getBoundingClientRect(), c = node.getBoundingClientRect();
       const left = m.left, top = m.top;
       const kh = c.height * .88, kw = kh * ASSET.w / ASSET.h;
@@ -372,6 +431,31 @@ export default {
       art.wing.setAttribute(READY,'');
       relayout(art);
     }
+    // Whose fragment stands there: the chat's surface says which project it is in (none: Home), pm-projects which fragment
+    // that has. The girl is Home's, and there where pm-projects is not. An unmodified Hermes says no project, only the main
+    // chat's folder, and pm-projects knows whose that is; a new chat beside it keeps the girl.
+    const folder = typeof sdk.BROWSER_LIBRARY_AREA === 'string' ? null : sdk.host?.state?.cwd;
+    function dress(art) {
+      const main = folder && !art.wing.closest('[data-pm-chat-greeting]');
+      const project = art.surface?.getAttribute('data-chat-project') || (main && globalThis.hermesProjectOf?.(folder.get())) || 'home';
+      const known = globalThis.hermesProjectFigure ? globalThis.hermesProjectFigure(project) : null, waiting = known === undefined, figure = known || null;
+      if (art.figure?.src === figure?.src && Boolean(art.waiting) === waiting) return false;
+      art.figure = figure; art.waiting = waiting;
+      art.wing.toggleAttribute('data-pm-wait',waiting);
+      art.wing.toggleAttribute('data-pm-figured',Boolean(figure));
+      if (!figure) { art.img?.remove(); art.img = null; return true; }
+      if (!art.img) {
+        art.img = new Image(); art.img.alt = ''; art.img.draggable = false; art.img.decoding = 'sync';
+        art.img.setAttribute('data-pm-fragment',''); art.wing.append(art.img);
+      }
+      art.img.toggleAttribute('data-hangs',figure.hangs); art.img.src = figure.src;
+      return true;
+    }
+    function dressAll() { for (const art of mounted.values()) if (dress(art)) relayout(art); }
+    const surfaces = new MutationObserver(dressAll);
+    window.addEventListener('hermes-project-figure',dressAll);
+    const leaveFolder = folder?.listen?.(dressAll);
+    if (sdk.CHAT_EMPTY_AREA) ctx.register({id:'chat-greeting',area:sdk.CHAT_EMPTY_AREA,data:{render:()=>createElement(ChatGreeting)}});
     const hosts = new Map();
     const sizes = new ResizeObserver(entries=>{
       const affected = new Set();
@@ -445,11 +529,13 @@ export default {
       const kicker=document.createElement('span'), mast=document.createElement('span');
       kicker.setAttribute('data-pm-kicker','');mast.setAttribute('data-pm-mast','');
       heading.append(kicker,' ',mast);
-      const art={wing,heading,kicker,mast,host:wing.parentElement,node,work,ctx:render,buffer,inks:{},visible:false,dirty:false,box:null,glide:null,sliding:0,
+      const art={wing,heading,kicker,mast,host:wing.parentElement,surface:wing.closest('[data-chat-surface]'),figure:null,img:null,node,work,ctx:render,buffer,inks:{},visible:false,dirty:false,box:null,glide:null,sliding:0,
         inputX:0,inputY:0,depthX:0,depthY:0,release:null};
       node.addEventListener('contextlost',()=>remove(wing));
       mounted.set(wing,art);
       wing.append(node);
+      if (art.surface) surfaces.observe(art.surface,{attributes:true,attributeFilter:['data-chat-project']});
+      dress(art);
       sizes.observe(wing); visibility.observe(wing);
       if (art.host) {
         let group=hosts.get(art.host);
@@ -473,9 +559,11 @@ export default {
         }
       }
       wing.removeAttribute(READY);
-      wing.style.removeProperty('--pm-mast');
+      wing.style.removeProperty('--pm-mast'); wing.style.removeProperty('--pm-fragment-wide');
       art.heading.remove();
       art.node.remove();
+      art.img?.remove();
+      wing.removeAttribute('data-pm-figured'); wing.removeAttribute('data-pm-wait'); for (const key of ['w','h','left','top']) wing.style.removeProperty(`--pm-seat-${key}`);
       syncInteraction();
     }
     const dom = new MutationObserver(records=>{
@@ -516,7 +604,7 @@ export default {
       disposed=true;
       if (raf) cancelAnimationFrame(raf);
       raf=last=0; scanDeferred=false;
-      dom.disconnect();sizes.disconnect();visibility.disconnect();
+      dom.disconnect();surfaces.disconnect();window.removeEventListener('hermes-project-figure',dressAll);leaveFolder?.();sizes.disconnect();visibility.disconnect();
       document.removeEventListener('visibilitychange',onVisibility);
       document.removeEventListener('transitionrun',onSlide);
       for (const wing of [...mounted.keys()]) remove(wing);
